@@ -1,0 +1,3083 @@
+import fs from 'fs';
+import path from 'path';
+import bcrypt from 'bcryptjs';
+import multer from 'multer';
+import { GoogleGenAI } from '@google/genai';
+import { Router, type Request, type Response } from 'express';
+import * as XLSX from 'xlsx';
+import {
+  Attendance,
+  ClassModel,
+  DEFAULT_CAPAIAN_RANGES,
+  EkskulGradeDesc,
+  EkskulList,
+  Extracurricular,
+  Grade,
+  HomeroomNote,
+  Period,
+  Setting,
+  Student,
+  Subject,
+  SubSubjectWeight,
+  TeacherSubject,
+  User,
+} from './models.js';
+import { AuthenticatedRequest, requireAuth, requireRoles, signAuthToken } from './auth.js';
+import {
+  DapodikModuleId,
+  DapodikProgressUpdate,
+  DapodikPullMode,
+  DapodikSyncResult,
+  SIMULATED_DAPODIK_DATA,
+  pullFromDapodik,
+} from './dapodik.js';
+import {
+  TEMP_PDF_DIR,
+  UPLOADS_DIR,
+  buildReportHtml,
+  cleanupOldTempPdfs,
+  ensureDirectories,
+  generateClassPerStudentPdfFiles,
+  generatePdfFile,
+  listTempPdfFiles,
+} from './pdf.js';
+import { processSignatureTransparentPng } from './imageUtils.js';
+import {
+  buildAttendanceExcelWorkbook,
+  buildEkskulExcelWorkbook,
+  buildGradesExcelWorkbook,
+  matchStudentInList,
+  normalizeSheetCompare,
+  readWorkbookSafe,
+} from './excel.js';
+import {
+  angkaKeTerbilang,
+  capaianKurikulumMerdeka,
+  ekskulPredicateLabel,
+  generateUsername,
+  hitungPredikat,
+  safeResolveInside,
+  trimTextMax,
+} from './utils.js';
+
+ensureDirectories();
+
+const storage = multer.diskStorage({
+  destination: (_req, _file, cb) => cb(null, UPLOADS_DIR),
+  filename: (_req, file, cb) => {
+    const ext = path.extname(file.originalname).toLowerCase();
+    const allowedExt = ['.png', '.jpg', '.jpeg', '.webp'];
+    const safeExt = allowedExt.includes(ext) ? ext : '.png';
+    cb(null, `asset_${Date.now()}_${Math.random().toString(36).slice(2, 8)}${safeExt}`);
+  },
+});
+
+const upload = multer({
+  storage,
+  limits: { fileSize: 2 * 1024 * 1024 },
+  fileFilter: (_req, file, cb) => {
+    if (['image/png', 'image/jpeg', 'image/webp'].includes(file.mimetype)) {
+      cb(null, true);
+    } else {
+      cb(new Error('Format file harus PNG, JPG, atau WEBP (maksimal 2MB).'));
+    }
+  },
+});
+
+const uploadExcel = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 5 * 1024 * 1024 },
+});
+
+const uploadBackup = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 25 * 1024 * 1024 },
+});
+
+function sanitizePlainValue(val: unknown): unknown {
+  if (val === null || val === undefined) return val;
+  if (Array.isArray(val)) return val.map(sanitizePlainValue);
+  if (typeof val === 'object') {
+    const clean: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(val as Record<string, unknown>)) {
+      if (k === '__proto__' || k === 'constructor' || k === 'prototype' || k.startsWith('$')) continue;
+      clean[k] = sanitizePlainValue(v);
+    }
+    return clean;
+  }
+  return val;
+}
+
+function canManageHomeroomClass(user: AuthenticatedRequest['user'], kelasId: string): boolean {
+  if (!user) return false;
+  if (user.role === 'admin' || user.role === 'kurikulum') return true;
+  return user.homeroomClassIds.includes(String(kelasId));
+}
+
+export function createApiRouter(): Router {
+  const router = Router();
+
+  // --- PUBLIC ---
+  router.get('/public/school', async (_req: Request, res: Response) => {
+    const [settings, activePeriod] = await Promise.all([
+      Setting.findOne(),
+      Period.findOne({ is_active: true }),
+    ]);
+    res.json({
+      nama_sekolah: settings?.nama_sekolah || 'SMP IBNU AQIL',
+      alamat: settings?.alamat || 'Jl. Lingkar Laladon No. 256, Laladon, Kec. Ciomas, Kab. Bogor, Jawa Barat 16610',
+      npsn: settings?.npsn || '20231072',
+      logo_path: settings?.logo_path || '',
+      activePeriodType: activePeriod?.type || null,
+      isProduction: process.env.NODE_ENV === 'production',
+    });
+  });
+
+  // --- AUTH ---
+  router.post('/auth/login', async (req: Request, res: Response) => {
+    try {
+      const username = typeof req.body?.username === 'string' ? req.body.username.trim().toLowerCase() : '';
+      const password = typeof req.body?.password === 'string' ? req.body.password : '';
+      if (!username || !password) {
+        res.status(400).json({ error: 'Username dan kata sandi wajib diisi.' });
+        return;
+      }
+
+      const user = await User.findOne({ username });
+      if (!user || !user.is_active) {
+        res.status(401).json({ error: 'Username atau kata sandi salah, atau akun tidak aktif.' });
+        return;
+      }
+
+      const isValid = await bcrypt.compare(password, user.password);
+      if (!isValid) {
+        res.status(401).json({ error: 'Username atau kata sandi salah.' });
+        return;
+      }
+
+      const homeroomClasses = await ClassModel.find({ wali_kelas_id: user._id, is_active: true }).select('_id nama_kelas');
+
+      const token = signAuthToken({
+        id: String(user._id),
+        username: user.username,
+        role: user.role,
+        nama_lengkap: user.nama_lengkap,
+      });
+
+      res.json({
+        token,
+        user: {
+          id: String(user._id),
+          username: user.username,
+          role: user.role,
+          nama_lengkap: user.nama_lengkap,
+          nip: user.nip || '',
+          nuptk: user.nuptk || '',
+          gelar: user.gelar || '',
+          ttd_path: user.ttd_path || '',
+          homeroomClassIds: homeroomClasses.map((c) => String(c._id)),
+        },
+      });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal memproses login.' });
+    }
+  });
+
+  router.get('/auth/me', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    res.json({ user: req.user });
+  });
+
+  router.post('/auth/change-password', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const currentPassword = typeof req.body?.currentPassword === 'string' ? req.body.currentPassword : '';
+      const newPassword = typeof req.body?.newPassword === 'string' ? req.body.newPassword : '';
+      if (newPassword.length < 6) {
+        res.status(400).json({ error: 'Kata sandi baru minimal 6 karakter.' });
+        return;
+      }
+
+      const user = await User.findById(req.user!.id);
+      if (!user) {
+        res.status(404).json({ error: 'Pengguna tidak ditemukan.' });
+        return;
+      }
+
+      const match = await bcrypt.compare(currentPassword, user.password);
+      if (!match) {
+        res.status(400).json({ error: 'Kata sandi saat ini tidak sesuai.' });
+        return;
+      }
+
+      user.password = await bcrypt.hash(newPassword, 10);
+      await user.save();
+      res.json({ message: 'Kata sandi berhasil diperbarui.' });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal mengubah kata sandi.' });
+    }
+  });
+
+  router.post('/auth/upload-ttd', requireAuth, upload.single('file'), async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      if (!req.file) {
+        res.status(400).json({ error: 'File tanda tangan belum dipilih.' });
+        return;
+      }
+      const user = await User.findById(req.user!.id);
+      if (!user) {
+        res.status(404).json({ error: 'Pengguna tidak ditemukan.' });
+        return;
+      }
+      const transparentFilename = await processSignatureTransparentPng(req.file.filename);
+      user.ttd_path = transparentFilename;
+      await user.save();
+      res.json({ ttd_path: user.ttd_path });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal mengunggah tanda tangan.' });
+    }
+  });
+
+  // --- DASHBOARD ---
+  router.get('/dashboard', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const [activePeriod, totalMurid, totalKelas, totalMapel, totalGuru, settings] = await Promise.all([
+      Period.findOne({ is_active: true }),
+      Student.countDocuments({ is_active: true }),
+      ClassModel.countDocuments({ is_active: true }),
+      Subject.countDocuments({ is_active: true }),
+      User.countDocuments({ is_active: true, role: { $in: ['guru', 'wali_kelas', 'kurikulum'] } }),
+      Setting.findOne(),
+    ]);
+
+    const tempFiles = req.user?.role === 'admin' ? listTempPdfFiles() : [];
+    const myAssignments = await TeacherSubject.find({ guru_id: req.user!.id })
+      .populate('mapel_id', 'nama_mapel kelompok is_mulok format_nilai kkm')
+      .populate('kelas_id', 'nama_kelas tingkat');
+
+    const myHomeroomClasses = await ClassModel.find({
+      _id: { $in: req.user!.homeroomClassIds },
+      is_active: true,
+    });
+
+    // Statistik status penilaian untuk Guru (per mapel -> daftar kelas yang sudah/belum dikirim)
+    const teacherStats: Array<{
+      assignmentId: string;
+      mapelId: string;
+      namaMapel: string;
+      kelompok: string;
+      kelasId: string;
+      namaKelas: string;
+      totalMurid: number;
+      dinilaiCount: number;
+      status: 'Lengkap' | 'Sebagian' | 'Belum';
+    }> = [];
+
+    // Statistik status penilaian per mapel untuk Wali Kelas
+    const homeroomStats: Array<{
+      kelasId: string;
+      namaKelas: string;
+      totalMurid: number;
+      subjects: Array<{
+        subjectId: string;
+        namaMapel: string;
+        kelompok: string;
+        pengampu: string;
+        dinilaiCount: number;
+        totalMurid: number;
+        status: 'Sudah Mengirim' | 'Sebagian' | 'Belum Mengirim';
+      }>;
+    }> = [];
+
+    if (activePeriod) {
+      const activeStudents = await Student.find({ is_active: true }).select('_id kelas_id');
+      const studentsByClass = new Map<string, string[]>();
+      for (const st of activeStudents) {
+        const cid = String(st.kelas_id);
+        const list = studentsByClass.get(cid) || [];
+        list.push(String(st._id));
+        studentsByClass.set(cid, list);
+      }
+
+      const periodGrades = await Grade.find({ period_id: activePeriod._id }).select(
+        'student_id subject_id nilai_angka nilai_huruf'
+      );
+
+      // Build lookup: `${subjectId}:${studentId}` => hasGrade
+      const gradedSet = new Set<string>();
+      for (const g of periodGrades) {
+        const hasVal =
+          (g.nilai_angka !== null && g.nilai_angka !== undefined) ||
+          Boolean(g.nilai_huruf && g.nilai_huruf.trim());
+        if (hasVal) {
+          gradedSet.add(`${String(g.subject_id)}:${String(g.student_id)}`);
+        }
+      }
+
+      for (const assign of myAssignments) {
+        const mapelObj = assign.mapel_id as unknown as { _id: unknown; nama_mapel: string; kelompok: string } | null;
+        const kelasObj = assign.kelas_id as unknown as { _id: unknown; nama_kelas: string } | null;
+        if (!mapelObj || !kelasObj) continue;
+        const classStudents = studentsByClass.get(String(kelasObj._id)) || [];
+        let count = 0;
+        for (const sid of classStudents) {
+          if (gradedSet.has(`${String(mapelObj._id)}:${sid}`)) count++;
+        }
+        const total = classStudents.length;
+        const status: 'Lengkap' | 'Sebagian' | 'Belum' =
+          total > 0 && count >= total ? 'Lengkap' : count > 0 ? 'Sebagian' : 'Belum';
+
+        teacherStats.push({
+          assignmentId: String(assign._id),
+          mapelId: String(mapelObj._id),
+          namaMapel: mapelObj.nama_mapel,
+          kelompok: mapelObj.kelompok || 'Umum',
+          kelasId: String(kelasObj._id),
+          namaKelas: kelasObj.nama_kelas,
+          totalMurid: total,
+          dinilaiCount: count,
+          status,
+        });
+      }
+
+      if (myHomeroomClasses.length > 0) {
+        const [allSubjects, allAssigns] = await Promise.all([
+          Subject.find({ is_active: true }).sort({ urutan: 1, nama_mapel: 1 }),
+          TeacherSubject.find({ kelas_id: { $in: myHomeroomClasses.map((c) => c._id) } }).populate(
+            'guru_id',
+            'nama_lengkap gelar'
+          ),
+        ]);
+
+        for (const cls of myHomeroomClasses) {
+          const classStudents = studentsByClass.get(String(cls._id)) || [];
+          const total = classStudents.length;
+          const subjRows = allSubjects.map((subj) => {
+            let count = 0;
+            for (const sid of classStudents) {
+              if (gradedSet.has(`${String(subj._id)}:${sid}`)) count++;
+            }
+            const assign = allAssigns.find(
+              (a) => String(a.kelas_id) === String(cls._id) && String(a.mapel_id) === String(subj._id)
+            );
+            const guruObj = assign?.guru_id as unknown as { nama_lengkap?: string; gelar?: string } | null;
+            const pengampu = guruObj
+              ? guruObj.gelar
+                ? `${guruObj.nama_lengkap}, ${guruObj.gelar}`
+                : guruObj.nama_lengkap || '-'
+              : 'Belum diatur';
+
+            const status: 'Sudah Mengirim' | 'Sebagian' | 'Belum Mengirim' =
+              total > 0 && count >= total ? 'Sudah Mengirim' : count > 0 ? 'Sebagian' : 'Belum Mengirim';
+
+            return {
+              subjectId: String(subj._id),
+              namaMapel: subj.nama_mapel,
+              kelompok: subj.kelompok || 'Tanpa Kelompok',
+              pengampu,
+              dinilaiCount: count,
+              totalMurid: total,
+              status,
+            };
+          });
+
+          homeroomStats.push({
+            kelasId: String(cls._id),
+            namaKelas: cls.nama_kelas,
+            totalMurid: total,
+            subjects: subjRows,
+          });
+        }
+      }
+    }
+
+    res.json({
+      activePeriod,
+      stats: {
+        totalMurid,
+        totalKelas,
+        totalMapel,
+        totalGuru,
+      },
+      school: {
+        nama_sekolah: settings?.nama_sekolah || '',
+        npsn: settings?.npsn || '',
+        alamat: settings?.alamat || '',
+        tempat_cetak: settings?.tempat_cetak || '',
+        titimangsa: activePeriod?.titimangsa || settings?.titimangsa || '',
+        ekskul_input_by: settings?.ekskul_input_by || 'walikelas',
+      },
+      myAssignments,
+      myHomeroomClasses,
+      teacherStats,
+      homeroomStats,
+      tempFilesCount: tempFiles.length,
+      isProduction: process.env.NODE_ENV === 'production',
+    });
+  });
+
+  // --- SETTINGS ---
+  router.get('/settings', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const settings = await Setting.findOne();
+      if (!settings) {
+        res.status(404).json({ error: 'Pengaturan tidak ditemukan.' });
+        return;
+      }
+      const obj = settings.toObject();
+      if (!Array.isArray(obj.capaian_ranges) || obj.capaian_ranges.length === 0) {
+        obj.capaian_ranges = DEFAULT_CAPAIAN_RANGES.map((r) => ({ ...r }));
+      }
+      if (typeof obj.pdf_col_terbilang_pct !== 'number') {
+        obj.pdf_col_terbilang_pct = 31;
+      }
+      if (typeof obj.pdf_col_capaian_pct !== 'number') {
+        obj.pdf_col_capaian_pct = 26;
+      }
+      if (req.user!.role !== 'admin') {
+        // Mask technical secrets from non-admin roles
+        obj.dapodik_token = '';
+        obj.default_password = '';
+      }
+      res.json(obj);
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal memuat pengaturan.' });
+    }
+  });
+
+  router.put(
+    '/settings',
+    requireAuth,
+    requireRoles('admin', 'kurikulum', 'koordinator_ekskul', 'wali_kelas'),
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        const settings = await Setting.findOne();
+        if (!settings) {
+          res.status(404).json({ error: 'Pengaturan tidak ditemukan.' });
+          return;
+        }
+
+        const body = req.body || {};
+        const academicFields = [
+          'nama_kepsek',
+          'nip_kepsek',
+          'nuptk_kepsek',
+          'gelar_kepsek',
+          'tempat_cetak',
+          'titimangsa',
+        ] as const;
+
+        const adminFields = [
+          'nama_sekolah',
+          'alamat',
+          'npsn',
+          'status_akreditasi',
+          'kontak',
+          'email_sekolah',
+          'default_password',
+          'dapodik_ip',
+          'dapodik_port',
+          'dapodik_token',
+          'dapodik_use_simulator',
+          'temp_cleanup_minutes',
+        ] as const;
+
+        if (req.user!.role === 'admin' || req.user!.role === 'kurikulum') {
+          for (const f of academicFields) {
+            if (typeof body[f] === 'string') {
+              (settings as unknown as Record<string, unknown>)[f] = body[f].trim();
+            }
+          }
+
+          if (body.capaian_ranges !== undefined) {
+            if (!Array.isArray(body.capaian_ranges) || body.capaian_ranges.length < 2 || body.capaian_ranges.length > 8) {
+              res.status(400).json({ error: 'Range predikat Capaian Kompetensi minimal 2 baris dan maksimal 8 baris.' });
+              return;
+            }
+            const sanitizedRanges: Array<{ label: string; min: number; max: number }> = [];
+            for (const item of body.capaian_ranges) {
+              const label = typeof item?.label === 'string' ? item.label.trim() : '';
+              const min = Number(item?.min);
+              const max = Number(item?.max);
+              if (!label) {
+                res.status(400).json({ error: 'Semua label predikat Capaian Kompetensi wajib diisi.' });
+                return;
+              }
+              if (!Number.isFinite(min) || !Number.isFinite(max) || min < 0 || max > 100 || min > max) {
+                res.status(400).json({ error: `Rentang nilai predikat "${label}" harus berada antara 0–100 dengan Min <= Max.` });
+                return;
+              }
+              sanitizedRanges.push({ label, min: Math.round(min), max: Math.round(max) });
+            }
+            sanitizedRanges.sort((a, b) => b.min - a.min);
+            settings.capaian_ranges = sanitizedRanges;
+          }
+
+          if (body.pdf_col_terbilang_pct !== undefined || body.pdf_col_capaian_pct !== undefined) {
+            const nextTerbilang =
+              body.pdf_col_terbilang_pct !== undefined
+                ? Math.round(Number(body.pdf_col_terbilang_pct))
+                : Number(settings.pdf_col_terbilang_pct ?? 31);
+            const nextCapaian =
+              body.pdf_col_capaian_pct !== undefined
+                ? Math.round(Number(body.pdf_col_capaian_pct))
+                : Number(settings.pdf_col_capaian_pct ?? 26);
+
+            if (
+              !Number.isFinite(nextTerbilang) ||
+              !Number.isFinite(nextCapaian) ||
+              nextTerbilang < 10 ||
+              nextTerbilang > 50 ||
+              nextCapaian < 10 ||
+              nextCapaian > 50
+            ) {
+              res.status(400).json({ error: 'Lebar kolom Terbilang dan Capaian Kompetensi masing-masing harus antara 10% hingga 50%.' });
+              return;
+            }
+            if (nextTerbilang + nextCapaian > 69) {
+              res.status(400).json({
+                error: 'Total lebar kolom Terbilang + Capaian Kompetensi maksimal 69% agar kolom Mata Pelajaran minimal 15%.',
+              });
+              return;
+            }
+            settings.pdf_col_terbilang_pct = nextTerbilang;
+            settings.pdf_col_capaian_pct = nextCapaian;
+          }
+        }
+
+        if (['admin', 'kurikulum', 'wali_kelas'].includes(req.user!.role)) {
+          const marginFields = [
+            'pdf_margin_top',
+            'pdf_margin_right',
+            'pdf_margin_bottom',
+            'pdf_margin_left',
+          ] as const;
+          for (const mf of marginFields) {
+            if (body[mf] !== undefined) {
+              const num = Number(body[mf]);
+              if (Number.isFinite(num)) {
+                (settings as unknown as Record<string, unknown>)[mf] = Math.max(0, Math.min(40, Math.round(num)));
+              }
+            }
+          }
+        }
+
+        if (
+          (req.user!.role === 'admin' || req.user!.role === 'koordinator_ekskul') &&
+          body.ekskul_input_by &&
+          ['walikelas', 'pembina'].includes(body.ekskul_input_by)
+        ) {
+          settings.ekskul_input_by = body.ekskul_input_by;
+        }
+
+        if (req.user!.role === 'admin') {
+          for (const f of adminFields) {
+            if (body[f] !== undefined) {
+              if (f === 'dapodik_use_simulator') {
+                settings.dapodik_use_simulator = Boolean(body[f]);
+              } else if (f === 'temp_cleanup_minutes') {
+                const mins = Number(body[f]);
+                if (Number.isFinite(mins) && mins >= 5 && mins <= 1440) {
+                  settings.temp_cleanup_minutes = mins;
+                }
+              } else if (typeof body[f] === 'string') {
+                (settings as unknown as Record<string, unknown>)[f] = body[f].trim();
+              }
+            }
+          }
+        }
+
+        await settings.save();
+        res.json(settings);
+      } catch (err) {
+        res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal menyimpan pengaturan.' });
+      }
+    }
+  );
+
+  router.post(
+    '/settings/upload/:field',
+    requireAuth,
+    requireRoles('admin', 'kurikulum'),
+    upload.single('file'),
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        const field = req.params.field;
+        if (!['logo_path', 'kop_path', 'ttd_kepsek_path'].includes(field)) {
+          res.status(400).json({ error: 'Kolom unggahan tidak valid.' });
+          return;
+        }
+        if (!req.file) {
+          res.status(400).json({ error: 'File gambar belum dipilih.' });
+          return;
+        }
+        const settings = await Setting.findOne();
+        if (!settings) {
+          res.status(404).json({ error: 'Pengaturan tidak ditemukan.' });
+          return;
+        }
+        const finalFilename =
+          field === 'ttd_kepsek_path'
+            ? await processSignatureTransparentPng(req.file.filename)
+            : req.file.filename;
+        (settings as unknown as Record<string, unknown>)[field] = finalFilename;
+        await settings.save();
+        res.json({ [field]: finalFilename, settings });
+      } catch (err) {
+        res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal mengunggah gambar.' });
+      }
+    }
+  );
+
+  // --- TEMP PDF MANAGEMENT ---
+  router.get('/temp-pdf', requireAuth, requireRoles('admin'), async (_req: Request, res: Response) => {
+    res.json({ files: listTempPdfFiles() });
+  });
+
+  router.post('/temp-pdf/cleanup', requireAuth, requireRoles('admin'), async (req: Request, res: Response) => {
+    const cleanAll = Boolean(req.body?.all);
+    const settings = await Setting.findOne();
+    const deleted = await cleanupOldTempPdfs(cleanAll ? 0 : settings?.temp_cleanup_minutes || 30);
+    res.json({ deleted, files: listTempPdfFiles() });
+  });
+
+  // --- USERS ---
+  router.get('/users', requireAuth, requireRoles('admin', 'kurikulum', 'koordinator_ekskul'), async (_req: Request, res: Response) => {
+    const users = await User.find().select('-password').sort({ role: 1, nama_lengkap: 1 });
+    res.json(users);
+  });
+
+  router.post('/users', requireAuth, requireRoles('admin', 'kurikulum'), async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const namaLengkap = typeof req.body?.nama_lengkap === 'string' ? req.body.nama_lengkap.trim() : '';
+      if (!namaLengkap) {
+        res.status(400).json({ error: 'Nama lengkap wajib diisi.' });
+        return;
+      }
+
+      const requestedRole = req.body?.role || 'guru';
+      if (req.user!.role === 'kurikulum' && !['guru', 'wali_kelas'].includes(requestedRole)) {
+        res.status(403).json({ error: 'Kurikulum hanya dapat menambahkan akun Guru atau Wali Kelas.' });
+        return;
+      }
+
+      let username =
+        typeof req.body?.username === 'string' && req.body.username.trim()
+          ? generateUsername(req.body.username)
+          : generateUsername(namaLengkap);
+
+      const exists = await User.findOne({ username });
+      if (exists) {
+        username = `${username}${Math.floor(10 + Math.random() * 89)}`;
+      }
+
+      const settings = await Setting.findOne();
+      const rawPass =
+        typeof req.body?.password === 'string' && req.body.password.trim().length >= 6
+          ? req.body.password.trim()
+          : settings?.default_password || 'erapor123';
+
+      const hash = await bcrypt.hash(rawPass, 10);
+      const created = await User.create({
+        username,
+        password: hash,
+        role: requestedRole,
+        nama_lengkap: namaLengkap.toUpperCase(),
+        nip: typeof req.body?.nip === 'string' ? req.body.nip.trim() : '',
+        nuptk: typeof req.body?.nuptk === 'string' ? req.body.nuptk.trim() : '',
+        gelar: typeof req.body?.gelar === 'string' ? req.body.gelar.trim() : '',
+        is_dapodik: false,
+        is_active: true,
+      });
+
+      const obj = created.toObject();
+      delete (obj as Partial<typeof obj>).password;
+      res.status(201).json(obj);
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal membuat akun pengguna.' });
+    }
+  });
+
+  router.put('/users/:id', requireAuth, requireRoles('admin', 'kurikulum'), async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const user = await User.findById(req.params.id);
+      if (!user) {
+        res.status(404).json({ error: 'Pengguna tidak ditemukan.' });
+        return;
+      }
+
+      if (typeof req.body?.nama_lengkap === 'string' && req.body.nama_lengkap.trim()) {
+        user.nama_lengkap = req.body.nama_lengkap.trim().toUpperCase();
+      }
+      if (typeof req.body?.nip === 'string') user.nip = req.body.nip.trim();
+      if (typeof req.body?.nuptk === 'string') user.nuptk = req.body.nuptk.trim();
+      if (typeof req.body?.gelar === 'string') user.gelar = req.body.gelar.trim();
+
+      if (req.user!.role === 'admin') {
+        if (typeof req.body?.username === 'string' && req.body.username.trim()) {
+          const cleanUsername = generateUsername(req.body.username.trim());
+          if (!cleanUsername) {
+            res.status(400).json({ error: 'Username tidak valid (gunakan huruf/angka tanpa spasi).' });
+            return;
+          }
+          if (cleanUsername !== user.username) {
+            const duplicate = await User.findOne({ username: cleanUsername, _id: { $ne: user._id } });
+            if (duplicate) {
+              res.status(400).json({ error: `Username "${cleanUsername}" sudah digunakan oleh akun lain.` });
+              return;
+            }
+            user.username = cleanUsername;
+          }
+        }
+        if (typeof req.body?.password === 'string' && req.body.password.trim()) {
+          const cleanPass = req.body.password.trim();
+          if (cleanPass.length < 6) {
+            res.status(400).json({ error: 'Kata sandi baru minimal 6 karakter.' });
+            return;
+          }
+          user.password = await bcrypt.hash(cleanPass, 10);
+        }
+        if (
+          req.body?.role &&
+          ['admin', 'kurikulum', 'guru', 'wali_kelas', 'koordinator_ekskul'].includes(req.body.role)
+        ) {
+          if (String(user._id) === String(req.user!.id) && req.body.role !== 'admin') {
+            res.status(400).json({ error: 'Tidak dapat mengubah peran akun Admin yang sedang Anda gunakan.' });
+            return;
+          }
+          user.role = req.body.role;
+        }
+        if (typeof req.body?.is_active === 'boolean') {
+          if (String(user._id) === String(req.user!.id) && !req.body.is_active) {
+            res.status(400).json({ error: 'Tidak dapat menonaktifkan akun yang sedang Anda gunakan.' });
+            return;
+          }
+          user.is_active = req.body.is_active;
+        }
+      }
+
+      await user.save();
+      const obj = user.toObject();
+      delete (obj as Partial<typeof obj>).password;
+      res.json(obj);
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal memperbarui pengguna.' });
+    }
+  });
+
+  router.delete('/users/:id', requireAuth, requireRoles('admin'), async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const user = await User.findById(req.params.id);
+      if (!user) {
+        res.status(404).json({ error: 'Pengguna tidak ditemukan.' });
+        return;
+      }
+      if (String(user._id) === String(req.user!.id)) {
+        res.status(400).json({ error: 'Tidak dapat menghapus akun yang sedang Anda gunakan.' });
+        return;
+      }
+
+      await Promise.all([
+        ClassModel.updateMany({ wali_kelas_id: user._id }, { $set: { wali_kelas_id: null } }),
+        TeacherSubject.deleteMany({ guru_id: user._id }),
+        EkskulList.updateMany({ pembina_id: user._id }, { $set: { pembina_id: null } }),
+      ]);
+
+      await User.findByIdAndDelete(user._id);
+      res.json({ message: `Akun ${user.username} berhasil dihapus.` });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal menghapus akun pengguna.' });
+    }
+  });
+
+  router.post('/users/:id/reset-password', requireAuth, requireRoles('admin'), async (req: Request, res: Response) => {
+    const user = await User.findById(req.params.id);
+    if (!user) {
+      res.status(404).json({ error: 'Pengguna tidak ditemukan.' });
+      return;
+    }
+    const settings = await Setting.findOne();
+    const defaultPass = settings?.default_password || 'erapor123';
+    user.password = await bcrypt.hash(defaultPass, 10);
+    await user.save();
+    res.json({ message: `Kata sandi ${user.username} berhasil direset ke kata sandi default.` });
+  });
+
+  router.post('/users/generate-from-teachers', requireAuth, requireRoles('admin'), async (req: Request, res: Response) => {
+    try {
+      const settings = await Setting.findOne();
+      const rawInput = typeof req.body?.default_password === 'string' ? req.body.default_password.trim() : '';
+      const defaultPass = rawInput || settings?.default_password || 'erapor123';
+      if (defaultPass.length < 6) {
+        res.status(400).json({ error: 'Password default minimal 6 karakter.' });
+        return;
+      }
+      if (settings && rawInput) {
+        settings.default_password = rawInput;
+        await settings.save();
+      }
+
+      const hash = await bcrypt.hash(defaultPass, 10);
+      let createdCount = 0;
+
+      // Pastikan seluruh data GTK/guru Dapodik memiliki akun
+      for (const g of SIMULATED_DAPODIK_DATA.gtk) {
+        const username = generateUsername(g.nama);
+        if (!username) continue;
+        const exists = await User.findOne({ username });
+        if (!exists) {
+          await User.create({
+            username,
+            password: hash,
+            role: g.jenis_ptk?.toLowerCase().includes('kelas') ? 'wali_kelas' : 'guru',
+            nama_lengkap: g.nama.toUpperCase(),
+            nip: g.nip || '',
+            nuptk: g.nuptk || '',
+            gelar: '',
+            is_dapodik: true,
+            is_active: true,
+          });
+          createdCount++;
+        }
+      }
+
+      // Sinkronkan password default ke semua akun Guru & Wali Kelas
+      const syncResult = await User.updateMany(
+        { role: { $in: ['guru', 'wali_kelas'] }, is_active: true },
+        { $set: { password: hash } }
+      );
+
+      res.json({
+        createdCount,
+        syncedCount: syncResult.modifiedCount || syncResult.matchedCount || 0,
+        default_password: defaultPass,
+        message: `${createdCount} akun guru baru dibuat & ${syncResult.matchedCount} akun guru/wali kelas disinkronkan dengan password default.`,
+      });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal generate akun guru.' });
+    }
+  });
+
+  router.post(
+    '/users/:id/upload-ttd',
+    requireAuth,
+    requireRoles('admin', 'kurikulum', 'wali_kelas', 'guru'),
+    upload.single('file'),
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        if (
+          req.user!.role !== 'admin' &&
+          req.user!.role !== 'kurikulum' &&
+          req.user!.id !== req.params.id
+        ) {
+          res.status(403).json({ error: 'Tidak berhak mengubah tanda tangan akun lain.' });
+          return;
+        }
+        if (!req.file) {
+          res.status(400).json({ error: 'File gambar belum dipilih.' });
+          return;
+        }
+        const user = await User.findById(req.params.id);
+        if (!user) {
+          res.status(404).json({ error: 'Pengguna tidak ditemukan.' });
+          return;
+        }
+        const transparentFilename = await processSignatureTransparentPng(req.file.filename);
+        user.ttd_path = transparentFilename;
+        await user.save();
+        res.json({ ttd_path: user.ttd_path });
+      } catch (err) {
+        res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal mengunggah TTD.' });
+      }
+    }
+  );
+
+  // --- PERIODS ---
+  router.get('/periods', requireAuth, async (_req: Request, res: Response) => {
+    const periods = await Period.find().sort({ tahun_ajaran: -1, semester: 1, type: -1 });
+    res.json(periods);
+  });
+
+  router.post('/periods', requireAuth, requireRoles('kurikulum', 'admin'), async (req: Request, res: Response) => {
+    try {
+      const tahun_ajaran = typeof req.body?.tahun_ajaran === 'string' ? req.body.tahun_ajaran.trim() : '';
+      const semester = req.body?.semester;
+      const type = req.body?.type;
+      const titimangsa = typeof req.body?.titimangsa === 'string' ? req.body.titimangsa.trim() : '';
+      if (!tahun_ajaran || !['Ganjil', 'Genap'].includes(semester) || !['STS', 'ASAS'].includes(type)) {
+        res.status(400).json({ error: 'Data Tahun Ajaran, Semester, dan Jenis Rapor wajib valid.' });
+        return;
+      }
+      const created = await Period.create({ tahun_ajaran, semester, type, titimangsa, is_active: false });
+      res.status(201).json(created);
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal menambah periode.' });
+    }
+  });
+
+  router.put('/periods/:id', requireAuth, requireRoles('kurikulum', 'admin'), async (req: Request, res: Response) => {
+    const period = await Period.findById(req.params.id);
+    if (!period) {
+      res.status(404).json({ error: 'Periode tidak ditemukan.' });
+      return;
+    }
+    if (typeof req.body?.titimangsa === 'string') period.titimangsa = req.body.titimangsa.trim();
+    if (typeof req.body?.tahun_ajaran === 'string' && req.body.tahun_ajaran.trim()) {
+      period.tahun_ajaran = req.body.tahun_ajaran.trim();
+    }
+    await period.save();
+    res.json(period);
+  });
+
+  router.post('/periods/:id/activate', requireAuth, requireRoles('kurikulum', 'admin'), async (req: Request, res: Response) => {
+    const target = await Period.findById(req.params.id);
+    if (!target) {
+      res.status(404).json({ error: 'Periode tidak ditemukan.' });
+      return;
+    }
+    await Period.updateMany({}, { is_active: false });
+    target.is_active = true;
+    await target.save();
+    res.json(target);
+  });
+
+  // --- CLASSES ---
+  router.get('/classes', requireAuth, async (_req: Request, res: Response) => {
+    const [classes, counts] = await Promise.all([
+      ClassModel.find({ is_active: true })
+        .populate('wali_kelas_id', 'nama_lengkap gelar nip ttd_path')
+        .sort({ tingkat: 1, nama_kelas: 1 }),
+      Student.aggregate([
+        { $match: { is_active: true } },
+        { $group: { _id: '$kelas_id', count: { $sum: 1 } } },
+      ]),
+    ]);
+    const countMap = new Map(counts.map((c) => [String(c._id), c.count]));
+    const result = classes.map((c) => ({
+      ...c.toObject(),
+      studentCount: countMap.get(String(c._id)) || 0,
+    }));
+    res.json(result);
+  });
+
+  router.post('/classes', requireAuth, requireRoles('kurikulum', 'admin'), async (req: Request, res: Response) => {
+    const nama_kelas = typeof req.body?.nama_kelas === 'string' ? req.body.nama_kelas.trim() : '';
+    const tingkat = Number(req.body?.tingkat || 1);
+    const wali_kelas_id = req.body?.wali_kelas_id || null;
+    if (!nama_kelas) {
+      res.status(400).json({ error: 'Nama kelas wajib diisi.' });
+      return;
+    }
+    const created = await ClassModel.create({ nama_kelas, tingkat, wali_kelas_id });
+    res.status(201).json(created);
+  });
+
+  router.put('/classes/:id', requireAuth, requireRoles('kurikulum', 'admin'), async (req: Request, res: Response) => {
+    const cls = await ClassModel.findById(req.params.id);
+    if (!cls) {
+      res.status(404).json({ error: 'Kelas tidak ditemukan.' });
+      return;
+    }
+    if (typeof req.body?.nama_kelas === 'string' && req.body.nama_kelas.trim()) {
+      cls.nama_kelas = req.body.nama_kelas.trim();
+    }
+    if (req.body?.tingkat !== undefined) cls.tingkat = Number(req.body.tingkat);
+    if (req.body?.wali_kelas_id !== undefined) cls.wali_kelas_id = req.body.wali_kelas_id || null;
+    await cls.save();
+    const populated = await cls.populate('wali_kelas_id', 'nama_lengkap gelar nip ttd_path');
+    res.json(populated);
+  });
+
+  router.delete('/classes/:id', requireAuth, requireRoles('kurikulum', 'admin'), async (req: Request, res: Response) => {
+    await ClassModel.findByIdAndUpdate(req.params.id, { is_active: false });
+    res.json({ message: 'Kelas dinonaktifkan.' });
+  });
+
+  // --- STUDENTS (MURID) ---
+  router.get('/students', requireAuth, async (req: Request, res: Response) => {
+    const filter: Record<string, unknown> = {};
+    if (req.query.include_inactive !== 'true') {
+      filter.is_active = true;
+    }
+    if (typeof req.query.kelas_id === 'string' && req.query.kelas_id) {
+      filter.kelas_id = req.query.kelas_id;
+    }
+    const students = await Student.find(filter)
+      .populate('kelas_id', 'nama_kelas tingkat')
+      .sort({ nama: 1 })
+      .collation({ locale: 'id', strength: 2 });
+    res.json(students);
+  });
+
+  router.post('/students', requireAuth, requireRoles('kurikulum', 'admin'), async (req: Request, res: Response) => {
+    const nama = typeof req.body?.nama === 'string' ? req.body.nama.trim().toUpperCase() : '';
+    const kelas_id = req.body?.kelas_id;
+    if (!nama || !kelas_id) {
+      res.status(400).json({ error: 'Nama murid dan kelas wajib diisi.' });
+      return;
+    }
+    const created = await Student.create({
+      nama,
+      nisn: typeof req.body?.nisn === 'string' ? req.body.nisn.trim() : '',
+      nis: typeof req.body?.nis === 'string' ? req.body.nis.trim() : '',
+      jk: req.body?.jk === 'P' ? 'P' : 'L',
+      kelas_id,
+      is_active: true,
+    });
+    res.status(201).json(created);
+  });
+
+  router.put('/students/:id', requireAuth, requireRoles('kurikulum', 'admin'), async (req: Request, res: Response) => {
+    const student = await Student.findById(req.params.id);
+    if (!student) {
+      res.status(404).json({ error: 'Data murid tidak ditemukan.' });
+      return;
+    }
+    if (typeof req.body?.nama === 'string' && req.body.nama.trim()) student.nama = req.body.nama.trim().toUpperCase();
+    if (typeof req.body?.nisn === 'string') student.nisn = req.body.nisn.trim();
+    if (typeof req.body?.nis === 'string') student.nis = req.body.nis.trim();
+    if (req.body?.jk === 'L' || req.body?.jk === 'P') student.jk = req.body.jk;
+    if (req.body?.kelas_id) student.kelas_id = req.body.kelas_id;
+    if (typeof req.body?.is_active === 'boolean') student.is_active = req.body.is_active;
+    await student.save();
+    res.json(student);
+  });
+
+  router.delete('/students/:id', requireAuth, requireRoles('kurikulum', 'admin'), async (req: Request, res: Response) => {
+    await Student.findByIdAndUpdate(req.params.id, { is_active: false });
+    res.json({ message: 'Murid berhasil dinonaktifkan (soft delete).' });
+  });
+
+  // --- DAPODIK SYNC (ADMIN ONLY) ---
+  const ALL_DAPODIK_MODULES: DapodikModuleId[] = [
+    'getSekolah',
+    'getGtk',
+    'getPesertaDidik',
+    'getRombonganBelajar',
+  ];
+
+  const DAPODIK_MODULE_LABELS: Record<DapodikModuleId, string> = {
+    getSekolah: 'Data Profil Sekolah',
+    getGtk: 'Data Guru & Tenaga Kependidikan',
+    getPesertaDidik: 'Data Anggota Murid Buku Induk',
+    getRombonganBelajar: 'Data Rombongan Belajar (Kelas)',
+  };
+
+  interface DapodikJobStep {
+    id: DapodikProgressUpdate['stepId'];
+    label: string;
+    status: 'pending' | 'running' | 'done' | 'error';
+    progress: number;
+    detail: string;
+  }
+
+  interface DapodikJobState {
+    jobId: string;
+    status: 'running' | 'done' | 'error';
+    syncType: DapodikPullMode;
+    steps: DapodikJobStep[];
+    result?: DapodikSyncResult;
+    error?: string;
+    updatedAt: number;
+  }
+
+  const dapodikJobs = new Map<string, DapodikJobState>();
+
+  const saveConnectionPayload = async (conn: unknown) => {
+    if (!conn || typeof conn !== 'object') return;
+    const c = conn as Record<string, unknown>;
+    const settings = await Setting.findOne();
+    if (!settings) return;
+    if (typeof c.npsn === 'string') settings.npsn = c.npsn.trim();
+    if (typeof c.dapodik_ip === 'string') settings.dapodik_ip = c.dapodik_ip.trim();
+    if (typeof c.dapodik_port === 'string') settings.dapodik_port = c.dapodik_port.trim();
+    if (typeof c.dapodik_token === 'string') settings.dapodik_token = c.dapodik_token.trim();
+    if (typeof c.dapodik_use_simulator === 'boolean') {
+      settings.dapodik_use_simulator = c.dapodik_use_simulator;
+    }
+    await settings.save();
+  };
+
+  router.post('/dapodik/sync/start', requireAuth, requireRoles('admin'), async (req: Request, res: Response) => {
+    try {
+      const forceSimulator = Boolean(req.body?.useSimulator);
+      const syncType: DapodikPullMode = req.body?.mode === 'fresh' ? 'fresh' : 'sync';
+      const requestedModulesRaw = Array.isArray(req.body?.modules)
+        ? req.body.modules
+        : typeof req.body?.moduleId === 'string'
+          ? [req.body.moduleId]
+          : ALL_DAPODIK_MODULES;
+      const targetModules = requestedModulesRaw.filter((m: unknown): m is DapodikModuleId =>
+        typeof m === 'string' && (ALL_DAPODIK_MODULES as string[]).includes(m)
+      );
+      const modulesToRun: DapodikModuleId[] =
+        targetModules.length > 0 ? targetModules : ALL_DAPODIK_MODULES;
+
+      if (!forceSimulator) {
+        await saveConnectionPayload(req.body?.connection);
+      }
+
+      // Clean stale jobs older than 15 minutes
+      const cutoff = Date.now() - 15 * 60 * 1000;
+      for (const [k, v] of dapodikJobs.entries()) {
+        if (v.updatedAt < cutoff) dapodikJobs.delete(k);
+      }
+
+      const jobId = `dp_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      const initialSteps: DapodikJobStep[] = [
+        ...(syncType === 'fresh'
+          ? [
+              {
+                id: 'clear' as const,
+                label: 'Kosongkan Data Awal (Murid, Guru & Akun, Kelas, Mapel, Pembelajaran)',
+                status: 'pending' as const,
+                progress: 0,
+                detail: 'Menunggu antrean',
+              },
+            ]
+          : []),
+        ...modulesToRun.map((m) => ({
+          id: m,
+          label: DAPODIK_MODULE_LABELS[m],
+          status: 'pending' as const,
+          progress: 0,
+          detail: 'Menunggu antrean',
+        })),
+      ];
+
+      const job: DapodikJobState = {
+        jobId,
+        status: 'running',
+        syncType,
+        steps: initialSteps,
+        updatedAt: Date.now(),
+      };
+      dapodikJobs.set(jobId, job);
+
+      void pullFromDapodik({
+        forceSimulator,
+        syncType,
+        modules: modulesToRun,
+        onProgress: (ev) => {
+          const step = job.steps.find((s) => s.id === ev.stepId);
+          if (step) {
+            step.status = ev.status;
+            if (typeof ev.progress === 'number') {
+              step.progress = ev.progress;
+            } else if (ev.status === 'done' || ev.status === 'error') {
+              step.progress = 100;
+            }
+            if (ev.detail !== undefined) step.detail = ev.detail;
+          }
+          job.updatedAt = Date.now();
+        },
+      })
+        .then((summary) => {
+          job.status = 'done';
+          job.result = summary;
+          job.updatedAt = Date.now();
+        })
+        .catch((err) => {
+          console.error('[DAPODIK ASYNC SYNC ERROR]', err);
+          job.status = 'error';
+          job.error = err instanceof Error ? err.message : 'Gagal menarik data dari Dapodik.';
+          let hitError = false;
+          for (const st of job.steps) {
+            if (st.status === 'error') {
+              hitError = true;
+              st.progress = 100;
+              continue;
+            }
+            if (st.status === 'running' && !hitError) {
+              st.status = 'error';
+              st.progress = 100;
+              st.detail = job.error;
+              hitError = true;
+            }
+          }
+          if (!hitError && job.steps.length > 0) {
+            job.steps[0].status = 'error';
+            job.steps[0].progress = 100;
+            job.steps[0].detail = job.error;
+          }
+          job.updatedAt = Date.now();
+        });
+
+      res.json({ jobId });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal memulai sinkronisasi Dapodik.' });
+    }
+  });
+
+  router.get('/dapodik/sync/status/:jobId', requireAuth, requireRoles('admin'), (req: Request, res: Response) => {
+    const job = dapodikJobs.get(req.params.jobId);
+    if (!job) {
+      res.status(404).json({ error: 'Sesi progres sinkronisasi tidak ditemukan.' });
+      return;
+    }
+    res.json(job);
+  });
+
+  router.post('/dapodik/sync', requireAuth, requireRoles('admin'), async (req: Request, res: Response) => {
+    try {
+      const forceSimulator = Boolean(req.body?.useSimulator);
+      const syncType: DapodikPullMode = req.body?.mode === 'fresh' ? 'fresh' : 'sync';
+      if (!forceSimulator) {
+        await saveConnectionPayload(req.body?.connection);
+      }
+      const summary = await pullFromDapodik({ forceSimulator, syncType });
+      res.json(summary);
+    } catch (err) {
+      console.error('[DAPODIK SYNC ERROR]', err);
+      res.status(502).json({ error: err instanceof Error ? err.message : 'Gagal menarik data dari Dapodik.' });
+    }
+  });
+
+  // --- SUBJECTS & MAPPING RAPOR ---
+  router.get('/subjects', requireAuth, async (_req: Request, res: Response) => {
+    const subjects = await Subject.find({ is_active: true }).sort({ urutan: 1, nama_mapel: 1 });
+    res.json(subjects);
+  });
+
+  router.post('/subjects', requireAuth, requireRoles('kurikulum', 'admin'), async (req: Request, res: Response) => {
+    const nama_mapel = typeof req.body?.nama_mapel === 'string' ? req.body.nama_mapel.trim() : '';
+    if (!nama_mapel) {
+      res.status(400).json({ error: 'Nama mata pelajaran wajib diisi.' });
+      return;
+    }
+    const rawKelompok = typeof req.body?.kelompok === 'string' ? req.body.kelompok : '';
+    const kelompok = ['A', 'B', 'C', 'Mulok', ''].includes(rawKelompok) ? rawKelompok : '';
+    const is_mulok = Boolean(req.body?.is_mulok) || kelompok === 'Mulok';
+    const subMapel = Array.isArray(req.body?.sub_mapel)
+      ? req.body.sub_mapel
+          .filter((s: { nama_sub?: string }) => s?.nama_sub && s.nama_sub.trim())
+          .map((s: { nama_sub: string; kkm?: number; format_nilai?: string }) => ({
+            nama_sub: s.nama_sub.trim(),
+            kkm: Number(s.kkm || 75),
+            format_nilai: ['angka', 'huruf', 'level'].includes(s.format_nilai || '') ? s.format_nilai : 'angka',
+          }))
+      : [];
+
+    const created = await Subject.create({
+      nama_mapel,
+      kode_mapel: typeof req.body?.kode_mapel === 'string' ? req.body.kode_mapel.trim().toUpperCase() : '',
+      kelompok,
+      is_mulok,
+      kkm: Number(req.body?.kkm || 75),
+      format_nilai: ['angka', 'huruf', 'level'].includes(req.body?.format_nilai) ? req.body.format_nilai : 'angka',
+      sub_mapel: subMapel,
+      urutan: Number(req.body?.urutan || 99),
+      is_dapodik: false,
+      is_active: true,
+    });
+    res.status(201).json(created);
+  });
+
+  router.put('/subjects/mapping/bulk', requireAuth, requireRoles('kurikulum', 'admin'), async (req: Request, res: Response) => {
+    const items = Array.isArray(req.body?.items) ? req.body.items : [];
+    for (const item of items) {
+      if (!item?._id) continue;
+      const update: Record<string, unknown> = {};
+      if (item.urutan !== undefined) update.urutan = Number(item.urutan);
+      if (typeof item.kelompok === 'string' && ['A', 'B', 'C', 'Mulok', ''].includes(item.kelompok)) {
+        update.kelompok = item.kelompok;
+        update.is_mulok = item.kelompok === 'Mulok';
+      }
+      await Subject.findByIdAndUpdate(item._id, update);
+    }
+    const updated = await Subject.find({ is_active: true }).sort({ urutan: 1, nama_mapel: 1 });
+    res.json(updated);
+  });
+
+  router.put('/subjects/:id', requireAuth, requireRoles('kurikulum', 'admin'), async (req: Request, res: Response) => {
+    const subj = await Subject.findById(req.params.id);
+    if (!subj) {
+      res.status(404).json({ error: 'Mata pelajaran tidak ditemukan.' });
+      return;
+    }
+    if (typeof req.body?.nama_mapel === 'string' && req.body.nama_mapel.trim()) {
+      subj.nama_mapel = req.body.nama_mapel.trim();
+    }
+    if (typeof req.body?.kode_mapel === 'string') subj.kode_mapel = req.body.kode_mapel.trim().toUpperCase();
+    if (typeof req.body?.kelompok === 'string' && ['A', 'B', 'C', 'Mulok', ''].includes(req.body.kelompok)) {
+      subj.kelompok = req.body.kelompok;
+      subj.is_mulok = req.body.kelompok === 'Mulok' || Boolean(req.body.is_mulok);
+    }
+    if (req.body?.kkm !== undefined) subj.kkm = Number(req.body.kkm);
+    if (req.body?.format_nilai && ['angka', 'huruf', 'level'].includes(req.body.format_nilai)) {
+      subj.format_nilai = req.body.format_nilai;
+    }
+    if (req.body?.urutan !== undefined) subj.urutan = Number(req.body.urutan);
+    if (Array.isArray(req.body?.sub_mapel)) {
+      subj.sub_mapel = req.body.sub_mapel
+        .filter((s: { nama_sub?: string }) => s?.nama_sub && s.nama_sub.trim())
+        .map((s: { _id?: string; nama_sub: string; kkm?: number; format_nilai?: string }) => ({
+          ...(s._id ? { _id: s._id } : {}),
+          nama_sub: s.nama_sub.trim(),
+          kkm: Number(s.kkm || subj.kkm || 75),
+          format_nilai: ['angka', 'huruf', 'level'].includes(s.format_nilai || '') ? s.format_nilai : subj.format_nilai,
+        }));
+    }
+    await subj.save();
+    res.json(subj);
+  });
+
+  router.delete('/subjects/:id', requireAuth, requireRoles('kurikulum', 'admin'), async (req: Request, res: Response) => {
+    await Subject.findByIdAndUpdate(req.params.id, { is_active: false });
+    res.json({ message: 'Mata pelajaran dinonaktifkan.' });
+  });
+
+  // --- TEACHER SUBJECT ASSIGNMENTS (PEMBELAJARAN) ---
+  router.get('/teacher-subjects', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const filter: Record<string, unknown> = {};
+    if (req.query.mine === 'true' || req.user!.role === 'guru' || req.user!.role === 'wali_kelas') {
+      filter.guru_id = req.user!.id;
+    }
+    const list = await TeacherSubject.find(filter)
+      .populate('guru_id', 'nama_lengkap gelar username')
+      .populate('mapel_id', 'nama_mapel kelompok is_mulok kkm format_nilai sub_mapel')
+      .populate('kelas_id', 'nama_kelas tingkat');
+    res.json(list);
+  });
+
+  router.put(
+    '/teacher-subjects/by-guru/:guruId',
+    requireAuth,
+    requireRoles('kurikulum', 'admin'),
+    async (req: Request, res: Response) => {
+      try {
+        const guruId = req.params.guruId;
+        const assignments = Array.isArray(req.body?.assignments) ? req.body.assignments : [];
+        await TeacherSubject.deleteMany({ guru_id: guruId });
+        const uniquePairs = new Map<string, { guru_id: string; mapel_id: string; kelas_id: string }>();
+        for (const item of assignments) {
+          if (item?.mapel_id && item?.kelas_id) {
+            uniquePairs.set(`${item.mapel_id}:${item.kelas_id}`, {
+              guru_id: guruId,
+              mapel_id: String(item.mapel_id),
+              kelas_id: String(item.kelas_id),
+            });
+          }
+        }
+        if (uniquePairs.size > 0) {
+          await TeacherSubject.insertMany(Array.from(uniquePairs.values()));
+        }
+        const updated = await TeacherSubject.find({ guru_id: guruId })
+          .populate('guru_id', 'nama_lengkap gelar username')
+          .populate('mapel_id', 'nama_mapel kelompok is_mulok kkm format_nilai sub_mapel')
+          .populate('kelas_id', 'nama_kelas tingkat');
+        res.json(updated);
+      } catch (err) {
+        res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal menyimpan penugasan guru.' });
+      }
+    }
+  );
+
+  router.post('/teacher-subjects', requireAuth, requireRoles('kurikulum', 'admin'), async (req: Request, res: Response) => {
+    try {
+      const { guru_id, mapel_id, kelas_id } = req.body || {};
+      if (!guru_id || !mapel_id || !kelas_id) {
+        res.status(400).json({ error: 'Guru, mata pelajaran, dan kelas wajib dipilih.' });
+        return;
+      }
+      const doc = await TeacherSubject.findOneAndUpdate(
+        { guru_id, mapel_id, kelas_id },
+        { guru_id, mapel_id, kelas_id },
+        { upsert: true, new: true }
+      );
+      const populated = await doc.populate([
+        { path: 'guru_id', select: 'nama_lengkap gelar username' },
+        { path: 'mapel_id', select: 'nama_mapel kelompok is_mulok kkm format_nilai sub_mapel' },
+        { path: 'kelas_id', select: 'nama_kelas tingkat' },
+      ]);
+      res.status(201).json(populated);
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal menyimpan pengampu mapel.' });
+    }
+  });
+
+  router.delete('/teacher-subjects/:id', requireAuth, requireRoles('kurikulum', 'admin'), async (req: Request, res: Response) => {
+    await TeacherSubject.findByIdAndDelete(req.params.id);
+    res.json({ message: 'Pengampu mapel dihapus.' });
+  });
+
+  // --- EKSKUL & KOORDINATOR EKSKUL ---
+  router.get('/ekskul-list', requireAuth, async (_req: Request, res: Response) => {
+    const list = await EkskulList.find({ is_active: true })
+      .populate('pembina_id', 'nama_lengkap gelar username')
+      .sort({ nama_ekskul: 1 });
+    res.json(list);
+  });
+
+  router.post(
+    '/ekskul-list',
+    requireAuth,
+    requireRoles('kurikulum', 'admin', 'koordinator_ekskul'),
+    async (req: Request, res: Response) => {
+      try {
+        const nama_ekskul = typeof req.body?.nama_ekskul === 'string' ? req.body.nama_ekskul.trim() : '';
+        const pembina = typeof req.body?.pembina === 'string' ? req.body.pembina.trim() : '';
+        const pembina_id = req.body?.pembina_id || null;
+        const deskripsi_umum = typeof req.body?.deskripsi_umum === 'string' ? req.body.deskripsi_umum.trim() : '';
+        if (!nama_ekskul) {
+          res.status(400).json({ error: 'Nama ekstrakurikuler wajib diisi.' });
+          return;
+        }
+        const item = await EkskulList.findOneAndUpdate(
+          { nama_ekskul },
+          { nama_ekskul, pembina, pembina_id, deskripsi_umum, is_active: true },
+          { upsert: true, new: true }
+        );
+        res.status(201).json(item);
+      } catch (err) {
+        res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal menambah ekskul.' });
+      }
+    }
+  );
+
+  router.put(
+    '/ekskul-list/:id',
+    requireAuth,
+    requireRoles('kurikulum', 'admin', 'koordinator_ekskul'),
+    async (req: Request, res: Response) => {
+      const item = await EkskulList.findById(req.params.id);
+      if (!item) {
+        res.status(404).json({ error: 'Ekstrakurikuler tidak ditemukan.' });
+        return;
+      }
+      if (typeof req.body?.nama_ekskul === 'string' && req.body.nama_ekskul.trim()) {
+        item.nama_ekskul = req.body.nama_ekskul.trim();
+      }
+      if (typeof req.body?.pembina === 'string') item.pembina = req.body.pembina.trim();
+      if (req.body?.pembina_id !== undefined) item.pembina_id = req.body.pembina_id || null;
+      if (typeof req.body?.deskripsi_umum === 'string') item.deskripsi_umum = req.body.deskripsi_umum.trim();
+      await item.save();
+      const populated = await item.populate('pembina_id', 'nama_lengkap gelar username');
+      res.json(populated);
+    }
+  );
+
+  router.delete(
+    '/ekskul-list/:id',
+    requireAuth,
+    requireRoles('kurikulum', 'admin', 'koordinator_ekskul'),
+    async (req: Request, res: Response) => {
+      await EkskulList.findByIdAndUpdate(req.params.id, { is_active: false });
+      res.json({ message: 'Ekstrakurikuler dinonaktifkan.' });
+    }
+  );
+
+  router.get('/ekskul/dashboard', requireAuth, async (_req: Request, res: Response) => {
+    const [activePeriod, settings, ekskulList, totalStudents] = await Promise.all([
+      Period.findOne({ is_active: true }),
+      Setting.findOne(),
+      EkskulList.find({ is_active: true }).populate('pembina_id', 'nama_lengkap gelar'),
+      Student.countDocuments({ is_active: true }),
+    ]);
+
+    const entries = activePeriod
+      ? await Extracurricular.find({ period_id: activePeriod._id })
+      : [];
+    const templates = await EkskulGradeDesc.find();
+
+    const perEkskul = ekskulList.map((ex) => {
+      const exEntries = entries.filter((e) => e.nama_ekskul === ex.nama_ekskul);
+      const dinilai = exEntries.filter((e) => e.keterangan && e.keterangan.trim()).length;
+      const dist: Record<'A' | 'B' | 'C' | 'D', number> = { A: 0, B: 0, C: 0, D: 0 };
+      for (const e of exEntries) {
+        if (e.nilai === 'A' || e.nilai === 'B' || e.nilai === 'C' || e.nilai === 'D') {
+          dist[e.nilai as 'A' | 'B' | 'C' | 'D']++;
+        }
+      }
+      const templateCount = templates.filter((t) => String(t.ekskul_id) === String(ex._id)).length;
+      return {
+        _id: ex._id,
+        nama_ekskul: ex.nama_ekskul,
+        pembina: ex.pembina || '-',
+        jumlahPeserta: exEntries.length,
+        jumlahDinilai: dinilai,
+        distribusi: dist,
+        templateCount,
+      };
+    });
+
+    res.json({
+      activePeriod,
+      ekskulInputBy: settings?.ekskul_input_by || 'walikelas',
+      totalStudents,
+      perEkskul,
+    });
+  });
+
+  router.get('/ekskul/descriptions', requireAuth, async (req: Request, res: Response) => {
+    const filter: Record<string, unknown> = {};
+    if (typeof req.query.ekskul_id === 'string' && req.query.ekskul_id) {
+      filter.ekskul_id = req.query.ekskul_id;
+    }
+    const list = await EkskulGradeDesc.find(filter);
+    res.json(list);
+  });
+
+  router.put(
+    '/ekskul/descriptions',
+    requireAuth,
+    requireRoles('koordinator_ekskul', 'admin', 'kurikulum'),
+    async (req: Request, res: Response) => {
+      const { ekskul_id, nilai, deskripsi } = req.body || {};
+      if (!ekskul_id || !['A', 'B', 'C', 'D'].includes(nilai)) {
+        res.status(400).json({ error: 'Ekskul dan predikat nilai (A/B/C/D) wajib valid.' });
+        return;
+      }
+      const rawDesc = typeof deskripsi === 'string' ? deskripsi.trim() : '';
+      const saved = await EkskulGradeDesc.findOneAndUpdate(
+        { ekskul_id, nilai },
+        { ekskul_id, nilai, deskripsi: trimTextMax(rawDesc, 120) },
+        { upsert: true, new: true }
+      );
+      res.json(saved);
+    }
+  );
+
+  router.post(
+    '/ekskul/ai-suggest',
+    requireAuth,
+    requireRoles('koordinator_ekskul', 'admin', 'kurikulum'),
+    async (req: Request, res: Response) => {
+      try {
+        const apiKey = process.env.GEMINI_API_KEY?.trim();
+        if (!apiKey) {
+          res.status(503).json({
+            error: 'GEMINI_API_KEY belum dikonfigurasi pada Secrets server. Atur kunci API terlebih dahulu.',
+          });
+          return;
+        }
+        const namaEkskul = typeof req.body?.nama_ekskul === 'string' ? req.body.nama_ekskul.trim() : '';
+        const nilai = typeof req.body?.nilai === 'string' ? req.body.nilai.trim() : 'B';
+        const konteks = typeof req.body?.konteks === 'string' ? req.body.konteks.trim() : '';
+        if (!namaEkskul) {
+          res.status(400).json({ error: 'Nama ekstrakurikuler wajib diisi.' });
+          return;
+        }
+
+        const ai = new GoogleGenAI({
+          apiKey,
+          httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+        });
+
+        const predikatMap: Record<string, string> = {
+          A: 'Sangat Baik',
+          B: 'Baik',
+          C: 'Cukup',
+          D: 'Perlu Bimbingan',
+        };
+        const labelPredikat = predikatMap[nilai] || nilai;
+
+        const prompt = `Buatlah satu saran deskripsi nilai rapor ekstrakurikuler sekolah di Indonesia dalam Bahasa Indonesia yang baku, positif, dan padat (WAJIB maksimal 120 karakter termasuk spasi, tanpa tanda kutip dan tanpa awalan daftar).
+Ekstrakurikuler: ${namaEkskul}
+Predikat Nilai: ${nilai} (${labelPredikat})
+${konteks ? `Catatan tambahan pembina: ${konteks}` : ''}
+Fokus pada sikap, keaktifan latihan, dan capaian keterampilan murid pada kegiatan tersebut.`;
+
+        const interaction = await ai.interactions.create({
+          model: 'gemini-3.5-flash-lite',
+          input: prompt,
+          system_instruction:
+            'Anda adalah koordinator ekstrakurikuler sekolah Indonesia. Setiap jawaban HARUS tidak lebih dari 120 karakter termasuk spasi.',
+          store: false,
+        });
+
+        const rawSuggestion = (interaction.output_text || '').trim().replace(/^["']|["']$/g, '');
+        const suggestion = trimTextMax(rawSuggestion, 120);
+        if (!suggestion) {
+          res.status(502).json({ error: 'Gemini tidak mengembalikan teks saran. Silakan coba lagi.' });
+          return;
+        }
+        res.json({ suggestion });
+      } catch (err) {
+        res.status(500).json({
+          error: err instanceof Error ? err.message : 'Gagal membuat saran deskripsi dengan Gemini.',
+        });
+      }
+    }
+  );
+
+  router.post(
+    '/ekskul/ai-suggest-bulk',
+    requireAuth,
+    requireRoles('koordinator_ekskul', 'admin', 'kurikulum'),
+    async (req: Request, res: Response) => {
+      try {
+        const apiKey = process.env.GEMINI_API_KEY?.trim();
+        if (!apiKey) {
+          res.status(503).json({
+            error: 'GEMINI_API_KEY belum dikonfigurasi pada Secrets server. Atur kunci API terlebih dahulu.',
+          });
+          return;
+        }
+        const namaEkskul = typeof req.body?.nama_ekskul === 'string' ? req.body.nama_ekskul.trim() : '';
+        const konteks = typeof req.body?.konteks === 'string' ? req.body.konteks.trim() : '';
+        if (!namaEkskul) {
+          res.status(400).json({ error: 'Nama ekstrakurikuler wajib diisi.' });
+          return;
+        }
+
+        const ai = new GoogleGenAI({
+          apiKey,
+          httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+        });
+
+        const prompt = `Buatlah saran deskripsi nilai rapor ekstrakurikuler sekolah di Indonesia untuk keempat predikat nilai sekaligus (A = Sangat Baik, B = Baik, C = Cukup, D = Perlu Bimbingan).
+Ekstrakurikuler: ${namaEkskul}
+${konteks ? `Fokus/konteks pembina: ${konteks}` : ''}
+Aturan WAJIB:
+- Bahasa Indonesia baku, positif, dan padat.
+- MASING-MASING deskripsi (A, B, C, dan D) HARUS tidak lebih dari 120 karakter termasuk spasi.
+- Tanpa tanda kutip pembuka/penutup.`;
+
+        const interaction = await ai.interactions.create({
+          model: 'gemini-3.5-flash-lite',
+          input: prompt,
+          system_instruction:
+            'Anda adalah koordinator ekstrakurikuler sekolah Indonesia. Kembalikan JSON object berisi key A, B, C, D dengan panjang masing-masing string maksimal 120 karakter.',
+          store: false,
+          response_format: {
+            type: 'text',
+            mime_type: 'application/json',
+            schema: {
+              type: 'object',
+              properties: {
+                A: { type: 'string' },
+                B: { type: 'string' },
+                C: { type: 'string' },
+                D: { type: 'string' },
+              },
+              required: ['A', 'B', 'C', 'D'],
+            },
+          },
+        });
+
+        const parsed = JSON.parse((interaction.output_text || '{}').trim()) as Record<string, string>;
+        const suggestions: Record<'A' | 'B' | 'C' | 'D', string> = {
+          A: trimTextMax((parsed.A || '').trim(), 120),
+          B: trimTextMax((parsed.B || '').trim(), 120),
+          C: trimTextMax((parsed.C || '').trim(), 120),
+          D: trimTextMax((parsed.D || '').trim(), 120),
+        };
+        res.json({ suggestions });
+      } catch (err) {
+        res.status(500).json({
+          error: err instanceof Error ? err.message : 'Gagal membuat saran massal deskripsi ekskul dengan Gemini.',
+        });
+      }
+    }
+  );
+
+  router.get('/ekskul/grades', requireAuth, async (req: Request, res: Response) => {
+    const period_id = String(req.query.period_id || '');
+    const nama_ekskul = String(req.query.nama_ekskul || '');
+    const kelas_id = String(req.query.kelas_id || '');
+    if (!period_id || !nama_ekskul) {
+      res.status(400).json({ error: 'Parameter period_id dan nama_ekskul wajib diisi.' });
+      return;
+    }
+    const studentFilter: Record<string, unknown> = { is_active: true };
+    if (kelas_id) studentFilter.kelas_id = kelas_id;
+
+    const students = await Student.find(studentFilter).populate('kelas_id', 'nama_kelas').sort({ nama: 1 });
+    const entries = await Extracurricular.find({
+      period_id,
+      nama_ekskul,
+      student_id: { $in: students.map((s) => s._id) },
+    });
+    res.json({ students, entries });
+  });
+
+  router.post(
+    '/ekskul/grades/bulk',
+    requireAuth,
+    requireRoles('koordinator_ekskul', 'admin', 'kurikulum'),
+    async (req: Request, res: Response) => {
+      const { period_id, nama_ekskul, items } = req.body || {};
+      if (!period_id || !nama_ekskul || !Array.isArray(items)) {
+        res.status(400).json({ error: 'Data penilaian ekskul tidak lengkap.' });
+        return;
+      }
+      let saved = 0;
+      for (const item of items) {
+        if (!item?.student_id) continue;
+        if (!item.ikut) {
+          await Extracurricular.deleteMany({ student_id: item.student_id, period_id, nama_ekskul });
+          continue;
+        }
+        const rawKet = typeof item.keterangan === 'string' ? item.keterangan.trim() : '';
+        const predNilai = typeof item.nilai === 'string' && item.nilai.trim() ? item.nilai.trim().toUpperCase() : 'B';
+        const finalKet = trimTextMax(rawKet || ekskulPredicateLabel(predNilai), 120);
+        await Extracurricular.findOneAndUpdate(
+          { student_id: item.student_id, period_id, nama_ekskul },
+          {
+            student_id: item.student_id,
+            period_id,
+            nama_ekskul,
+            nilai: predNilai,
+            keterangan: finalKet,
+          },
+          { upsert: true, new: true }
+        );
+        saved++;
+      }
+      res.json({ message: `${saved} data nilai ekstrakurikuler disimpan.` });
+    }
+  );
+
+  // --- GRADES (INPUT NILAI STS & MULOK) ---
+  router.get('/grades', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const period_id = String(req.query.period_id || '');
+    const kelas_id = String(req.query.kelas_id || '');
+    const subject_id = String(req.query.subject_id || '');
+    if (!period_id || !kelas_id || !subject_id) {
+      res.status(400).json({ error: 'Parameter period_id, kelas_id, dan subject_id wajib diisi.' });
+      return;
+    }
+
+    const [students, subject, grades, weightDoc] = await Promise.all([
+      Student.find({ kelas_id, is_active: true }).sort({ nama: 1 }),
+      Subject.findById(subject_id),
+      Grade.find({ period_id, subject_id }),
+      SubSubjectWeight.findOne({ period_id, subject_id, kelas_id }),
+    ]);
+
+    if (!subject) {
+      res.status(404).json({ error: 'Mata pelajaran tidak ditemukan.' });
+      return;
+    }
+
+    res.json({ students, subject, grades, weights: weightDoc?.weights || [] });
+  });
+
+  router.put('/grades/weights', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { period_id, kelas_id, subject_id, weights } = req.body || {};
+      if (!period_id || !kelas_id || !subject_id || !Array.isArray(weights)) {
+        res.status(400).json({ error: 'Data bobot sub-mapel tidak lengkap.' });
+        return;
+      }
+
+      if (req.user!.role === 'guru' || req.user!.role === 'wali_kelas') {
+        const assigned = await TeacherSubject.findOne({
+          guru_id: req.user!.id,
+          mapel_id: subject_id,
+          kelas_id,
+        });
+        if (!assigned) {
+          res.status(403).json({ error: 'Hanya guru pengampu yang dapat mengatur bobot sub-mapel kelas ini.' });
+          return;
+        }
+      }
+
+      const subject = await Subject.findById(subject_id);
+      if (!subject) {
+        res.status(404).json({ error: 'Mata pelajaran tidak ditemukan.' });
+        return;
+      }
+
+      const sanitized = weights
+        .filter((w: { sub_subject_id?: string }) => Boolean(w?.sub_subject_id))
+        .map((w: { sub_subject_id: string; bobot?: number }) => ({
+          sub_subject_id: w.sub_subject_id,
+          bobot: Math.max(0, Math.min(100, Number(w.bobot ?? 0))),
+        }));
+      const total = sanitized.reduce((acc, w) => acc + w.bobot, 0);
+      if (sanitized.length > 0 && Math.abs(total - 100) > 0.01) {
+        res.status(400).json({ error: `Total bobot persentase sub-mapel harus tepat 100% (saat ini ${total}%).` });
+        return;
+      }
+
+      const saved = await SubSubjectWeight.findOneAndUpdate(
+        { period_id, subject_id, kelas_id },
+        { period_id, subject_id, kelas_id, weights: sanitized },
+        { upsert: true, new: true }
+      );
+      res.json({ weights: saved.weights, message: 'Bobot persentase sub-mapel berhasil disimpan.' });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal menyimpan bobot sub-mapel.' });
+    }
+  });
+
+  router.post('/grades/bulk', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { period_id, kelas_id, subject_id, items, weights } = req.body || {};
+      if (!period_id || !kelas_id || !subject_id || !Array.isArray(items)) {
+        res.status(400).json({ error: 'Data input nilai tidak lengkap.' });
+        return;
+      }
+
+      if (req.user!.role === 'guru' || req.user!.role === 'wali_kelas') {
+        const assigned = await TeacherSubject.findOne({
+          guru_id: req.user!.id,
+          mapel_id: subject_id,
+          kelas_id,
+        });
+        if (!assigned) {
+          res.status(403).json({ error: 'Anda hanya dapat menginput nilai untuk mapel dan kelas yang ditugaskan di Data Pembelajaran.' });
+          return;
+        }
+      }
+
+      const [subject, settings] = await Promise.all([
+        Subject.findById(subject_id),
+        Setting.findOne().select('capaian_ranges'),
+      ]);
+      if (!subject) {
+        res.status(404).json({ error: 'Mata pelajaran tidak ditemukan.' });
+        return;
+      }
+
+      if (Array.isArray(weights) && weights.length > 0 && subject.sub_mapel.length > 0) {
+        const sanitizedWeights = weights
+          .filter((w: { sub_subject_id?: string }) => Boolean(w?.sub_subject_id))
+          .map((w: { sub_subject_id: string; bobot?: number }) => ({
+            sub_subject_id: w.sub_subject_id,
+            bobot: Math.max(0, Math.min(100, Number(w.bobot ?? 0))),
+          }));
+        const totalBobot = sanitizedWeights.reduce((acc, w) => acc + w.bobot, 0);
+        if (Math.abs(totalBobot - 100) > 0.01) {
+          res.status(400).json({ error: `Total bobot persentase sub-mapel harus tepat 100% (saat ini ${totalBobot}%).` });
+          return;
+        }
+        await SubSubjectWeight.findOneAndUpdate(
+          { period_id, subject_id, kelas_id },
+          { period_id, subject_id, kelas_id, weights: sanitizedWeights },
+          { upsert: true, new: true }
+        );
+      }
+
+      let savedCount = 0;
+      for (const item of items) {
+        if (!item?.student_id) continue;
+        const subId = item.sub_subject_id || null;
+        const subObj = subId
+          ? subject.sub_mapel.find((s: { _id: unknown }) => String(s._id) === String(subId))
+          : null;
+
+        const effectiveFormat = subObj?.format_nilai || subject.format_nilai;
+        const effectiveKkm = subObj?.kkm ?? subject.kkm;
+
+        let nilaiAngka: number | null = null;
+        let nilaiHuruf = '';
+        let terbilang = '-';
+
+        if (effectiveFormat === 'angka') {
+          if (item.nilai_angka !== '' && item.nilai_angka !== null && item.nilai_angka !== undefined) {
+            const parsed = Number(item.nilai_angka);
+            if (!Number.isNaN(parsed)) {
+              nilaiAngka = Math.max(0, Math.min(100, parsed));
+              terbilang = angkaKeTerbilang(nilaiAngka);
+            }
+          }
+        } else {
+          nilaiHuruf = typeof item.nilai_huruf === 'string' ? item.nilai_hur.trim() : '';
+          terbilang = nilaiHuruf || '-';
+        }
+
+        const predikat = hitungPredikat(nilaiAngka, nilaiHuruf, effectiveKkm, effectiveFormat);
+        const autoCapaian = capaianKurikulumMerdeka(nilaiAngka, nilaiHuruf, effectiveFormat, settings?.capaian_ranges);
+        const capaian =
+          typeof item.capaian_kompetensi === 'string' && item.capaian_kompetensi.trim()
+            ? item.capaian_kompetensi.trim()
+            : autoCapaian;
+
+        await Grade.findOneAndUpdate(
+          {
+            student_id: item.student_id,
+            period_id,
+            subject_id,
+            sub_subject_id: subId,
+          },
+          {
+            student_id: item.student_id,
+            period_id,
+            subject_id,
+            sub_subject_id: subId,
+            nilai_angka: nilaiAngka,
+            nilai_huruf: nilaiHuruf,
+            predikat,
+            terbilang,
+            capaian_kompetensi: capaian,
+          },
+          { upsert: true, new: true }
+        );
+        savedCount++;
+      }
+
+      res.json({ message: `${savedCount} data nilai berhasil disimpan.`, savedCount });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal menyimpan nilai.' });
+    }
+  });
+
+  // --- WALI KELAS (HOMEROOM) ---
+  router.get('/homeroom/data', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const period_id = String(req.query.period_id || '');
+    const kelas_id = String(req.query.kelas_id || '');
+    if (!period_id || !kelas_id) {
+      res.status(400).json({ error: 'Parameter period_id dan kelas_id wajib diisi.' });
+      return;
+    }
+
+    if (!canManageHomeroomClass(req.user, kelas_id)) {
+      res.status(403).json({ error: 'Anda bukan Wali Kelas untuk kelas yang dipilih.' });
+      return;
+    }
+
+    const students = await Student.find({ kelas_id, is_active: true }).sort({ nama: 1 });
+    const studentIds = students.map((s) => s._id);
+
+    const [subjects, grades, attendances, extracurriculars, notes, subSubjectWeights] = await Promise.all([
+      Subject.find({ is_active: true }).sort({ kelompok: 1, urutan: 1, nama_mapel: 1 }),
+      Grade.find({ period_id, student_id: { $in: studentIds } }),
+      Attendance.find({ period_id, student_id: { $in: studentIds } }),
+      Extracurricular.find({ period_id, student_id: { $in: studentIds } }),
+      HomeroomNote.find({ period_id, student_id: { $in: studentIds } }),
+      SubSubjectWeight.find({ period_id, kelas_id }),
+    ]);
+
+    res.json({ students, subjects, grades, attendances, extracurriculars, notes, subSubjectWeights });
+  });
+
+  router.post('/homeroom/attendance/bulk', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const { period_id, kelas_id, items } = req.body || {};
+    if (!period_id || !kelas_id || !Array.isArray(items)) {
+      res.status(400).json({ error: 'Data kehadiran tidak lengkap.' });
+      return;
+    }
+    if (!canManageHomeroomClass(req.user, kelas_id)) {
+      res.status(403).json({ error: 'Akses ditolak untuk kelas ini.' });
+      return;
+    }
+
+    for (const item of items) {
+      if (!item?.student_id) continue;
+      await Attendance.findOneAndUpdate(
+        { student_id: item.student_id, period_id },
+        {
+          student_id: item.student_id,
+          period_id,
+          sakit: Math.max(0, Number(item.sakit || 0)),
+          izin: Math.max(0, Number(item.izin || 0)),
+          tanpa_keterangan: Math.max(0, Number(item.tanpa_keterangan || 0)),
+        },
+        { upsert: true, new: true }
+      );
+    }
+    res.json({ message: 'Data kehadiran murid berhasil disimpan.' });
+  });
+
+  router.post('/homeroom/notes/bulk', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const { period_id, kelas_id, items } = req.body || {};
+    if (!period_id || !kelas_id || !Array.isArray(items)) {
+      res.status(400).json({ error: 'Data catatan wali kelas tidak lengkap.' });
+      return;
+    }
+    if (!canManageHomeroomClass(req.user, kelas_id)) {
+      res.status(403).json({ error: 'Akses ditolak untuk kelas ini.' });
+      return;
+    }
+
+    for (const item of items) {
+      if (!item?.student_id) continue;
+      await HomeroomNote.findOneAndUpdate(
+        { student_id: item.student_id, period_id },
+        {
+          student_id: item.student_id,
+          period_id,
+          catatan: trimTextMax(typeof item.catatan === 'string' ? item.catatan : '', 300),
+        },
+        { upsert: true, new: true }
+      );
+    }
+    res.json({ message: 'Catatan wali kelas berhasil disimpan.' });
+  });
+
+  router.post('/homeroom/ai-note-suggest', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const apiKey = process.env.GEMINI_API_KEY?.trim();
+      if (!apiKey) {
+        res.status(503).json({
+          error: 'GEMINI_API_KEY belum dikonfigurasi pada Secrets server. Atur kunci API terlebih dahulu.',
+        });
+        return;
+      }
+      const { period_id, kelas_id, student_id } = req.body || {};
+      if (!period_id || !kelas_id || !student_id) {
+        res.status(400).json({ error: 'Data murid, kelas, dan periode wajib diisi.' });
+        return;
+      }
+      if (!canManageHomeroomClass(req.user, kelas_id)) {
+        res.status(403).json({ error: 'Akses ditolak untuk kelas ini.' });
+        return;
+      }
+
+      const [student, grades, att, ekskuls] = await Promise.all([
+        Student.findById(student_id),
+        Grade.find({ period_id, student_id }).populate('subject_id', 'nama_mapel kkm format_nilai'),
+        Attendance.findOne({ period_id, student_id }),
+        Extracurricular.find({ period_id, student_id }),
+      ]);
+
+      if (!student) {
+        res.status(404).json({ error: 'Murid tidak ditemukan.' });
+        return;
+      }
+
+      const nilaiSummary = grades
+        .map((g) => {
+          const s = g.subject_id as unknown as { nama_mapel?: string } | null;
+          const val = g.nilai_angka !== null && g.nilai_angka !== undefined ? g.nilai_angka : g.nilai_huruf || '-';
+          return `${s?.nama_mapel || 'Mapel'}: ${val}`;
+        })
+        .slice(0, 14)
+        .join(', ');
+
+      const ekskulSummary =
+        ekskuls.length > 0
+          ? ekskuls.map((e) => `${e.nama_ekskul} (${e.nilai || 'B'})`).join(', ')
+          : 'Belum mengikuti ekskul';
+
+      const attSummary = `Sakit ${att?.sakit ?? 0} hari, Izin ${att?.izin ?? 0} hari, Tanpa Keterangan ${att?.tanpa_keterangan ?? 0} hari`;
+
+      const ai = new GoogleGenAI({
+        apiKey,
+        httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+      });
+
+      const prompt = `Buatkan satu catatan wali kelas rapor yang hangat, konstruktif, dan memotivasi untuk murid bernama ${student.nama}.
+Data Akademik: ${nilaiSummary || 'Belum ada nilai masuk'}
+Data Ekstrakurikuler: ${ekskulSummary}
+Data Kehadiran: ${attSummary}
+Aturan WAJIB: Gabungkan apresiasi capaian akademik/ekskul, perhatian terhadap kehadiran (jika ada ketidakhadiran), serta berikan saran atau motivasi belajar yang membangun. Panjang tulisan WAJIB maksimal 300 karakter termasuk spasi, tanpa tanda kutip dan tanpa format poin.`;
+
+      const interaction = await ai.interactions.create({
+        model: 'gemini-3.5-flash-lite',
+        input: prompt,
+        system_instruction:
+          'Anda adalah wali kelas sekolah Indonesia yang menulis catatan rapor personal, santun, dan memotivasi. Jawaban WAJIB paling banyak 300 karakter.',
+        store: false,
+      });
+
+      const rawSuggestion = (interaction.output_text || '').trim().replace(/^["']|["']$/g, '');
+      const suggestion = trimTextMax(rawSuggestion, 300);
+      if (!suggestion) {
+        res.status(502).json({ error: 'Gemini tidak mengembalikan saran catatan. Silakan coba lagi.' });
+        return;
+      }
+      res.json({ suggestion });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Gagal menyusun saran catatan wali kelas.',
+      });
+    }
+  });
+
+  router.post('/homeroom/ai-note-suggest-bulk', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const apiKey = process.env.GEMINI_API_KEY?.trim();
+      if (!apiKey) {
+        res.status(503).json({
+          error: 'GEMINI_API_KEY belum dikonfigurasi pada Secrets server. Atur kunci API terlebih dahulu.',
+        });
+        return;
+      }
+      const { period_id, kelas_id } = req.body || {};
+      if (!period_id || !kelas_id) {
+        res.status(400).json({ error: 'Data kelas dan periode wajib diisi.' });
+        return;
+      }
+      if (!canManageHomeroomClass(req.user, kelas_id)) {
+        res.status(403).json({ error: 'Akses ditolak untuk kelas ini.' });
+        return;
+      }
+
+      const students = await Student.find({ kelas_id, is_active: true }).sort({ nama: 1 });
+      if (students.length === 0) {
+        res.json({ suggestions: {} });
+        return;
+      }
+
+      const studentIds = students.map((s) => s._id);
+      const [grades, attendances, ekskuls] = await Promise.all([
+        Grade.find({ period_id, student_id: { $in: studentIds } }).populate('subject_id', 'nama_mapel'),
+        Attendance.find({ period_id, student_id: { $in: studentIds } }),
+        Extracurricular.find({ period_id, student_id: { $in: studentIds } }),
+      ]);
+
+      const ai = new GoogleGenAI({
+        apiKey,
+        httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+      });
+
+      const suggestions: Record<string, string> = {};
+      const chunkSize = 15;
+      for (let i = 0; i < students.length; i += chunkSize) {
+        const chunk = students.slice(i, i + chunkSize);
+        const studentPayloads = chunk.map((st) => {
+          const stGrades = grades
+            .filter((g) => String(g.student_id) === String(st._id))
+            .map((g) => {
+              const s = g.subject_id as unknown as { nama_mapel?: string } | null;
+              const val = g.nilai_angka !== null && g.nilai_angka !== undefined ? g.nilai_angka : g.nilai_huruf || '-';
+              return `${s?.nama_mapel || 'Mapel'}: ${val}`;
+            })
+            .slice(0, 10)
+            .join(', ');
+          const stAtt = attendances.find((a) => String(a.student_id) === String(st._id));
+          const stEkskul = ekskuls
+            .filter((e) => String(e.student_id) === String(st._id))
+            .map((e) => `${e.nama_ekskul} (${e.nilai || 'B'})`)
+            .join(', ');
+
+          return {
+            student_id: String(st._id),
+            nama: st.nama,
+            akademik: stGrades || 'Belum ada nilai',
+            ekskul: stEkskul || 'Belum ada ekskul',
+            kehadiran: `Sakit ${stAtt?.sakit ?? 0}, Izin ${stAtt?.izin ?? 0}, Tanpa Ket. ${stAtt?.tanpa_keterangan ?? 0}`,
+          };
+        });
+
+        const prompt = `Buatkan catatan wali kelas rapor yang hangat, konstruktif, dan memotivasi untuk masing-masing murid berikut:
+${JSON.stringify(studentPayloads)}
+
+Aturan WAJIB untuk setiap murid:
+- Gabungkan apresiasi capaian akademik/ekskul, perhatian terhadap kehadiran, serta saran atau motivasi belajar.
+- Panjang tulisan WAJIB maksimal 300 karakter termasuk spasi.
+- Kembalikan array JSON berisi objek { student_id, catatan }.`;
+
+        const interaction = await ai.interactions.create({
+          model: 'gemini-3.5-flash-lite',
+          input: prompt,
+          system_instruction:
+            'Anda adalah wali kelas sekolah Indonesia. Setiap catatan murid WAJIB tidak lebih dari 300 karakter termasuk spasi.',
+          store: false,
+          response_format: {
+            type: 'text',
+            mime_type: 'application/json',
+            schema: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  student_id: { type: 'string' },
+                  catatan: { type: 'string' },
+                },
+                required: ['student_id', 'catatan'],
+              },
+            },
+          },
+        });
+
+        const list = JSON.parse((interaction.output_text || '[]').trim()) as Array<{
+          student_id: string;
+          catatan: string;
+        }>;
+        for (const item of list) {
+          if (item?.student_id && typeof item.catatan === 'string') {
+            suggestions[item.student_id] = trimTextMax(item.catatan.trim(), 300);
+          }
+        }
+      }
+
+      res.json({ suggestions });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Gagal menyusun saran catatan wali kelas massal.',
+      });
+    }
+  });
+
+  router.post('/homeroom/extracurricular', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const { period_id, kelas_id, student_id, nama_ekskul, nilai, keterangan } = req.body || {};
+    if (!period_id || !kelas_id || !student_id || !nama_ekskul) {
+      res.status(400).json({ error: 'Data ekstrakurikuler tidak lengkap.' });
+      return;
+    }
+    if (!canManageHomeroomClass(req.user, kelas_id)) {
+      res.status(403).json({ error: 'Akses ditolak untuk kelas ini.' });
+      return;
+    }
+    const settings = await Setting.findOne();
+    if (
+      settings?.ekskul_input_by === 'pembina' &&
+      req.user!.role !== 'admin' &&
+      req.user!.role !== 'kurikulum'
+    ) {
+      res.status(403).json({
+        error: 'Input nilai ekstrakurikuler saat ini diatur untuk Pembina / Koordinator Ekskul.',
+      });
+      return;
+    }
+    const predNilai = typeof nilai === 'string' && nilai.trim() ? nilai.trim().toUpperCase() : 'B';
+    const rawKet = typeof keterangan === 'string' ? keterangan.trim() : '';
+    const created = await Extracurricular.create({
+      student_id,
+      period_id,
+      nama_ekskul: String(nama_ekskul).trim(),
+      nilai: predNilai,
+      keterangan: trimTextMax(rawKet || ekskulPredicateLabel(predNilai), 120),
+    });
+    res.status(201).json(created);
+  });
+
+  router.delete('/homeroom/extracurricular/:id', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const item = await Extracurricular.findById(req.params.id);
+    if (!item) {
+      res.status(404).json({ error: 'Catatan ekskul tidak ditemukan.' });
+      return;
+    }
+    const student = await Student.findById(item.student_id);
+    if (student && !canManageHomeroomClass(req.user, String(student.kelas_id))) {
+      res.status(403).json({ error: 'Akses ditolak.' });
+      return;
+    }
+    const settings = await Setting.findOne();
+    if (
+      settings?.ekskul_input_by === 'pembina' &&
+      req.user!.role !== 'admin' &&
+      req.user!.role !== 'kurikulum'
+    ) {
+      res.status(403).json({
+        error: 'Input nilai ekstrakurikuler saat ini diatur untuk Pembina / Koordinator Ekskul.',
+      });
+      return;
+    }
+    await item.deleteOne();
+    res.json({ message: 'Data ekstrakurikuler dihapus.' });
+  });
+
+  // --- EXCEL EXPORT & IMPORT (NILAI, KEHADIRAN, EKSKUL) ---
+  router.get('/grades/excel-template', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const period_id = String(req.query.period_id || '');
+      const subject_id = String(req.query.subject_id || '');
+      const mode = String(req.query.mode || 'STS').toUpperCase() === 'MULOK' ? 'MULOK' : 'STS';
+      if (!period_id || !subject_id) {
+        res.status(400).json({ error: 'Parameter period_id dan subject_id wajib diisi.' });
+        return;
+      }
+
+      const subject = await Subject.findById(subject_id);
+      if (!subject) {
+        res.status(404).json({ error: 'Mata pelajaran tidak ditemukan.' });
+        return;
+      }
+
+      let targetClasses = await ClassModel.find({ is_active: true }).sort({ tingkat: 1, nama_kelas: 1 });
+      if (req.user!.role === 'guru' || req.user!.role === 'wali_kelas') {
+        const myAssigns = await TeacherSubject.find({
+          guru_id: req.user!.id,
+          mapel_id: subject_id,
+        });
+        const allowedIds = new Set(myAssigns.map((a) => String(a.kelas_id)));
+        targetClasses = targetClasses.filter((c) => allowedIds.has(String(c._id)));
+        if (targetClasses.length === 0) {
+          res.status(403).json({ error: 'Anda belum ditugaskan mengampu mata pelajaran ini pada kelas manapun.' });
+          return;
+        }
+      }
+
+      if (targetClasses.length === 0) {
+        res.status(400).json({ error: 'Belum ada data kelas aktif.' });
+        return;
+      }
+
+      const classIds = targetClasses.map((c) => c._id);
+      const [students, grades] = await Promise.all([
+        Student.find({ kelas_id: { $in: classIds }, is_active: true }).sort({ nama: 1 }),
+        Grade.find({ period_id, subject_id }),
+      ]);
+
+      const studentsByClass = new Map<string, typeof students>();
+      for (const st of students) {
+        const cid = String(st.kelas_id);
+        const list = studentsByClass.get(cid) || [];
+        list.push(st);
+        studentsByClass.set(cid, list);
+      }
+
+      const buffer = buildGradesExcelWorkbook({
+        subject,
+        classes: targetClasses,
+        studentsByClass,
+        grades,
+        mode,
+      });
+
+      const safeMapel = subject.nama_mapel.replace(/[^a-zA-Z0-9_-]/g, '_');
+      const filename = `Template_Nilai_${safeMapel}.xlsx`;
+      res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+      res.status(200).end(buffer);
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal membuat template Excel nilai.' });
+    }
+  });
+
+  router.post(
+    '/grades/excel-import',
+    requireAuth,
+    uploadExcel.single('file'),
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        const period_id = String(req.body?.period_id || '');
+        const subject_id = String(req.body?.subject_id || '');
+        if (!period_id || !subject_id || !req.file) {
+          res.status(400).json({ error: 'File Excel, period_id, dan subject_id wajib disediakan.' });
+          return;
+        }
+
+        const [subject, settings] = await Promise.all([
+          Subject.findById(subject_id),
+          Setting.findOne().select('capaian_ranges'),
+        ]);
+        if (!subject) {
+          res.status(404).json({ error: 'Mata pelajaran tidak ditemukan.' });
+          return;
+        }
+
+        const allClasses = await ClassModel.find({ is_active: true });
+        let allowedClassIds: Set<string> | null = null;
+        if (req.user!.role === 'guru' || req.user!.role === 'wali_kelas') {
+          const myAssigns = await TeacherSubject.find({ guru_id: req.user!.id, mapel_id: subject_id });
+          allowedClassIds = new Set(myAssigns.map((a) => String(a.kelas_id)));
+          if (allowedClassIds.size === 0) {
+            res.status(403).json({ error: 'Anda tidak terdaftar sebagai pengampu mata pelajaran ini.' });
+            return;
+          }
+        }
+
+        const wb = readWorkbookSafe(req.file.buffer);
+        let importedCount = 0;
+        const classesProcessed: string[] = [];
+        const skippedSheets: string[] = [];
+        const hasSubMapel = subject.sub_mapel && subject.sub_mapel.length > 0;
+
+        for (const sheetName of wb.SheetNames) {
+          const normSheet = normalizeSheetCompare(sheetName);
+          const matchedClass = allClasses.find((c) => normalizeSheetCompare(c.nama_kelas) === normSheet);
+          if (!matchedClass) {
+            skippedSheets.push(`${sheetName} (kelas tidak ditemukan)`);
+            continue;
+          }
+          if (allowedClassIds && !allowedClassIds.has(String(matchedClass._id))) {
+            skippedSheets.push(`${sheetName} (bukan kelas yang Anda ampu)`);
+            continue;
+          }
+
+          const ws = wb.Sheets[sheetName];
+          const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(ws, { defval: '' });
+          const classStudents = await Student.find({ kelas_id: matchedClass._id, is_active: true });
+          classesProcessed.push(matchedClass.nama_kelas);
+
+          for (const row of rows) {
+            const student = matchStudentInList(row, classStudents);
+            if (!student) continue;
+
+            if (hasSubMapel) {
+              for (const sub of subject.sub_mapel) {
+                const subKey = Object.keys(row).find(
+                  (k) => k.trim().toLowerCase() === sub.nama_sub.trim().toLowerCase()
+                );
+                if (!subKey) continue;
+                const rawVal = row[subKey];
+                if (rawVal === '' || rawVal === null || rawVal === undefined) continue;
+
+                const fmt = sub.format_nilai || subject.format_nilai;
+                let nilaiAngka: number | null = null;
+                let nilaiHuruf = '';
+                let terbilang = '-';
+                if (fmt === 'angka') {
+                  const parsed = Number(rawVal);
+                  if (Number.isNaN(parsed)) continue;
+                  nilaiAngka = Math.max(0, Math.min(100, parsed));
+                  terbilang = angkaKeTerbilang(nilaiAngka);
+                } else {
+                  nilaiHuruf = String(rawVal).trim();
+                  terbilang = nilaiHuruf || '-';
+                }
+
+                await Grade.findOneAndUpdate(
+                  { student_id: student._id, period_id, subject_id, sub_subject_id: sub._id },
+                  {
+                    student_id: student._id,
+                    period_id,
+                    subject_id,
+                    sub_subject_id: sub._id,
+                    nilai_angka: nilaiAngka,
+                    nilai_huruf: nilaiHuruf,
+                    predikat: hitungPredikat(nilaiAngka, nilaiHuruf, sub.kkm ?? subject.kkm, fmt),
+                    terbilang,
+                    capaian_kompetensi: capaianKurikulumMerdeka(nilaiAngka, nilaiHuruf, fmt, settings?.capaian_ranges),
+                  },
+                  { upsert: true, new: true }
+                );
+                importedCount++;
+              }
+            } else {
+              const nilaiKey = Object.keys(row).find((k) => {
+                const lk = k.trim().toLowerCase();
+                return lk === 'nilai' || lk === 'nilai akhir' || lk.startsWith('nilai');
+              });
+              const catatanKey = Object.keys(row).find((k) => {
+                const lk = k.trim().toLowerCase();
+                return lk === 'catatan' || lk === 'deskripsi' || lk === 'keterangan';
+              });
+              if (!nilaiKey) continue;
+              const rawVal = row[nilaiKey];
+              if (rawVal === '' || rawVal === null || rawVal === undefined) continue;
+
+              let nilaiAngka: number | null = null;
+              let nilaiHuruf = '';
+              let terbilang = '-';
+              if (subject.format_nilai === 'angka') {
+                const parsed = Number(rawVal);
+                if (Number.isNaN(parsed)) continue;
+                nilaiAngka = Math.max(0, Math.min(100, parsed));
+                terbilang = angkaKeTerbilang(nilaiAngka);
+              } else {
+                nilaiHuruf = String(rawVal).trim();
+                terbilang = nilaiHuruf || '-';
+              }
+
+              const manualNote = catatanKey ? String(row[catatanKey] ?? '').trim() : '';
+              const capaian = manualNote || capaianKurikulumMerdeka(nilaiAngka, nilaiHuruf, subject.format_nilai, settings?.capaian_ranges);
+
+              await Grade.findOneAndUpdate(
+                { student_id: student._id, period_id, subject_id, sub_subject_id: null },
+                {
+                  student_id: student._id,
+                  period_id,
+                  subject_id,
+                  sub_subject_id: null,
+                  nilai_angka: nilaiAngka,
+                  nilai_huruf: nilaiHuruf,
+                  predikat: hitungPredikat(nilaiAngka, nilaiHuruf, subject.kkm, subject.format_nilai),
+                  terbilang,
+                  capaian_kompetensi: capaian,
+                },
+                { upsert: true, new: true }
+              );
+              importedCount++;
+            }
+          }
+        }
+
+        if (classesProcessed.length === 0) {
+          res.status(400).json({
+            error: `Tidak ada sheet yang cocok dengan kelas yang diampu (${skippedSheets.join(', ') || 'sheet kosong'}).`,
+          });
+          return;
+        }
+
+        res.json({
+          importedCount,
+          classesProcessed,
+          skippedSheets,
+          message: `Berhasil mengimpor ${importedCount} entri nilai pada ${classesProcessed.join(', ')}.${
+            skippedSheets.length > 0 ? ` Sheet dilewati: ${skippedSheets.join('; ')}` : ''
+          }`,
+        });
+      } catch (err) {
+        res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal mengimpor Excel nilai.' });
+      }
+    }
+  );
+
+  router.get('/homeroom/attendance/excel-template', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const period_id = String(req.query.period_id || '');
+      const kelas_id = String(req.query.kelas_id || '');
+      if (!period_id || !kelas_id) {
+        res.status(400).json({ error: 'Parameter period_id dan kelas_id wajib diisi.' });
+        return;
+      }
+      if (!canManageHomeroomClass(req.user, kelas_id)) {
+        res.status(403).json({ error: 'Akses ditolak untuk kelas ini.' });
+        return;
+      }
+
+      const [kelas, students, attendances] = await Promise.all([
+        ClassModel.findById(kelas_id),
+        Student.find({ kelas_id, is_active: true }).sort({ nama: 1 }),
+        Attendance.find({ period_id }),
+      ]);
+
+      const buffer = buildAttendanceExcelWorkbook({ students, attendances });
+      const safeKelas = (kelas?.nama_kelas || 'Kelas').replace(/[^a-zA-Z0-9_-]/g, '_');
+      res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      res.setHeader('Content-Disposition', `attachment; filename="Template_Kehadiran_${safeKelas}.xlsx"`);
+      res.status(200).end(buffer);
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal membuat template Excel kehadiran.' });
+    }
+  });
+
+  router.post(
+    '/homeroom/attendance/excel-import',
+    requireAuth,
+    uploadExcel.single('file'),
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        const period_id = String(req.body?.period_id || '');
+        const kelas_id = String(req.body?.kelas_id || '');
+        if (!period_id || !kelas_id || !req.file) {
+          res.status(400).json({ error: 'File Excel, period_id, dan kelas_id wajib disediakan.' });
+          return;
+        }
+        if (!canManageHomeroomClass(req.user, kelas_id)) {
+          res.status(403).json({ error: 'Akses ditolak untuk kelas ini.' });
+          return;
+        }
+
+        const wb = readWorkbookSafe(req.file.buffer);
+        const firstSheet = wb.SheetNames[0];
+        if (!firstSheet) {
+          res.status(400).json({ error: 'File Excel tidak memiliki sheet.' });
+          return;
+        }
+        const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(wb.Sheets[firstSheet], { defval: '' });
+        const students = await Student.find({ kelas_id, is_active: true });
+
+        let importedCount = 0;
+        for (const row of rows) {
+          const st = matchStudentInList(row, students);
+          if (!st) continue;
+          const getNum = (names: string[]) => {
+            for (const key of Object.keys(row)) {
+              if (names.includes(key.trim().toLowerCase())) {
+                const n = Number(row[key] ?? 0);
+                return Number.isFinite(n) ? Math.max(0, Math.round(n)) : 0;
+              }
+            }
+            return 0;
+          };
+          await Attendance.findOneAndUpdate(
+            { student_id: st._id, period_id },
+            {
+              student_id: st._id,
+              period_id,
+              sakit: getNum(['sakit']),
+              izin: getNum(['izin']),
+              tanpa_keterangan: getNum(['tanpa keterangan', 'alpa', 'alpha', 'tanpa_keterangan']),
+            },
+            { upsert: true, new: true }
+          );
+          importedCount++;
+        }
+
+        res.json({ importedCount, message: `Berhasil mengimpor kehadiran untuk ${importedCount} murid.` });
+      } catch (err) {
+        res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal mengimpor Excel kehadiran.' });
+      }
+    }
+  );
+
+  router.get('/ekskul/excel-template', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const period_id = String(req.query.period_id || '');
+      const nama_ekskul = String(req.query.nama_ekskul || '');
+      const kelas_id = String(req.query.kelas_id || '');
+      if (!period_id || !nama_ekskul) {
+        res.status(400).json({ error: 'Parameter period_id dan nama_ekskul wajib diisi.' });
+        return;
+      }
+
+      if (req.user!.role === 'wali_kelas' && (!kelas_id || !canManageHomeroomClass(req.user, kelas_id))) {
+        res.status(403).json({ error: 'Akses ditolak untuk kelas ini.' });
+        return;
+      }
+
+      const studentFilter: Record<string, unknown> = { is_active: true };
+      if (kelas_id) studentFilter.kelas_id = kelas_id;
+
+      const [students, entries] = await Promise.all([
+        Student.find(studentFilter).populate('kelas_id', 'nama_kelas').sort({ nama: 1 }),
+        Extracurricular.find({ period_id, nama_ekskul }),
+      ]);
+
+      const buffer = buildEkskulExcelWorkbook({ students, entries });
+      const safeEx = nama_ekskul.replace(/[^a-zA-Z0-9_-]/g, '_');
+      res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      res.setHeader('Content-Disposition', `attachment; filename="Template_Ekskul_${safeEx}.xlsx"`);
+      res.status(200).end(buffer);
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal membuat template Excel ekskul.' });
+    }
+  });
+
+  router.post(
+    '/ekskul/excel-import',
+    requireAuth,
+    uploadExcel.single('file'),
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        const period_id = String(req.body?.period_id || '');
+        const nama_ekskul = String(req.body?.nama_ekskul || '').trim();
+        const kelas_id = String(req.body?.kelas_id || '');
+        if (!period_id || !nama_ekskul || !req.file) {
+          res.status(400).json({ error: 'File Excel, period_id, dan nama_ekskul wajib disediakan.' });
+          return;
+        }
+
+        const settings = await Setting.findOne();
+        const isAllowedCoordinator = ['admin', 'kurikulum', 'koordinator_ekskul'].includes(req.user!.role);
+        const isAllowedHomeroom =
+          Boolean(kelas_id) &&
+          canManageHomeroomClass(req.user, kelas_id) &&
+          (settings?.ekskul_input_by || 'walikelas') === 'walikelas';
+
+        if (!isAllowedCoordinator && !isAllowedHomeroom) {
+          res.status(403).json({
+            error: 'Anda tidak memiliki izin mengimpor nilai ekstrakurikuler pada mode penilai saat ini.',
+          });
+          return;
+        }
+
+        const wb = readWorkbookSafe(req.file.buffer);
+        const firstSheet = wb.SheetNames[0];
+        if (!firstSheet) {
+          res.status(400).json({ error: 'File Excel tidak memiliki sheet.' });
+          return;
+        }
+        const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(wb.Sheets[firstSheet], { defval: '' });
+
+        const studentFilter: Record<string, unknown> = { is_active: true };
+        if (kelas_id) studentFilter.kelas_id = kelas_id;
+        const students = await Student.find(studentFilter);
+
+        let importedCount = 0;
+        for (const row of rows) {
+          const st = matchStudentInList(row, students);
+          if (!st) continue;
+
+          const getField = (candidates: string[]) => {
+            for (const key of Object.keys(row)) {
+              if (candidates.includes(key.trim().toLowerCase())) {
+                return String(row[key] ?? '').trim();
+              }
+            }
+            return '';
+          };
+
+          const ikutRaw = getField(['ikut (ya/tidak)', 'ikut', 'peserta']).toLowerCase();
+          const predRaw = getField(['predikat (a/b/c/d)', 'predikat', 'nilai']).toUpperCase();
+          const descRaw = getField(['deskripsi', 'keterangan', 'keterangan (opsional)', 'deskripsi (maks 120 karakter)']);
+
+          const isNotParticipating = ['tidak', 'no', 'n', '0', 'false'].includes(ikutRaw);
+          const isParticipating =
+            ['ya', 'yes', 'y', '1', 'true', 'ikut'].includes(ikutRaw) ||
+            (!isNotParticipating && ['A', 'B', 'C', 'D'].includes(predRaw));
+
+          if (isNotParticipating) {
+            await Extracurricular.deleteMany({ student_id: st._id, period_id, nama_ekskul });
+            continue;
+          }
+          if (!isParticipating) continue;
+
+          const nilai = ['A', 'B', 'C', 'D'].includes(predRaw) ? predRaw : 'B';
+          const finalDesc = trimTextMax(descRaw || ekskulPredicateLabel(nilai), 120);
+
+          await Extracurricular.findOneAndUpdate(
+            { student_id: st._id, period_id, nama_ekskul },
+            {
+              student_id: st._id,
+              period_id,
+              nama_ekskul,
+              nilai,
+              keterangan: finalDesc,
+            },
+            { upsert: true, new: true }
+          );
+          importedCount++;
+        }
+
+        res.json({
+          importedCount,
+          message: `Berhasil mengimpor ${importedCount} data peserta & nilai ekskul ${nama_ekskul}.`,
+        });
+      } catch (err) {
+        res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal mengimpor Excel ekskul.' });
+      }
+    }
+  );
+
+  // --- ADMIN BACKUP & RESTORE DB ---
+  router.get('/admin/backup', requireAuth, requireRoles('admin'), async (req: Request, res: Response) => {
+    try {
+      const scopeRaw = String(req.query.scope || 'full');
+      const scope = ['full', 'semester', 'period'].includes(scopeRaw) ? scopeRaw : 'full';
+
+      const [
+        settings,
+        users,
+        periods,
+        classes,
+        students,
+        subjects,
+        teacherSubjects,
+        ekskulLists,
+        ekskulGradeDescs,
+      ] = await Promise.all([
+        Setting.find().lean(),
+        User.find().lean(),
+        Period.find().lean(),
+        ClassModel.find().lean(),
+        Student.find().lean(),
+        Subject.find().lean(),
+        TeacherSubject.find().lean(),
+        EkskulList.find().lean(),
+        EkskulGradeDesc.find().lean(),
+      ]);
+
+      let targetPeriods = periods;
+      let periodFilter: Record<string, unknown> = {};
+
+      if (scope === 'semester' || scope === 'period') {
+        const activePeriod = periods.find((p) => p.is_active) || periods[0];
+        if (!activePeriod) {
+          res.status(400).json({ error: 'Belum ada periode Tahun Ajaran aktif untuk di-backup.' });
+          return;
+        }
+        if (scope === 'semester') {
+          targetPeriods = periods.filter(
+            (p) => p.tahun_ajaran === activePeriod.tahun_ajaran && p.semester === activePeriod.semester
+          );
+        } else {
+          targetPeriods = [activePeriod];
+        }
+        periodFilter = { period_id: { $in: targetPeriods.map((p) => p._id) } };
+      }
+
+      const [grades, attendances, extracurriculars, homeroomNotes] = await Promise.all([
+        Grade.find(periodFilter).lean(),
+        Attendance.find(periodFilter).lean(),
+        Extracurricular.find(periodFilter).lean(),
+        HomeroomNote.find(periodFilter).lean(),
+      ]);
+
+      const activePeriodMeta = periods.find((p) => p.is_active);
+      const payload = {
+        app: 'e-Rapor STS & Mulok SMP Ibnu Aqil',
+        version: 1,
+        scope,
+        createdAt: new Date().toISOString(),
+        activePeriodMeta: activePeriodMeta
+          ? {
+              tahun_ajaran: activePeriodMeta.tahun_ajaran,
+              semester: activePeriodMeta.semester,
+              type: activePeriodMeta.type,
+            }
+          : null,
+        collections: {
+          settings,
+          users,
+          periods: targetPeriods,
+          classes,
+          students,
+          subjects,
+          teacherSubjects,
+          ekskulLists,
+          ekskulGradeDescs,
+          grades,
+          attendances,
+          extracurriculars,
+          homeroomNotes,
+        },
+      };
+
+      const dateTag = new Date().toISOString().slice(0, 10);
+      const filename = `backup_erapor_${scope}_${dateTag}.json`;
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+      res.status(200).send(JSON.stringify(payload, null, 2));
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal membuat backup database.' });
+    }
+  });
+
+  router.post(
+    '/admin/restore',
+    requireAuth,
+    requireRoles('admin'),
+    uploadBackup.single('file'),
+    async (req: Request, res: Response) => {
+      try {
+        let parsedRaw: unknown = req.body;
+        if (req.file) {
+          parsedRaw = JSON.parse(req.file.buffer.toString('utf8'));
+        }
+        const safePayload = sanitizePlainValue(parsedRaw) as {
+          scope?: string;
+          collections?: Record<string, unknown[]>;
+        };
+
+        if (!safePayload || typeof safePayload !== 'object' || !safePayload.collections) {
+          res.status(400).json({ error: 'Format file backup JSON tidak valid.' });
+          return;
+        }
+
+        const scope = ['full', 'semester', 'period'].includes(String(safePayload.scope || ''))
+          ? String(safePayload.scope)
+          : 'full';
+        const cols = safePayload.collections;
+        const asArr = (name: string) => (Array.isArray(cols[name]) ? cols[name] : []);
+
+        const masterPairs: Array<[string, typeof Setting]> = [
+          ['settings', Setting],
+          ['users', User],
+          ['classes', ClassModel],
+          ['students', Student],
+          ['subjects', Subject],
+          ['teacherSubjects', TeacherSubject],
+          ['ekskulLists', EkskulList],
+          ['ekskulGradeDescs', EkskulGradeDesc],
+        ];
+
+        const restoredCounts: Record<string, number> = {};
+
+        if (scope === 'full') {
+          for (const [key, Model] of masterPairs) {
+            const arr = asArr(key);
+            await Model.deleteMany({});
+            if (arr.length > 0) await Model.insertMany(arr);
+            restoredCounts[key] = arr.length;
+          }
+
+          const fullAcademicPairs: Array<[string, typeof Grade]> = [
+            ['periods', Period],
+            ['grades', Grade],
+            ['attendances', Attendance],
+            ['extracurriculars', Extracurricular],
+            ['homeroomNotes', HomeroomNote],
+          ];
+          for (const [key, Model] of fullAcademicPairs) {
+            const arr = asArr(key);
+            await Model.deleteMany({});
+            if (arr.length > 0) await Model.insertMany(arr);
+            restoredCounts[key] = arr.length;
+          }
+        } else {
+          // Restore semester or period backup: update/upsert master collections if present, replace matching periods & academic rows
+          for (const [key, Model] of masterPairs) {
+            const arr = asArr(key);
+            if (arr.length === 0) continue;
+            for (const doc of arr) {
+              const rec = doc as Record<string, unknown>;
+              if (rec._id) {
+                await Model.findByIdAndUpdate(rec._id, rec, { upsert: true });
+              }
+            }
+            restoredCounts[key] = arr.length;
+          }
+
+          const backupPeriods = asArr('periods') as Array<Record<string, unknown>>;
+          const targetPeriodIds = backupPeriods.map((p) => p._id).filter(Boolean);
+          if (targetPeriodIds.length > 0) {
+            await Period.deleteMany({ _id: { $in: targetPeriodIds } });
+            await Period.insertMany(backupPeriods);
+            restoredCounts.periods = backupPeriods.length;
+
+            const academicPairs: Array<[string, typeof Grade]> = [
+              ['grades', Grade],
+              ['attendances', Attendance],
+              ['extracurriculars', Extracurricular],
+              ['homeroomNotes', HomeroomNote],
+            ];
+            for (const [key, Model] of academicPairs) {
+              const arr = asArr(key);
+              await Model.deleteMany({ period_id: { $in: targetPeriodIds } });
+              if (arr.length > 0) await Model.insertMany(arr);
+              restoredCounts[key] = arr.length;
+            }
+          }
+        }
+
+        // Ensure at least one period remains active
+        const hasActivePeriod = await Period.exists({ is_active: true });
+        if (!hasActivePeriod) {
+          const firstPeriod = await Period.findOne();
+          if (firstPeriod) {
+            firstPeriod.is_active = true;
+            await firstPeriod.save();
+          }
+        }
+
+        res.json({
+          scope,
+          restoredCounts,
+          message: `Restore database (${scope}) berhasil diterapkan.`,
+        });
+      } catch (err) {
+        res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal me-restore database.' });
+      }
+    }
+  );
+
+  // --- PDF PREVIEW & GENERATION ---
+  // Catatan file PDF per siswa per (periodId:classId:templateType:studentId)
+  const generatedStudentReports = new Map<
+    string,
+    { fileId: string; filename: string; createdAt: string }
+  >();
+
+  router.post('/pdf/preview', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { period_id, kelas_id, student_id, template_type, margins } = req.body || {};
+      if (!period_id || !kelas_id || !['STS', 'MULOK'].includes(template_type)) {
+        res.status(400).json({ error: 'Parameter pratinjau rapor tidak valid.' });
+        return;
+      }
+      if (!canManageHomeroomClass(req.user, kelas_id)) {
+        res.status(403).json({ error: 'Anda tidak memiliki izin mencetak rapor untuk kelas ini.' });
+        return;
+      }
+      const { html, filename } = await buildReportHtml({
+        periodId: period_id,
+        classId: kelas_id,
+        studentId: student_id || undefined,
+        templateType: template_type,
+        margins,
+      });
+      res.json({ html, filename });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal membuat pratinjau rapor.' });
+    }
+  });
+
+  router.get('/pdf/class-files', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const period_id = String(req.query.period_id || '');
+    const kelas_id = String(req.query.kelas_id || '');
+    const template_type = String(req.query.template_type || 'STS');
+    if (!period_id || !kelas_id) {
+      res.status(400).json({ error: 'Parameter period_id dan kelas_id wajib diisi.' });
+      return;
+    }
+    if (!canManageHomeroomClass(req.user, kelas_id)) {
+      res.status(403).json({ error: 'Akses ditolak untuk kelas ini.' });
+      return;
+    }
+
+    const students = await Student.find({ kelas_id, is_active: true }).select('_id');
+    const files: Record<string, { fileId: string; filename: string; createdAt: string }> = {};
+    for (const st of students) {
+      const key = `${period_id}:${kelas_id}:${template_type}:${String(st._id)}`;
+      const entry = generatedStudentReports.get(key);
+      if (entry) {
+        const target = safeResolveInside(TEMP_PDF_DIR, entry.fileId);
+        if (target && fs.existsSync(target)) {
+          files[String(st._id)] = entry;
+        } else {
+          generatedStudentReports.delete(key);
+        }
+      }
+    }
+    res.json({ files });
+  });
+
+  router.post('/pdf/generate-class-files', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { period_id, kelas_id, template_type, margins } = req.body || {};
+      if (!period_id || !kelas_id || !['STS', 'MULOK'].includes(template_type)) {
+        res.status(400).json({ error: 'Parameter generate rapor kelas tidak valid.' });
+        return;
+      }
+      if (!canManageHomeroomClass(req.user, kelas_id)) {
+        res.status(403).json({ error: 'Anda tidak memiliki izin mencetak rapor untuk kelas ini.' });
+        return;
+      }
+
+      const generated = await generateClassPerStudentPdfFiles({
+        periodId: period_id,
+        classId: kelas_id,
+        templateType: template_type,
+        margins,
+      });
+
+      const files: Record<string, { fileId: string; filename: string; createdAt: string }> = {};
+      const nowIso = new Date().toISOString();
+      for (const item of generated) {
+        const key = `${period_id}:${kelas_id}:${template_type}:${item.studentId}`;
+        const entry = { fileId: item.fileId, filename: item.filename, createdAt: nowIso };
+        generatedStudentReports.set(key, entry);
+        files[item.studentId] = entry;
+      }
+      res.json({ count: generated.length, files });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal membuat file PDF per murid.' });
+    }
+  });
+
+  router.post('/pdf/generate', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { period_id, kelas_id, student_id, template_type, margins } = req.body || {};
+      if (!period_id || !kelas_id || !['STS', 'MULOK'].includes(template_type)) {
+        res.status(400).json({ error: 'Parameter cetak PDF tidak valid.' });
+        return;
+      }
+      if (!canManageHomeroomClass(req.user, kelas_id)) {
+        res.status(403).json({ error: 'Anda tidak memiliki izin mencetak rapor untuk kelas ini.' });
+        return;
+      }
+      const { fileId, filename } = await generatePdfFile({
+        periodId: period_id,
+        classId: kelas_id,
+        studentId: student_id || undefined,
+        templateType: template_type,
+        margins,
+      });
+      if (student_id) {
+        const key = `${period_id}:${kelas_id}:${template_type}:${String(student_id)}`;
+        generatedStudentReports.set(key, {
+          fileId,
+          filename,
+          createdAt: new Date().toISOString(),
+        });
+      }
+      res.json({ fileId, filename });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal membuat file PDF.' });
+    }
+  });
+
+  router.get('/pdf/download/:fileId', requireAuth, async (req: Request, res: Response) => {
+    try {
+      const cleanFileId = path.basename(req.params.fileId);
+      if (!/^rapor_\d+_[a-z0-9]+\.pdf$/i.test(cleanFileId)) {
+        res.status(400).json({ error: 'Nama file PDF tidak valid.' });
+        return;
+      }
+      const targetPath = safeResolveInside(TEMP_PDF_DIR, cleanFileId);
+      if (!targetPath || !fs.existsSync(targetPath)) {
+        res.status(404).json({ error: 'File PDF sudah kedaluwarsa atau telah dihapus.' });
+        return;
+      }
+
+      const downloadName =
+        typeof req.query.name === 'string' && req.query.name.trim()
+          ? path.basename(req.query.name.trim()).replace(/[^a-zA-Z0-9._-]/g, '_')
+          : cleanFileId;
+
+      const pdfBuffer = await fs.promises.readFile(targetPath);
+      if (req.query.keep !== '1') {
+        fs.unlink(targetPath, () => {});
+      }
+
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `attachment; filename="${downloadName}"`);
+      res.setHeader('Content-Length', String(pdfBuffer.length));
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(200).end(pdfBuffer);
+    } catch (err) {
+      if (!res.headersSent) {
+        res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal mengunduh PDF.' });
+      }
+    }
+  });
+
+  return router;
+}

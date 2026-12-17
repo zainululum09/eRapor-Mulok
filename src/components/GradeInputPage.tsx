@@ -1,0 +1,927 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Check, Download, FileSpreadsheet, Percent, Save, Upload } from 'lucide-react';
+import { apiRequest, downloadWithAuth, uploadWithAuth } from '../api';
+import {
+  AuthUser,
+  CapaianRange,
+  ClassRecord,
+  GradeRecord,
+  PeriodRecord,
+  SchoolSetting,
+  StudentRecord,
+  SubjectRecord,
+  SubSubjectWeightItem,
+  TeacherSubjectRecord,
+} from '../types';
+import {
+  DEFAULT_CAPAIAN_RANGES_CLIENT,
+  angkaKeTerbilangClient,
+  capaianKurikulumMerdekaClient,
+  hitungPredikatClient,
+} from '../utils/terbilang';
+import { TablePagination } from './TablePagination';
+
+interface GradeInputPageProps {
+  mode: 'STS' | 'MULOK';
+  user: AuthUser;
+  onNotify: (msg: string, isError?: boolean) => void;
+}
+
+interface EditableCell {
+  nilai_angka: string;
+  nilai_huruf: string;
+  capaian_kompetensi: string;
+}
+
+const LEVEL_OPTIONS = ['IQRO 1', 'IQRO 2', 'IQRO 3', 'IQRO 4', 'IQRO 5', 'IQRO 6', "Al-Qur'an"];
+const HURUF_OPTIONS = ['A', 'B', 'C', 'D', 'E'];
+
+function buildInitialWeightsMap(
+  subMapel: SubjectRecord['sub_mapel'],
+  existing: SubSubjectWeightItem[] = []
+): Record<string, string> {
+  const map: Record<string, string> = {};
+  if (!subMapel || subMapel.length === 0) return map;
+
+  const existingMap = new Map(existing.map((w) => [String(w.sub_subject_id), w.bobot]));
+  const hasAllExisting = subMapel.every((s) => existingMap.has(String(s._id)));
+
+  if (hasAllExisting) {
+    for (const s of subMapel) {
+      map[String(s._id)] = String(existingMap.get(String(s._id)) ?? 0);
+    }
+    return map;
+  }
+
+  const base = Math.floor(100 / subMapel.length);
+  let remainder = 100 - base * subMapel.length;
+  for (const s of subMapel) {
+    const val = base + (remainder > 0 ? 1 : 0);
+    if (remainder > 0) remainder -= 1;
+    map[String(s._id)] = String(val);
+  }
+  return map;
+}
+
+export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNotify }) => {
+  const [activePeriod, setActivePeriod] = useState<PeriodRecord | null>(null);
+  const [classes, setClasses] = useState<ClassRecord[]>([]);
+  const [subjects, setSubjects] = useState<SubjectRecord[]>([]);
+  const [assignments, setAssignments] = useState<TeacherSubjectRecord[]>([]);
+
+  const [selectedClassId, setSelectedClassId] = useState('');
+  const [selectedSubjectId, setSelectedSubjectId] = useState('');
+  const [selectedSubId, setSelectedSubId] = useState('');
+
+  const [students, setStudents] = useState<StudentRecord[]>([]);
+  const [activeSubject, setActiveSubject] = useState<SubjectRecord | null>(null);
+  const [rows, setRows] = useState<Record<string, EditableCell>>({});
+  const [subRows, setSubRows] = useState<Record<string, Record<string, string>>>({});
+  const [subWeights, setSubWeights] = useState<Record<string, string>>({});
+
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(25);
+
+  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [savingWeights, setSavingWeights] = useState(false);
+  const [importingExcel, setImportingExcel] = useState(false);
+  const [savedFlag, setSavedFlag] = useState(false);
+  const [capaianRanges, setCapaianRanges] = useState<CapaianRange[]>(DEFAULT_CAPAIAN_RANGES_CLIENT);
+  const excelInputRef = useRef<HTMLInputElement | null>(null);
+
+  const selectedPeriodId = activePeriod?._id || '';
+
+  useEffect(() => {
+    const isRestrictedTeacher = user.role === 'guru' || user.role === 'wali_kelas';
+    Promise.all([
+      apiRequest<PeriodRecord[]>('/api/periods'),
+      apiRequest<ClassRecord[]>('/api/classes'),
+      apiRequest<SubjectRecord[]>('/api/subjects'),
+      apiRequest<TeacherSubjectRecord[]>(isRestrictedTeacher ? '/api/teacher-subjects?mine=true' : '/api/teacher-subjects'),
+      apiRequest<SchoolSetting>('/api/settings').catch(() => null),
+    ]).then(([pList, cList, sList, aList, schoolSetting]) => {
+      const active = pList.find((p) => p.is_active) || pList[0] || null;
+      setActivePeriod(active);
+      setClasses(cList);
+      setSubjects(sList);
+      setAssignments(aList);
+      if (schoolSetting?.capaian_ranges && schoolSetting.capaian_ranges.length > 0) {
+        setCapaianRanges(schoolSetting.capaian_ranges);
+      }
+    });
+  }, [mode, user.role]);
+
+  const availableClasses = useMemo(() => {
+    if (user.role === 'admin' || user.role === 'kurikulum') return classes;
+    const relevantAssigns =
+      mode === 'MULOK'
+        ? assignments.filter((a) => a.mapel_id?.is_mulok || a.mapel_id?.kelompok === 'Mulok')
+        : assignments;
+    const assignedClassIds = new Set(relevantAssigns.map((a) => a.kelas_id?._id));
+    return classes.filter((c) => assignedClassIds.has(c._id));
+  }, [classes, assignments, user.role, mode]);
+
+  useEffect(() => {
+    if (availableClasses.length > 0 && !availableClasses.some((c) => c._id === selectedClassId)) {
+      setSelectedClassId(availableClasses[0]._id);
+    } else if (availableClasses.length === 0) {
+      setSelectedClassId('');
+    }
+  }, [availableClasses, selectedClassId]);
+
+  const availableSubjects = useMemo(() => {
+    let base = subjects;
+    if (mode === 'MULOK') {
+      base = subjects.filter((s) => s.is_mulok || s.kelompok === 'Mulok');
+    }
+    if (user.role === 'admin' || user.role === 'kurikulum') return base;
+    const allowedIds = new Set(
+      assignments.filter((a) => a.kelas_id?._id === selectedClassId).map((a) => a.mapel_id?._id)
+    );
+    return base.filter((s) => allowedIds.has(s._id));
+  }, [subjects, mode, user.role, assignments, selectedClassId]);
+
+  useEffect(() => {
+    if (availableSubjects.length > 0 && !availableSubjects.some((s) => s._id === selectedSubjectId)) {
+      setSelectedSubjectId(availableSubjects[0]._id);
+    } else if (availableSubjects.length === 0) {
+      setSelectedSubjectId('');
+    }
+  }, [availableSubjects, selectedSubjectId]);
+
+  const applyLoadedGrades = (
+    res: { students: StudentRecord[]; subject: SubjectRecord; grades: GradeRecord[]; weights?: SubSubjectWeightItem[] },
+    preferredSubId?: string
+  ) => {
+    setStudents(res.students);
+    setActiveSubject(res.subject);
+    const firstSub = res.subject.sub_mapel?.[0]?._id || '';
+    const targetSubId = mode === 'MULOK' && res.subject.sub_mapel.length > 0 ? preferredSubId || firstSub : '';
+    setSelectedSubId(targetSubId);
+
+    const nextRows: Record<string, EditableCell> = {};
+    const nextSubRows: Record<string, Record<string, string>> = {};
+    for (const st of res.students) {
+      const g = res.grades.find(
+        (item) =>
+          String(item.student_id) === String(st._id) &&
+          String(item.sub_subject_id || '') === String(targetSubId || '')
+      );
+      nextRows[st._id] = {
+        nilai_angka: g?.nilai_angka !== null && g?.nilai_angka !== undefined ? String(g.nilai_angka) : '',
+        nilai_huruf: g?.nilai_huruf || '',
+        capaian_kompetensi: g?.capaian_kompetensi || '',
+      };
+
+      const perSub: Record<string, string> = {};
+      for (const sm of res.subject.sub_mapel || []) {
+        const sg = res.grades.find(
+          (item) =>
+            String(item.student_id) === String(st._id) &&
+            String(item.sub_subject_id || '') === String(sm._id)
+        );
+        perSub[String(sm._id)] =
+          sg?.nilai_angka !== null && sg?.nilai_angka !== undefined ? String(sg.nilai_angka) : '';
+      }
+      nextSubRows[st._id] = perSub;
+    }
+
+    setRows(nextRows);
+    setSubRows(nextSubRows);
+    setSubWeights(buildInitialWeightsMap(res.subject.sub_mapel, res.weights || []));
+  };
+
+  useEffect(() => {
+    if (!selectedPeriodId || !selectedClassId || !selectedSubjectId) {
+      setStudents([]);
+      setActiveSubject(null);
+      return;
+    }
+
+    setLoading(true);
+    setSavedFlag(false);
+    setCurrentPage(1);
+    apiRequest<{
+      students: StudentRecord[];
+      subject: SubjectRecord;
+      grades: GradeRecord[];
+      weights?: SubSubjectWeightItem[];
+    }>(
+      `/api/grades?period_id=${encodeURIComponent(selectedPeriodId)}&kelas_id=${encodeURIComponent(
+        selectedClassId
+      )}&subject_id=${encodeURIComponent(selectedSubjectId)}`
+    )
+      .then((res) => applyLoadedGrades(res))
+      .catch((err) => onNotify(err instanceof Error ? err.message : 'Gagal memuat nilai.', true))
+      .finally(() => setLoading(false));
+  }, [selectedPeriodId, selectedClassId, selectedSubjectId, mode]);
+
+  const handleSubSubjectChange = (subId: string) => {
+    setSelectedSubId(subId);
+    if (!selectedPeriodId || !selectedClassId || !selectedSubjectId) return;
+    setLoading(true);
+    apiRequest<{
+      students: StudentRecord[];
+      subject: SubjectRecord;
+      grades: GradeRecord[];
+      weights?: SubSubjectWeightItem[];
+    }>(
+      `/api/grades?period_id=${encodeURIComponent(selectedPeriodId)}&kelas_id=${encodeURIComponent(
+        selectedClassId
+      )}&subject_id=${encodeURIComponent(selectedSubjectId)}`
+    )
+      .then((res) => applyLoadedGrades(res, subId))
+      .finally(() => setLoading(false));
+  };
+
+  const hasWeightedSts = mode === 'STS' && Boolean(activeSubject && activeSubject.sub_mapel.length > 0);
+
+  const totalWeight = useMemo(() => {
+    if (!hasWeightedSts || !activeSubject) return 100;
+    return activeSubject.sub_mapel.reduce((acc, sm) => acc + (Number(subWeights[String(sm._id)] || 0) || 0), 0);
+  }, [hasWeightedSts, activeSubject, subWeights]);
+
+  const isWeightValid = !hasWeightedSts || Math.abs(totalWeight - 100) < 0.01;
+
+  const activeSubObj = useMemo(() => {
+    if (!activeSubject || !selectedSubId) return null;
+    return activeSubject.sub_mapel.find((s) => String(s._id) === String(selectedSubId)) || null;
+  }, [activeSubject, selectedSubId]);
+
+  const effectiveFormat = activeSubObj?.format_nilai || activeSubject?.format_nilai || 'angka';
+  const effectiveKkm = activeSubObj?.kkm ?? activeSubject?.kkm ?? 75;
+
+  const updateCell = (studentId: string, field: keyof EditableCell, value: string) => {
+    setSavedFlag(false);
+    setRows((prev) => ({
+      ...prev,
+      [studentId]: {
+        ...(prev[studentId] || { nilai_angka: '', nilai_huruf: '', capaian_kompetensi: '' }),
+        [field]: value,
+      },
+    }));
+  };
+
+  const updateSubCell = (studentId: string, subId: string, value: string) => {
+    setSavedFlag(false);
+    setSubRows((prev) => ({
+      ...prev,
+      [studentId]: {
+        ...(prev[studentId] || {}),
+        [subId]: value,
+      },
+    }));
+  };
+
+  const computeWeightedStsScore = (studentId: string): number | null => {
+    if (!activeSubject || activeSubject.sub_mapel.length === 0) return null;
+    const studentMap = subRows[studentId] || {};
+    let weightedSum = 0;
+    let totalUsedWeight = 0;
+    for (const sm of activeSubject.sub_mapel) {
+      const sid = String(sm._id);
+      const raw = studentMap[sid];
+      if (raw !== undefined && raw !== '') {
+        const num = Number(raw);
+        if (!Number.isNaN(num)) {
+          const bobot = Number(subWeights[sid] || 0) || 0;
+          weightedSum += Math.max(0, Math.min(100, num)) * bobot;
+          totalUsedWeight += bobot;
+        }
+      }
+    }
+    if (totalUsedWeight <= 0) return null;
+    return Math.round(weightedSum / totalUsedWeight);
+  };
+
+  const handleEqualizeWeights = () => {
+    if (!activeSubject?.sub_mapel?.length) return;
+    setSavedFlag(false);
+    setSubWeights(buildInitialWeightsMap(activeSubject.sub_mapel, []));
+  };
+
+  const handleSaveWeights = async () => {
+    if (!selectedPeriodId || !selectedClassId || !selectedSubjectId || !activeSubject) return;
+    if (!isWeightValid) {
+      onNotify(`Total bobot sub-mapel harus tepat 100% (saat ini ${totalWeight}%).`, true);
+      return;
+    }
+    setSavingWeights(true);
+    try {
+      const weightsPayload = activeSubject.sub_mapel.map((sm) => ({
+        sub_subject_id: String(sm._id),
+        bobot: Number(subWeights[String(sm._id)] || 0),
+      }));
+      const res = await apiRequest<{ message: string }>('/api/grades/weights', {
+        method: 'PUT',
+        body: JSON.stringify({
+          period_id: selectedPeriodId,
+          kelas_id: selectedClassId,
+          subject_id: selectedSubjectId,
+          weights: weightsPayload,
+        }),
+      });
+      onNotify(res.message);
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Gagal menyimpan bobot sub-mapel.', true);
+    } finally {
+      setSavingWeights(false);
+    }
+  };
+
+  const handleSave = async () => {
+    if (!selectedPeriodId || !selectedClassId || !selectedSubjectId) return;
+    if (hasWeightedSts && !isWeightValid) {
+      onNotify(`Total bobot persentase sub-mapel harus tepat 100% sebelum menyimpan (saat ini ${totalWeight}%).`, true);
+      return;
+    }
+    setSaving(true);
+    try {
+      if (hasWeightedSts && activeSubject) {
+        const items: Array<{
+          student_id: string;
+          sub_subject_id: string;
+          nilai_angka: number | null;
+          nilai_huruf: string;
+          capaian_kompetensi: string;
+        }> = [];
+        for (const st of students) {
+          const perSub = subRows[st._id] || {};
+          for (const sm of activeSubject.sub_mapel) {
+            const sid = String(sm._id);
+            const raw = perSub[sid];
+            const parsedNum = raw === '' || raw === undefined ? null : Number(raw);
+            items.push({
+              student_id: st._id,
+              sub_subject_id: sid,
+              nilai_angka: parsedNum,
+              nilai_huruf: '',
+              capaian_kompetensi: capaianKurikulumMerdekaClient(parsedNum, '', 'angka', capaianRanges),
+            });
+          }
+        }
+        const weightsPayload = activeSubject.sub_mapel.map((sm) => ({
+          sub_subject_id: String(sm._id),
+          bobot: Number(subWeights[String(sm._id)] || 0),
+        }));
+        const res = await apiRequest<{ message: string }>('/api/grades/bulk', {
+          method: 'POST',
+          body: JSON.stringify({
+            period_id: selectedPeriodId,
+            kelas_id: selectedClassId,
+            subject_id: selectedSubjectId,
+            weights: weightsPayload,
+            items,
+          }),
+        });
+        setSavedFlag(true);
+        onNotify(res.message);
+      } else {
+        const items = students.map((st) => {
+          const cell = rows[st._id] || { nilai_angka: '', nilai_huruf: '', capaian_kompetensi: '' };
+          const parsedNum = cell.nilai_angka === '' ? null : Number(cell.nilai_angka);
+          const autoStsCapaian = capaianKurikulumMerdekaClient(parsedNum, cell.nilai_huruf, effectiveFormat, capaianRanges);
+          return {
+            student_id: st._id,
+            sub_subject_id: selectedSubId || null,
+            nilai_angka: effectiveFormat === 'angka' ? parsedNum : null,
+            nilai_huruf: effectiveFormat !== 'angka' ? cell.nilai_huruf : '',
+            capaian_kompetensi: mode === 'STS' ? autoStsCapaian : cell.capaian_kompetensi,
+          };
+        });
+
+        const res = await apiRequest<{ message: string }>('/api/grades/bulk', {
+          method: 'POST',
+          body: JSON.stringify({
+            period_id: selectedPeriodId,
+            kelas_id: selectedClassId,
+            subject_id: selectedSubjectId,
+            items,
+          }),
+        });
+        setSavedFlag(true);
+        onNotify(res.message);
+      }
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Gagal menyimpan nilai.', true);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const reloadCurrentGrades = () => {
+    if (!selectedPeriodId || !selectedClassId || !selectedSubjectId) return;
+    setLoading(true);
+    apiRequest<{
+      students: StudentRecord[];
+      subject: SubjectRecord;
+      grades: GradeRecord[];
+      weights?: SubSubjectWeightItem[];
+    }>(
+      `/api/grades?period_id=${encodeURIComponent(selectedPeriodId)}&kelas_id=${encodeURIComponent(
+        selectedClassId
+      )}&subject_id=${encodeURIComponent(selectedSubjectId)}`
+    )
+      .then((res) => applyLoadedGrades(res, selectedSubId))
+      .finally(() => setLoading(false));
+  };
+
+  const handleDownloadTemplate = async () => {
+    if (!selectedPeriodId || !selectedSubjectId) return;
+    try {
+      const subjName = availableSubjects.find((s) => s._id === selectedSubjectId)?.nama_mapel || 'Mapel';
+      const safeName = subjName.replace(/[^a-zA-Z0-9_-]/g, '_');
+      await downloadWithAuth(
+        `/api/grades/excel-template?period_id=${encodeURIComponent(selectedPeriodId)}&subject_id=${encodeURIComponent(
+          selectedSubjectId
+        )}&mode=${encodeURIComponent(mode)}`,
+        `Template_Nilai_${safeName}.xlsx`
+      );
+      onNotify('Template Excel berhasil diunduh (1 file berisi sheet sesuai kelas yang diampu).');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Gagal mengunduh template Excel.', true);
+    }
+  };
+
+  const handleImportExcel = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !selectedPeriodId || !selectedSubjectId) return;
+    setImportingExcel(true);
+    try {
+      const res = await uploadWithAuth<{ message: string }>('/api/grades/excel-import', file, {
+        period_id: selectedPeriodId,
+        subject_id: selectedSubjectId,
+      });
+      onNotify(res.message);
+      reloadCurrentGrades();
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Gagal mengimpor file Excel nilai.', true);
+    } finally {
+      setImportingExcel(false);
+    }
+  };
+
+  const totalPages = Math.max(1, Math.ceil(students.length / pageSize));
+  const safePage = Math.min(currentPage, totalPages);
+  const pagedStudents = useMemo(
+    () => students.slice((safePage - 1) * pageSize, safePage * pageSize),
+    [students, safePage, pageSize]
+  );
+
+  const sortedRanges = useMemo(
+    () => [...capaianRanges].sort((a, b) => Number(b.min) - Number(a.min)),
+    [capaianRanges]
+  );
+
+  const getCapaianColor = (capaianText: string) => {
+    const tierIdx = sortedRanges.findIndex((r) => r.label === capaianText);
+    return capaianText === '-'
+      ? 'text-slate-400'
+      : tierIdx === 0
+      ? 'text-sky-700'
+      : tierIdx === 1
+      ? 'text-teal-700'
+      : tierIdx === 2
+      ? 'text-indigo-700'
+      : tierIdx === 3
+      ? 'text-amber-700'
+      : 'text-rose-700';
+  };
+
+  return (
+    <div className="space-y-5">
+      {/* Filter Toolbar (Periode mengacu ke periode aktif read-only) */}
+      <div className="bg-white border border-slate-200 rounded-xl p-5">
+        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 flex-1">
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">Periode Rapor (Aktif)</label>
+              <div className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-slate-50 text-slate-800 font-medium truncate">
+                {activePeriod
+                  ? `${activePeriod.tahun_ajaran} · ${activePeriod.semester} (${activePeriod.type})`
+                  : 'Memuat...'}
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">Kelas / Rombel</label>
+              <select
+                value={selectedClassId}
+                onChange={(e) => setSelectedClassId(e.target.value)}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-sky-500"
+              >
+                {availableClasses.length === 0 && <option value="">Tidak ada kelas</option>}
+                {availableClasses.map((c) => (
+                  <option key={c._id} value={c._id}>
+                    {c.nama_kelas}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">Mata Pelajaran</label>
+              <select
+                value={selectedSubjectId}
+                onChange={(e) => setSelectedSubjectId(e.target.value)}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-sky-500"
+              >
+                {availableSubjects.length === 0 && <option value="">Tidak ada mapel diampu</option>}
+                {availableSubjects.map((s) => (
+                  <option key={s._id} value={s._id}>
+                    {s.nama_mapel} ({s.kelompok || 'Tanpa Kelompok'})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {mode === 'MULOK' && activeSubject && activeSubject.sub_mapel.length > 0 && (
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">Sub-Mapel / Materi</label>
+                <select
+                  value={selectedSubId}
+                  onChange={(e) => handleSubSubjectChange(e.target.value)}
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-sky-500"
+                >
+                  {activeSubject.sub_mapel.map((sub) => (
+                    <option key={sub._id} value={sub._id}>
+                      {sub.nama_sub} (KKM {sub.kkm})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handleDownloadTemplate}
+              disabled={!selectedSubjectId || !selectedPeriodId}
+              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 text-white text-xs font-semibold rounded-lg transition-colors whitespace-nowrap"
+              title="1 file Excel berisi sheet untuk seluruh kelas yang Anda ampu pada mapel ini"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Template Excel
+            </button>
+            <button
+              type="button"
+              onClick={() => excelInputRef.current?.click()}
+              disabled={importingExcel || !selectedSubjectId || !selectedPeriodId}
+              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 bg-teal-600 hover:bg-teal-700 disabled:bg-slate-300 text-white text-xs font-semibold rounded-lg transition-colors whitespace-nowrap"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              {importingExcel ? 'Mengimpor...' : 'Import Excel'}
+            </button>
+            <input
+              ref={excelInputRef}
+              type="file"
+              accept=".xlsx,.xls"
+              className="hidden"
+              onChange={handleImportExcel}
+            />
+            <button
+              type="button"
+              onClick={handleSave}
+              disabled={saving || students.length === 0 || !selectedSubjectId || !isWeightValid}
+              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-[#0088ff] hover:bg-sky-600 disabled:bg-slate-300 text-white text-xs font-semibold rounded-lg transition-colors whitespace-nowrap"
+            >
+              {savedFlag ? <Check className="w-4 h-4" /> : <Save className="w-4 h-4" />}
+              {saving ? 'Menyimpan...' : savedFlag ? 'Tersimpan' : 'Simpan Semua Nilai'}
+            </button>
+          </div>
+        </div>
+
+        {activeSubject && (
+          <div className="mt-3 pt-3 border-t border-slate-100 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600">
+            <span>Format Nilai: <strong className="text-slate-900 capitalize">{effectiveFormat}</strong></span>
+            <span aria-hidden="true">·</span>
+            <span>KKM: <strong className="font-mono-tabular text-slate-900">{effectiveKkm}</strong></span>
+            <span aria-hidden="true">·</span>
+            <span>Jumlah Murid: <strong className="font-mono-tabular text-slate-900">{students.length}</strong></span>
+            <span aria-hidden="true">·</span>
+            <span className="inline-flex items-center gap-1 text-emerald-700">
+              <FileSpreadsheet className="w-3.5 h-3.5" />
+              Template Excel otomatis multi-sheet sesuai nama kelas yang Anda ampu.
+            </span>
+          </div>
+        )}
+      </div>
+
+      {/* Bobot Persentase Sub-Mapel untuk STS */}
+      {hasWeightedSts && activeSubject && (
+        <div className="bg-white border border-sky-200 rounded-xl p-5 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                <Percent className="w-4 h-4 text-[#0088ff]" />
+                Bobot Persentase Sub-Mapel untuk Nilai Akhir STS
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Mata pelajaran ini memiliki {activeSubject.sub_mapel.length} sub-mapel. Nilai akhir STS dihitung otomatis berdasarkan bobot persentase masing-masing sub-mapel (total harus tepat 100%).
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <span
+                className={`px-3 py-1.5 rounded-lg text-xs font-mono-tabular font-bold border ${
+                  isWeightValid
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                    : 'bg-rose-50 border-rose-200 text-rose-700'
+                }`}
+              >
+                Total Bobot: {totalWeight}%
+              </span>
+              <button
+                type="button"
+                onClick={handleEqualizeWeights}
+                className="px-3 py-1.5 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-semibold rounded-lg whitespace-nowrap"
+              >
+                Bagi Rata 100%
+              </button>
+              <button
+                type="button"
+                disabled={savingWeights || !isWeightValid}
+                onClick={handleSaveWeights}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-300 text-white text-xs font-semibold rounded-lg whitespace-nowrap"
+              >
+                <Save className="w-3.5 h-3.5" />
+                {savingWeights ? 'Menyimpan...' : 'Simpan Bobot'}
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            {activeSubject.sub_mapel.map((sm) => {
+              const sid = String(sm._id);
+              return (
+                <div key={sid} className="p-3 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-slate-800 truncate" title={sm.nama_sub}>
+                      {sm.nama_sub}
+                    </div>
+                    <div className="text-[11px] text-slate-500">KKM {sm.kkm}</div>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      step="any"
+                      value={subWeights[sid] ?? '0'}
+                      onChange={(e) => {
+                        setSavedFlag(false);
+                        setSubWeights((prev) => ({ ...prev, [sid]: e.target.value }));
+                      }}
+                      className="w-20 px-2.5 py-1.5 text-sm text-center font-bold font-mono-tabular bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-sky-500"
+                    />
+                    <span className="text-xs font-semibold text-slate-600">%</span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Data Grid */}
+      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+        {loading ? (
+          <div className="p-8 text-center text-sm text-slate-500">Memuat daftar murid...</div>
+        ) : availableSubjects.length === 0 || availableClasses.length === 0 ? (
+          <div className="p-10 text-center text-sm text-slate-600">
+            Anda belum memiliki penugasan pembelajaran {mode === 'MULOK' ? 'Mulok ' : ''}pada kelas ini. Hubungi bagian Kurikulum untuk menetapkan mapel &amp; kelas pada menu Data Pembelajaran.
+          </div>
+        ) : students.length === 0 ? (
+          <div className="p-10 text-center text-sm text-slate-500">
+            Pilih kelas dan mata pelajaran untuk mulai menginput nilai murid pada periode aktif.
+          </div>
+        ) : hasWeightedSts && activeSubject ? (
+          <>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="bg-sky-50/70 border-b border-slate-200 text-left text-xs font-semibold text-slate-700">
+                    <th className="px-4 py-3 w-12 text-center">No</th>
+                    <th className="px-4 py-3 min-w-[200px]">Nama Murid &amp; NISN</th>
+                    {activeSubject.sub_mapel.map((sm) => (
+                      <th key={String(sm._id)} className="px-3 py-3 w-36 text-center">
+                        <div>{sm.nama_sub}</div>
+                        <div className="text-[11px] font-normal text-sky-700 font-mono-tabular">
+                          Bobot {subWeights[String(sm._id)] || 0}%
+                        </div>
+                      </th>
+                    ))}
+                    <th className="px-4 py-3 w-28 text-center">Nilai Akhir</th>
+                    <th className="px-4 py-3 w-44">Terbilang (Otomatis)</th>
+                    <th className="px-4 py-3 min-w-[200px]">Capaian Kurikulum Merdeka</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {pagedStudents.map((st, idx) => {
+                    const rowNum = (safePage - 1) * pageSize + idx + 1;
+                    const finalScore = computeWeightedStsScore(st._id);
+                    const terbilang = finalScore !== null ? angkaKeTerbilangClient(finalScore) : '-';
+                    const capaianSts =
+                      finalScore !== null ? capaianKurikulumMerdekaClient(finalScore, '', 'angka', capaianRanges) : '-';
+                    const isBelowKkm = finalScore !== null && finalScore < effectiveKkm;
+
+                    return (
+                      <tr key={st._id} className="odd:bg-white even:bg-sky-50/40 hover:bg-sky-50/80 transition-colors">
+                        <td className="px-4 py-3 text-center font-mono-tabular text-slate-500">{rowNum}</td>
+                        <td className="px-4 py-3">
+                          <div className="font-medium text-slate-900">{st.nama}</div>
+                          <div className="text-xs text-slate-500 font-mono-tabular">
+                            NISN {st.nisn || '-'} · {st.jk === 'P' ? 'Perempuan' : 'Laki-laki'}
+                          </div>
+                        </td>
+                        {activeSubject.sub_mapel.map((sm) => {
+                          const sid = String(sm._id);
+                          const val = subRows[st._id]?.[sid] ?? '';
+                          const subBelow = val !== '' && Number(val) < (sm.kkm ?? effectiveKkm);
+                          return (
+                            <td key={sid} className="px-3 py-2.5 text-center">
+                              <input
+                                type="number"
+                                min={0}
+                                max={100}
+                                value={val}
+                                onChange={(e) => updateSubCell(st._id, sid, e.target.value)}
+                                placeholder="0-100"
+                                className={`w-24 px-2.5 py-1.5 text-sm text-center font-mono-tabular border rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-sky-500 ${
+                                  subBelow ? 'border-amber-400 bg-amber-50/50 text-amber-900' : 'border-slate-300'
+                                }`}
+                              />
+                            </td>
+                          );
+                        })}
+                        <td
+                          className={`px-4 py-3 text-center font-mono-tabular font-bold text-base ${
+                            isBelowKkm ? 'text-amber-700' : 'text-slate-900'
+                          }`}
+                        >
+                          {finalScore !== null ? finalScore : '-'}
+                        </td>
+                        <td className="px-4 py-3 text-slate-700 text-xs leading-relaxed">{terbilang}</td>
+                        <td className={`px-4 py-3 text-xs font-semibold ${getCapaianColor(capaianSts)}`}>
+                          {capaianSts}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <TablePagination
+              totalItems={students.length}
+              currentPage={safePage}
+              pageSize={pageSize}
+              onPageChange={setCurrentPage}
+              onPageSizeChange={setPageSize}
+              itemLabel="murid"
+            />
+          </>
+        ) : (
+          <>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="bg-sky-50/70 border-b border-slate-200 text-left text-xs font-semibold text-slate-700">
+                    <th className="px-4 py-3 w-12 text-center">No</th>
+                    <th className="px-4 py-3 min-w-[210px]">Nama Murid &amp; NISN</th>
+                    <th className="px-4 py-3 w-36">
+                      {effectiveFormat === 'angka' ? 'Nilai (0-100)' : effectiveFormat === 'level' ? 'Level Bacaan' : 'Nilai Huruf'}
+                    </th>
+                    {mode === 'STS' ? (
+                      <>
+                        <th className="px-4 py-3 w-48">Terbilang (Otomatis)</th>
+                        <th className="px-4 py-3 min-w-[240px]">Capaian Kurikulum Merdeka (Otomatis)</th>
+                      </>
+                    ) : (
+                      <>
+                        <th className="px-4 py-3 w-24 text-center">KKM</th>
+                        <th className="px-4 py-3 w-44">Predikat (Otomatis)</th>
+                        <th className="px-4 py-3 min-w-[220px]">Catatan / Deskripsi</th>
+                      </>
+                    )}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {pagedStudents.map((st, idx) => {
+                    const rowNum = (safePage - 1) * pageSize + idx + 1;
+                    const cell = rows[st._id] || { nilai_angka: '', nilai_huruf: '', capaian_kompetensi: '' };
+                    const terbilang =
+                      effectiveFormat === 'angka'
+                        ? angkaKeTerbilangClient(cell.nilai_angka)
+                        : cell.nilai_huruf || '-';
+                    const predikat = hitungPredikatClient(
+                      cell.nilai_angka,
+                      cell.nilai_huruf,
+                      effectiveKkm,
+                      effectiveFormat
+                    );
+                    const capaianSts = capaianKurikulumMerdekaClient(
+                      cell.nilai_angka,
+                      cell.nilai_huruf,
+                      effectiveFormat,
+                      capaianRanges
+                    );
+                    const isBelowKkm =
+                      effectiveFormat === 'angka' &&
+                      cell.nilai_angka !== '' &&
+                      Number(cell.nilai_angka) < effectiveKkm;
+
+                    return (
+                      <tr key={st._id} className="odd:bg-white even:bg-sky-50/40 hover:bg-sky-50/80 transition-colors align-middle">
+                        <td className="px-4 py-3 text-center font-mono-tabular text-slate-500">{rowNum}</td>
+                        <td className="px-4 py-3">
+                          <div className="font-medium text-slate-900">{st.nama}</div>
+                          <div className="text-xs text-slate-500 font-mono-tabular">
+                            NISN {st.nisn || '-'} · {st.jk === 'P' ? 'Perempuan' : 'Laki-laki'}
+                          </div>
+                        </td>
+                        <td className="px-4 py-2.5">
+                          {effectiveFormat === 'angka' ? (
+                            <input
+                              type="number"
+                              min={0}
+                              max={100}
+                              value={cell.nilai_angka}
+                              onChange={(e) => updateCell(st._id, 'nilai_angka', e.target.value)}
+                              placeholder="0-100"
+                              className={`w-28 px-3 py-1.5 text-sm font-mono-tabular border rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-sky-500 ${
+                                isBelowKkm ? 'border-amber-400 bg-amber-50/50 text-amber-900' : 'border-slate-300'
+                              }`}
+                            />
+                          ) : effectiveFormat === 'level' ? (
+                            <select
+                              value={cell.nilai_huruf}
+                              onChange={(e) => updateCell(st._id, 'nilai_huruf', e.target.value)}
+                              className="w-36 px-2.5 py-1.5 text-sm border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-sky-500"
+                            >
+                              <option value="">-- Pilih Level --</option>
+                              {LEVEL_OPTIONS.map((lvl) => (
+                                <option key={lvl} value={lvl}>
+                                  {lvl}
+                                </option>
+                              ))}
+                            </select>
+                          ) : (
+                            <select
+                              value={cell.nilai_huruf}
+                              onChange={(e) => updateCell(st._id, 'nilai_huruf', e.target.value)}
+                              className="w-24 px-2.5 py-1.5 text-sm border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-sky-500"
+                            >
+                              <option value="">-</option>
+                              {HURUF_OPTIONS.map((h) => (
+                                <option key={h} value={h}>
+                                  {h}
+                                </option>
+                              ))}
+                            </select>
+                          )}
+                        </td>
+
+                        {mode === 'STS' ? (
+                          <>
+                            <td className="px-4 py-3 text-slate-700 text-xs leading-relaxed">{terbilang}</td>
+                            <td className={`px-4 py-3 text-xs font-semibold ${getCapaianColor(capaianSts)}`}>
+                              {capaianSts || '-'}
+                            </td>
+                          </>
+                        ) : (
+                          <>
+                            <td className="px-4 py-3 text-center font-mono-tabular text-slate-600">{effectiveKkm}</td>
+                            <td className="px-4 py-3 text-xs font-medium text-slate-800">{predikat}</td>
+                            <td className="px-4 py-2.5">
+                              <input
+                                type="text"
+                                value={cell.capaian_kompetensi}
+                                onChange={(e) => updateCell(st._id, 'capaian_kompetensi', e.target.value)}
+                                placeholder="Keterangan singkat (opsional)"
+                                className="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-sky-500"
+                              />
+                            </td>
+                          </>
+                        )}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <TablePagination
+              totalItems={students.length}
+              currentPage={safePage}
+              pageSize={pageSize}
+              onPageChange={setCurrentPage}
+              onPageSizeChange={setPageSize}
+              itemLabel="murid"
+            />
+          </>
+        )}
+      </div>
+    </div>
+  );
+};

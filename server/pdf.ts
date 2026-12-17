@@ -1,0 +1,790 @@
+import fs from 'fs';
+import path from 'path';
+import puppeteer from 'puppeteer-core';
+import {
+  Attendance,
+  ClassModel,
+  Extracurricular,
+  Grade,
+  HomeroomNote,
+  Period,
+  Setting,
+  Student,
+  Subject,
+  SubSubjectWeight,
+  ISubSubject,
+} from './models.js';
+import {
+  angkaKeTerbilang,
+  capaianKurikulumMerdeka,
+  ekskulPredicateLabel,
+  escapeHtml,
+  formatNamaDenganGelar,
+  formatNipOrNuptk,
+  hitungPredikat,
+} from './utils.js';
+
+export const TEMP_PDF_DIR = path.resolve(process.cwd(), 'temp_pdf');
+export const UPLOADS_DIR = path.resolve(process.cwd(), 'uploads');
+
+export function ensureDirectories(): void {
+  fs.mkdirSync(TEMP_PDF_DIR, { recursive: true });
+  fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+}
+
+function findChromeExecutable(): string | undefined {
+  const candidates = [
+    process.env.PUPPETEER_EXECUTABLE_PATH,
+    '/ms-playwright/chromium_headless_shell-1247/chrome-headless-shell-linux64/chrome-headless-shell',
+    '/usr/bin/chromium',
+    '/usr/bin/chromium-browser',
+    '/usr/bin/google-chrome',
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  ].filter(Boolean) as string[];
+
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) {
+      return candidate;
+    }
+  }
+  return undefined;
+}
+
+function imageToDataUri(filePath?: string): string {
+  if (!filePath) return '';
+  const cleanName = path.basename(filePath);
+  const fullPath = path.resolve(UPLOADS_DIR, cleanName);
+  if (!fullPath.startsWith(UPLOADS_DIR + path.sep) || !fs.existsSync(fullPath)) {
+    return '';
+  }
+  const ext = path.extname(cleanName).toLowerCase();
+  const mime =
+    ext === '.png'
+      ? 'image/png'
+      : ext === '.webp'
+      ? 'image/webp'
+      : ext === '.svg'
+      ? 'image/svg+xml'
+      : 'image/jpeg';
+  const buf = fs.readFileSync(fullPath);
+  return `data:${mime};base64,${buf.toString('base64')}`;
+}
+
+function defaultPublicLogoDataUri(): string {
+  const defaultPath = path.resolve(process.cwd(), 'public', 'assets', 'aistudio', 'Logo_SMP_19759808.png');
+  if (!fs.existsSync(defaultPath)) return '';
+  const buf = fs.readFileSync(defaultPath);
+  return `data:image/png;base64,${buf.toString('base64')}`;
+}
+
+export async function cleanupOldTempPdfs(maxAgeMinutes = 30): Promise<number> {
+  ensureDirectories();
+  const now = Date.now();
+  const maxAgeMs = maxAgeMinutes * 60 * 1000;
+  let deleted = 0;
+
+  const files = fs.readdirSync(TEMP_PDF_DIR);
+  for (const file of files) {
+    if (!file.endsWith('.pdf')) continue;
+    const fullPath = path.resolve(TEMP_PDF_DIR, file);
+    try {
+      const stat = fs.statSync(fullPath);
+      if (now - stat.mtimeMs >= maxAgeMs) {
+        fs.unlinkSync(fullPath);
+        deleted++;
+      }
+    } catch {
+      // Ignore already deleted file
+    }
+  }
+  return deleted;
+}
+
+export function listTempPdfFiles(): Array<{ name: string; sizeBytes: number; createdAt: string; ageMinutes: number }> {
+  ensureDirectories();
+  const now = Date.now();
+  const files = fs.readdirSync(TEMP_PDF_DIR);
+  return files
+    .filter((f) => f.endsWith('.pdf'))
+    .map((name) => {
+      const stat = fs.statSync(path.resolve(TEMP_PDF_DIR, name));
+      return {
+        name,
+        sizeBytes: stat.size,
+        createdAt: stat.mtime.toISOString(),
+        ageMinutes: Math.round((now - stat.mtimeMs) / 60000),
+      };
+    });
+}
+
+export interface PdfMargins {
+  top?: number;
+  right?: number;
+  bottom?: number;
+  left?: number;
+}
+
+interface ReportRenderOptions {
+  periodId: string;
+  classId: string;
+  studentId?: string;
+  templateType: 'STS' | 'MULOK';
+  margins?: PdfMargins;
+}
+
+function normalizeMarginValue(val: unknown, fallback = 15): number {
+  const num = Number(val);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.max(0, Math.min(40, Math.round(num)));
+}
+
+export async function buildReportHtml(options: ReportRenderOptions): Promise<{
+  html: string;
+  filename: string;
+  resolvedMargins: { top: number; right: number; bottom: number; left: number };
+}> {
+  const [settings, period, kelas] = await Promise.all([
+    Setting.findOne(),
+    Period.findById(options.periodId),
+    ClassModel.findById(options.classId).populate('wali_kelas_id', 'nama_lengkap nip nuptk gelar ttd_path'),
+  ]);
+
+  const resolvedMargins = {
+    top: normalizeMarginValue(options.margins?.top ?? settings?.pdf_margin_top, 15),
+    right: normalizeMarginValue(options.margins?.right ?? settings?.pdf_margin_right, 15),
+    bottom: normalizeMarginValue(options.margins?.bottom ?? settings?.pdf_margin_bottom, 15),
+    left: normalizeMarginValue(options.margins?.left ?? settings?.pdf_margin_left, 15),
+  };
+
+  if (!period) throw new Error('Periode rapor tidak ditemukan.');
+  if (!kelas) throw new Error('Kelas tidak ditemukan.');
+
+  const studentQuery: Record<string, unknown> = { kelas_id: kelas._id, is_active: true };
+  if (options.studentId) {
+    studentQuery._id = options.studentId;
+  }
+  const students = await Student.find(studentQuery).sort({ nama: 1 });
+  if (students.length === 0) {
+    throw new Error('Tidak ada murid aktif pada kelas yang dipilih.');
+  }
+
+  const subjects = await Subject.find({ is_active: true }).sort({ urutan: 1, nama_mapel: 1 });
+  const studentIds = students.map((s) => s._id);
+
+  const [grades, attendances, ekskuls, notes, subWeights] = await Promise.all([
+    Grade.find({ period_id: period._id, student_id: { $in: studentIds } }),
+    Attendance.find({ period_id: period._id, student_id: { $in: studentIds } }),
+    Extracurricular.find({ period_id: period._id, student_id: { $in: studentIds } }),
+    HomeroomNote.find({ period_id: period._id, student_id: { $in: studentIds } }),
+    SubSubjectWeight.find({ period_id: period._id, kelas_id: kelas._id }),
+  ]);
+
+  const logoUri = imageToDataUri(settings?.logo_path) || defaultPublicLogoDataUri();
+  const kopUri = imageToDataUri(settings?.kop_path);
+  const ttdKepsekUri = imageToDataUri(settings?.ttd_kepsek_path);
+
+  const waliObj = kelas.wali_kelas_id as unknown as {
+    nama_lengkap?: string;
+    nip?: string;
+    nuptk?: string;
+    gelar?: string;
+    ttd_path?: string;
+  } | null;
+
+  const ttdWaliUri = imageToDataUri(waliObj?.ttd_path);
+  const waliDisplay = formatNamaDenganGelar(waliObj?.nama_lengkap || 'Belum Ditentukan', waliObj?.gelar);
+  const kepsekDisplay = formatNamaDenganGelar(settings?.nama_kepsek || 'Kepala Sekolah', settings?.gelar_kepsek);
+  const waliNipLine = formatNipOrNuptk(waliObj?.nip, waliObj?.nuptk);
+  const kepsekNipLine = formatNipOrNuptk(settings?.nip_kepsek, settings?.nuptk_kepsek);
+  const tempatCetak = settings?.tempat_cetak || 'BOGOR';
+  const titimangsa = period.titimangsa || settings?.titimangsa || '20 Oktober 2025';
+  const akreditasi = settings?.status_akreditasi?.trim() || '';
+
+  const renderKop = () => {
+    if (kopUri) {
+      return `<div class="kop-banner"><img src="${kopUri}" alt="Kop Sekolah" /></div>`;
+    }
+    return `
+      <div class="kop-header">
+        ${logoUri ? `<img src="${logoUri}" class="kop-logo" alt="Logo" />` : `<div class="kop-logo-box">LOGO</div>`}
+        <div class="kop-text">
+          <div class="kop-school">${escapeHtml(settings?.nama_sekolah || 'SMP IBNU AQIL')}</div>
+          <div class="kop-meta">NPSN: ${escapeHtml(settings?.npsn || '-')}${akreditasi ? ` &middot; Status: <strong>${escapeHtml(akreditasi)}</strong>` : ''}</div>
+          <div class="kop-addr">${escapeHtml(settings?.alamat || '')}</div>
+          ${settings?.kontak ? `<div class="kop-addr">${escapeHtml(settings.kontak)}</div>` : ''}
+        </div>
+      </div>
+    `;
+  };
+
+  const renderIdentitas = (student: typeof students[0]) => `
+    <table class="meta-table">
+      <tr>
+        <td class="lbl">Nama Murid</td><td class="sep">:</td><td class="val"><strong>${escapeHtml(student.nama)}</strong></td>
+        <td class="lbl">Kelas</td><td class="sep">:</td><td class="val">${escapeHtml(kelas.nama_kelas)}</td>
+      </tr>
+      <tr>
+        <td class="lbl">NIS / NISN</td><td class="sep">:</td><td class="val">${escapeHtml(student.nis || '-')} / ${escapeHtml(student.nisn || '-')}</td>
+        <td class="lbl">Semester</td><td class="sep">:</td><td class="val">${escapeHtml(period.semester)}</td>
+      </tr>
+      <tr>
+        <td class="lbl">Sekolah</td><td class="sep">:</td><td class="val">${escapeHtml(settings?.nama_sekolah || '-')}</td>
+        <td class="lbl">Tahun Ajaran</td><td class="sep">:</td><td class="val">${escapeHtml(period.tahun_ajaran)}</td>
+      </tr>
+    </table>
+  `;
+
+  const renderSignatureBlock = () => `
+    <div class="ttd-wrapper">
+      <table class="ttd-top-table">
+        <tr>
+          <td class="ttd-left-col">
+            <div>Mengetahui</div>
+            <div>Orang Tua/Wali,</div>
+            <div class="ttd-space"></div>
+            <div class="ttd-dots">...........................</div>
+          </td>
+          <td class="ttd-right-col">
+            <div>${escapeHtml(tempatCetak)}, ${escapeHtml(titimangsa)}</div>
+            <div>Wali Kelas,</div>
+            <div class="ttd-space">
+              ${ttdWaliUri ? `<img src="${ttdWaliUri}" class="ttd-img" alt="TTD Wali" />` : ''}
+            </div>
+            <div class="ttd-name underline">${escapeHtml(waliDisplay)}</div>
+            <div class="ttd-nip">${escapeHtml(waliNipLine)}</div>
+          </td>
+        </tr>
+      </table>
+      <div class="ttd-center-kepsek">
+        <div>Mengetahui</div>
+        <div>Kepala Sekolah</div>
+        <div class="ttd-space ttd-space-kepsek">
+          ${ttdKepsekUri ? `<img src="${ttdKepsekUri}" class="ttd-img" alt="TTD Kepsek" />` : ''}
+        </div>
+        <div class="ttd-name underline">${escapeHtml(kepsekDisplay)}</div>
+        <div class="ttd-nip">${escapeHtml(kepsekNipLine)}</div>
+      </div>
+    </div>
+  `;
+
+  const renderFooter = (pageNum: number, totalPages: number) => {
+    const labelJenis = options.templateType === 'MULOK' ? 'Mulok' : 'STS';
+    return (student: typeof students[0]) => `
+      <div class="page-footer">
+        <div class="footer-left">Rapor ${labelJenis} TA.${escapeHtml(period.tahun_ajaran)} - ${escapeHtml(student.nama)} - ${escapeHtml(student.nis || '-')} / ${escapeHtml(student.nisn || '-')}</div>
+        <div class="footer-right">Hal. ${pageNum}/${totalPages}</div>
+      </div>
+    `;
+  };
+
+  let bodyPages = '';
+
+  const capaianRanges = settings?.capaian_ranges;
+  const colTerbilangPct = Math.max(10, Math.min(50, Math.round(Number(settings?.pdf_col_terbilang_pct ?? 31))));
+  const rawCapaianPct = Math.max(10, Math.min(50, Math.round(Number(settings?.pdf_col_capaian_pct ?? 26))));
+  const colCapaianPct = Math.min(rawCapaianPct, 69 - colTerbilangPct);
+  const colMapelPct = 100 - 5 - 11 - colTerbilangPct - colCapaianPct;
+
+  for (const [sIndex, student] of students.entries()) {
+    const sGrades = grades.filter((g) => String(g.student_id) === String(student._id));
+    const sAtt = attendances.find((a) => String(a.student_id) === String(student._id));
+    const sEkskuls = ekskuls.filter((e) => String(e.student_id) === String(student._id));
+    const sNote = notes.find((n) => String(n.student_id) === String(student._id));
+    const isLast = sIndex === students.length - 1;
+
+    if (options.templateType === 'STS') {
+      const groups: Array<{ key: string; title: string }> = [
+        { key: '', title: '' },
+        { key: 'A', title: 'Kelompok A (Umum)' },
+        { key: 'B', title: 'Kelompok B (Keterampilan & Jasmani)' },
+        { key: 'C', title: 'Kelompok C (Peminatan / Bahasa)' },
+        { key: 'Mulok', title: 'Muatan Lokal' },
+      ];
+
+      let gradeRowsHtml = '';
+      let ungroupedNum = 1;
+      for (const grp of groups) {
+        const grpSubjects = subjects.filter((sub) => (sub.kelompok || '') === grp.key);
+        if (grpSubjects.length === 0) continue;
+        if (grp.title) {
+          gradeRowsHtml += `
+          <tr class="group-row">
+            <td colspan="5"><strong>${escapeHtml(grp.title)}</strong></td>
+          </tr>
+        `;
+        }
+        grpSubjects.forEach((subj, idx) => {
+          const g = sGrades.find((item) => String(item.subject_id) === String(subj._id) && !item.sub_subject_id);
+          const subGrades = sGrades.filter((item) => String(item.subject_id) === String(subj._id) && item.sub_subject_id);
+
+          let nilaiText = '-';
+          let terbilangText = '-';
+          let capaianText = '-';
+
+          if (subj.sub_mapel && subj.sub_mapel.length > 0 && subGrades.length > 0) {
+            const weightDoc = subWeights.find((w) => String(w.subject_id) === String(subj._id));
+            const weightMap = new Map<string, number>();
+            if (weightDoc && Array.isArray(weightDoc.weights)) {
+              for (const wItem of weightDoc.weights) {
+                weightMap.set(String(wItem.sub_subject_id), Number(wItem.bobot) || 0);
+              }
+            }
+            const defaultWeight = 100 / subj.sub_mapel.length;
+            let weightedSum = 0;
+            let totalUsedWeight = 0;
+
+            for (const sub of subj.sub_mapel) {
+              const sg = subGrades.find((item) => String(item.sub_subject_id) === String(sub._id));
+              if (sg && sg.nilai_angka !== null && sg.nilai_angka !== undefined) {
+                const bobot = weightMap.has(String(sub._id)) ? (weightMap.get(String(sub._id)) as number) : defaultWeight;
+                weightedSum += Number(sg.nilai_angka) * bobot;
+                totalUsedWeight += bobot;
+              }
+            }
+
+            if (totalUsedWeight > 0) {
+              const finalScore = Math.round(weightedSum / totalUsedWeight);
+              nilaiText = String(finalScore);
+              terbilangText = angkaKeTerbilang(finalScore);
+              capaianText = capaianKurikulumMerdeka(finalScore, '', 'angka', capaianRanges);
+            }
+          } else if (g) {
+            if (subj.format_nilai === 'angka' && g.nilai_angka !== null && g.nilai_angka !== undefined) {
+              nilaiText = String(g.nilai_angka);
+              terbilangText = g.terbilang || angkaKeTerbilang(g.nilai_angka);
+              capaianText = capaianKurikulumMerdeka(g.nilai_angka, '', 'angka', capaianRanges);
+            } else {
+              nilaiText = g.nilai_huruf || '-';
+              terbilangText = g.terbilang || g.nilai_huruf || '-';
+              capaianText = capaianKurikulumMerdeka(null, g.nilai_huruf, subj.format_nilai, capaianRanges);
+            }
+          }
+
+          gradeRowsHtml += `
+            <tr>
+              <td class="center">${grp.title ? idx + 1 : ungroupedNum++}</td>
+              <td>${escapeHtml(subj.nama_mapel)}</td>
+              <td class="center num"><strong>${escapeHtml(nilaiText)}</strong></td>
+              <td>${escapeHtml(terbilangText)}</td>
+              <td class="desc">${escapeHtml(capaianText)}</td>
+            </tr>
+          `;
+        });
+      }
+
+      // HALAMAN 1 STS
+      bodyPages += `
+        <div class="page page-break">
+          <div class="page-body">
+            ${renderKop()}
+            <div class="report-title">LAPORAN HASIL BELAJAR TENGAH SEMESTER (STS)</div>
+            ${renderIdentitas(student)}
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th style="width: 5%;">No</th>
+                  <th style="width: ${colMapelPct}%;">Mata Pelajaran</th>
+                  <th style="width: 11%;">Nilai Akhir</th>
+                  <th style="width: ${colTerbilangPct}%;">Terbilang</th>
+                  <th style="width: ${colCapaianPct}%;">Capaian Kompetensi</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${gradeRowsHtml}
+              </tbody>
+            </table>
+          </div>
+          ${renderFooter(1, 2)(student)}
+        </div>
+      `;
+
+      // HALAMAN 2 STS
+      bodyPages += `
+        <div class="page ${isLast ? '' : 'page-break'}">
+          <div class="page-body">
+            ${renderKop()}
+            <div class="report-title">LAPORAN HASIL BELAJAR TENGAH SEMESTER (STS)</div>
+            ${renderIdentitas(student)}
+
+            <div class="section-heading">A. Catatan Wali Kelas</div>
+            <div class="note-box">${escapeHtml(sNote?.catatan || 'Belum ada catatan dari Wali Kelas.')}</div>
+
+            <div class="section-heading">B. Ketidakhadiran</div>
+            <table class="att-table">
+              <tr>
+                <td style="width: 200px;">Sakit</td>
+                <td style="width: 20px;" class="center">:</td>
+                <td class="num">${sAtt?.sakit ?? 0} hari</td>
+              </tr>
+              <tr>
+                <td>Izin</td>
+                <td class="center">:</td>
+                <td class="num">${sAtt?.izin ?? 0} hari</td>
+              </tr>
+              <tr>
+                <td>Tanpa Keterangan</td>
+                <td class="center">:</td>
+                <td class="num">${sAtt?.tanpa_keterangan ?? 0} hari</td>
+              </tr>
+            </table>
+
+            ${renderSignatureBlock()}
+          </div>
+          ${renderFooter(2, 2)(student)}
+        </div>
+      `;
+    } else {
+      // RAPOR MULOK (ASAS) — 1 HALAMAN
+      const mulokSubjects = subjects.filter((s) => s.is_mulok || s.kelompok === 'Mulok');
+      let mulokRowsHtml = '';
+      let rowNum = 1;
+
+      for (const subj of mulokSubjects) {
+        if (subj.sub_mapel && subj.sub_mapel.length > 0) {
+          mulokRowsHtml += `
+            <tr class="group-row">
+              <td class="center">${rowNum++}</td>
+              <td colspan="4"><strong>${escapeHtml(subj.nama_mapel)}</strong></td>
+            </tr>
+          `;
+          subj.sub_mapel.forEach((sub: ISubSubject, sIdx: number) => {
+            const g = sGrades.find(
+              (item) => String(item.subject_id) === String(subj._id) && String(item.sub_subject_id) === String(sub._id)
+            );
+            const nilaiVal =
+              sub.format_nilai === 'angka'
+                ? g?.nilai_angka ?? '-'
+                : g?.nilai_huruf || '-';
+            const pred = g?.predikat || hitungPredikat(g?.nilai_angka, g?.nilai_huruf, sub.kkm, sub.format_nilai);
+            mulokRowsHtml += `
+              <tr>
+                <td></td>
+                <td style="padding-left: 18px;">${String.fromCharCode(97 + sIdx)}. ${escapeHtml(sub.nama_sub)}</td>
+                <td class="center num">${sub.kkm}</td>
+                <td class="center num"><strong>${escapeHtml(String(nilaiVal))}</strong></td>
+                <td class="center">${escapeHtml(pred)}</td>
+              </tr>
+            `;
+          });
+        } else {
+          const g = sGrades.find((item) => String(item.subject_id) === String(subj._id) && !item.sub_subject_id);
+          const nilaiVal =
+            subj.format_nilai === 'angka'
+              ? g?.nilai_angka ?? '-'
+              : g?.nilai_huruf || '-';
+          const pred = g?.predikat || hitungPredikat(g?.nilai_angka, g?.nilai_huruf, subj.kkm, subj.format_nilai);
+          mulokRowsHtml += `
+            <tr>
+              <td class="center">${rowNum++}</td>
+              <td>${escapeHtml(subj.nama_mapel)}</td>
+              <td class="center num">${subj.kkm}</td>
+              <td class="center num"><strong>${escapeHtml(String(nilaiVal))}</strong></td>
+              <td class="center">${escapeHtml(subj.format_nilai === 'level' ? `${nilaiVal} · ${pred}` : pred)}</td>
+            </tr>
+          `;
+        }
+      }
+
+      const ekskulRows =
+        sEkskuls.length > 0
+          ? sEkskuls
+              .map(
+                (ex, idx) => `
+              <tr>
+                <td class="center">${idx + 1}</td>
+                <td>${escapeHtml(ex.nama_ekskul)}${ex.nilai ? ` (${escapeHtml(ex.nilai)})` : ''}</td>
+                <td>${escapeHtml(ex.keterangan?.trim() || ekskulPredicateLabel(ex.nilai))}</td>
+              </tr>`
+              )
+              .join('')
+          : `<tr><td colspan="3" class="center">Belum ada kegiatan ekstrakurikuler yang tercatat.</td></tr>`;
+
+      bodyPages += `
+        <div class="page compact-mulok ${isLast ? '' : 'page-break'}">
+          <div class="page-body">
+            ${renderKop()}
+            <div class="report-title">LAPORAN HASIL BELAJAR MUATAN LOKAL (MULOK)</div>
+            ${renderIdentitas(student)}
+
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th style="width: 34px;">No</th>
+                  <th>Mata Pelajaran / Materi Muatan Lokal</th>
+                  <th style="width: 55px;">KKM</th>
+                  <th style="width: 78px;">Nilai / Level</th>
+                  <th style="width: 145px;">Predikat</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${mulokRowsHtml || '<tr><td colspan="5" class="center">Belum ada mata pelajaran Muatan Lokal.</td></tr>'}
+              </tbody>
+            </table>
+
+            <div class="section-heading">Ekstrakurikuler</div>
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th style="width: 34px;">No</th>
+                  <th style="width: 34%;">Kegiatan Ekstrakurikuler</th>
+                  <th>Keterangan</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${ekskulRows}
+              </tbody>
+            </table>
+
+            <div class="two-col-summary">
+              <div class="col-note">
+                <div class="section-heading">Catatan Wali Kelas</div>
+                <div class="note-box small">${escapeHtml(sNote?.catatan || 'Belum ada catatan dari Wali Kelas.')}</div>
+              </div>
+              <div class="col-att">
+                <div class="section-heading">Ketidakhadiran</div>
+                <table class="att-table">
+                  <tr><td>Sakit</td><td class="center">:</td><td class="num">${sAtt?.sakit ?? 0} hari</td></tr>
+                  <tr><td>Izin</td><td class="center">:</td><td class="num">${sAtt?.izin ?? 0} hari</td></tr>
+                  <tr><td>Tanpa Ket.</td><td class="center">:</td><td class="num">${sAtt?.tanpa_keterangan ?? 0} hari</td></tr>
+                </table>
+              </div>
+            </div>
+
+            ${renderSignatureBlock()}
+          </div>
+          ${renderFooter(1, 1)(student)}
+        </div>
+      `;
+    }
+  }
+
+  const fullHtml = `<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <title>Rapor ${escapeHtml(options.templateType)} - ${escapeHtml(kelas.nama_kelas)}</title>
+  <style>
+    @page { size: A4 portrait; margin: ${resolvedMargins.top}mm ${resolvedMargins.right}mm ${resolvedMargins.bottom}mm ${resolvedMargins.left}mm; }
+    * { box-sizing: border-box; }
+    body {
+      font-family: Tahoma, Geneva, Verdana, sans-serif;
+      font-size: 10pt;
+      line-height: 1.35;
+      color: #0f172a;
+      margin: 0;
+      padding: 0;
+      background: #ffffff;
+    }
+    .page {
+      width: 100%;
+      min-height: ${Math.max(180, 297 - resolvedMargins.top - resolvedMargins.bottom - 3)}mm;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .page-body { flex: 1 0 auto; }
+    .page-footer {
+      margin-top: 10px;
+      padding-top: 5px;
+      border-top: 1px solid #cbd5e1;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 8.5pt;
+      color: #475569;
+      gap: 12px;
+    }
+    .footer-left { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .footer-right { white-space: nowrap; font-weight: 600; flex-shrink: 0; }
+    .page-break { page-break-after: always; break-after: page; }
+    .kop-banner {
+      width: 20cm;
+      max-width: 100%;
+      height: 3cm;
+      margin: 0 0 8px 0;
+      border-bottom: 2px solid #0f172a;
+      padding-bottom: 4px;
+      text-align: left;
+    }
+    .kop-banner img {
+      width: 20cm;
+      max-width: 100%;
+      height: 2.85cm;
+      object-fit: fill;
+      display: block;
+      margin: 0;
+    }
+    .kop-header {
+      width: 20cm;
+      max-width: 100%;
+      height: 3cm;
+      margin: 0 0 8px 0;
+      display: flex;
+      align-items: center;
+      justify-content: flex-start;
+      gap: 12px;
+      border-bottom: 2.5px solid #0f172a;
+      padding: 4px 4px 6px 0;
+    }
+    .kop-logo { width: 2.2cm; height: 2.2cm; object-fit: contain; flex-shrink: 0; }
+    .kop-logo-box { width: 2.2cm; height: 2.2cm; border: 1.5px solid #065f46; border-radius: 6px; display: flex; align-items: center; justify-content: center; font-weight: bold; font-size: 9pt; color: #065f46; flex-shrink: 0; }
+    .kop-text { flex: 1; text-align: left; }
+    .kop-school { font-size: 14pt; font-weight: 700; letter-spacing: 0.3px; color: #0f172a; text-transform: uppercase; }
+    .kop-meta { font-size: 9.5pt; color: #1e293b; margin-top: 2px; }
+    .kop-addr { font-size: 9pt; color: #334155; margin-top: 1px; }
+    .report-title { text-align: center; font-size: 12pt; font-weight: 700; letter-spacing: 0.3px; margin: 6px 0 8px; color: #0f172a; }
+    .meta-table { width: 100%; border-collapse: collapse; margin-bottom: 8px; font-size: 11pt; }
+    .meta-table td { padding: 2px 3px; vertical-align: middle; white-space: nowrap; }
+    .meta-table .lbl { width: 88px; color: #1e293b; white-space: nowrap; }
+    .meta-table .sep { width: 8px; text-align: center; white-space: nowrap; }
+    .meta-table .val { white-space: nowrap; }
+    .data-table { width: 100%; border-collapse: collapse; margin-bottom: 8px; font-size: 10pt; }
+    .data-table th, .data-table td { border: 1px solid #334155; padding: 4px 6px; vertical-align: top; }
+    .data-table th { background: #ecfdf5; color: #0f172a; font-size: 11pt; font-weight: 700; text-align: center; }
+    .data-table td { font-size: 10pt; }
+    .data-table tr.group-row td { background: #f8fafc; font-weight: 700; font-size: 10pt; }
+    .center { text-align: center; }
+    .num { font-variant-numeric: tabular-nums; }
+    .desc { font-size: 10pt; line-height: 1.3; }
+    .section-heading { font-size: 11pt; font-weight: 700; margin: 8px 0 4px; color: #0f172a; }
+    .note-box { border: 1px solid #334155; padding: 7px 9px; min-height: 54px; font-size: 10pt; background: #ffffff; }
+    .note-box.small { min-height: 44px; }
+    .att-table { border-collapse: collapse; font-size: 10pt; border: 1px solid #334155; width: 100%; max-width: 310px; }
+    .att-table td { padding: 4px 8px; border-bottom: 1px solid #cbd5e1; font-size: 10pt; }
+    .two-col-summary { display: flex; gap: 14px; align-items: flex-start; margin-top: 6px; }
+    .col-note { flex: 1.6; }
+    .col-att { flex: 1; }
+    .ttd-wrapper { margin-top: 12px; font-size: 10pt; }
+    .ttd-top-table { width: 100%; border-collapse: collapse; }
+    .ttd-left-col { width: 62%; vertical-align: top; text-align: left; }
+    .ttd-right-col { width: 38%; vertical-align: top; text-align: left; }
+    .ttd-space { height: 2.5cm; min-height: 2.5cm; display: flex; align-items: center; justify-content: flex-start; position: relative; }
+    .ttd-space-kepsek { justify-content: center; height: 2.5cm; min-height: 2.5cm; }
+    .ttd-img { height: 2.5cm; width: auto; object-fit: contain; display: block; }
+    .ttd-space-kepsek .ttd-img { margin: 0 auto; }
+    .ttd-dots { letter-spacing: 1px; color: #0f172a; }
+    .ttd-name { font-weight: 700; font-size: 10pt; }
+    .underline { text-decoration: underline; }
+    .ttd-nip { font-size: 9.5pt; color: #0f172a; }
+    .ttd-center-kepsek { margin-top: 6px; text-align: center; }
+    .compact-mulok .ttd-space { height: 2.5cm; min-height: 2.5cm; }
+    .compact-mulok .ttd-space-kepsek { height: 2.5cm; min-height: 2.5cm; }
+    .compact-mulok .ttd-wrapper { margin-top: 6px; }
+    .compact-mulok .section-heading { margin: 5px 0 3px; }
+  </style>
+</head>
+<body>
+  ${bodyPages}
+</body>
+</html>`;
+
+  const slugKelas = kelas.nama_kelas.replace(/[^a-zA-Z0-9_-]/g, '_');
+  const slugTarget = options.studentId
+    ? students[0].nama.replace(/[^a-zA-Z0-9_-]/g, '_')
+    : `Massal_${slugKelas}`;
+  const filename = `Rapor_${options.templateType}_${slugTarget}_${period.semester}_${period.tahun_ajaran.replace('/', '-')}.pdf`;
+
+  return { html: fullHtml, filename, resolvedMargins };
+}
+
+export async function generatePdfFile(options: ReportRenderOptions): Promise<{ fileId: string; filename: string; filePath: string }> {
+  ensureDirectories();
+  const { html, filename, resolvedMargins } = await buildReportHtml(options);
+
+  const executablePath = findChromeExecutable();
+  if (!executablePath) {
+    throw new Error(
+      'Executable Chromium/Chrome tidak ditemukan. Set PUPPETEER_EXECUTABLE_PATH di .env atau instal Chromium.'
+    );
+  }
+
+  const browser = await puppeteer.launch({
+    executablePath,
+    headless: true,
+    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--disable-gpu'],
+  });
+
+  try {
+    const page = await browser.newPage();
+    await page.setContent(html, { waitUntil: 'load' });
+    const fileId = `rapor_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.pdf`;
+    const filePath = path.resolve(TEMP_PDF_DIR, fileId);
+    await page.pdf({
+      path: filePath,
+      format: 'A4',
+      printBackground: true,
+      margin: {
+        top: `${resolvedMargins.top}mm`,
+        right: `${resolvedMargins.right}mm`,
+        bottom: `${resolvedMargins.bottom}mm`,
+        left: `${resolvedMargins.left}mm`,
+      },
+    });
+    return { fileId, filename, filePath };
+  } finally {
+    await browser.close();
+  }
+}
+
+export async function generateClassPerStudentPdfFiles(options: {
+  periodId: string;
+  classId: string;
+  templateType: 'STS' | 'MULOK';
+  margins?: PdfMargins;
+}): Promise<Array<{ studentId: string; fileId: string; filename: string; filePath: string }>> {
+  ensureDirectories();
+  const students = await Student.find({ kelas_id: options.classId, is_active: true }).sort({ nama: 1 });
+  if (students.length === 0) {
+    throw new Error('Tidak ada murid aktif pada kelas yang dipilih.');
+  }
+
+  const executablePath = findChromeExecutable();
+  if (!executablePath) {
+    throw new Error(
+      'Executable Chromium/Chrome tidak ditemukan. Set PUPPETEER_EXECUTABLE_PATH di .env atau instal Chromium.'
+    );
+  }
+
+  const browser = await puppeteer.launch({
+    executablePath,
+    headless: true,
+    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--disable-gpu'],
+  });
+
+  const results: Array<{ studentId: string; fileId: string; filename: string; filePath: string }> = [];
+  try {
+    const page = await browser.newPage();
+    for (const student of students) {
+      const { html, filename, resolvedMargins } = await buildReportHtml({
+        periodId: options.periodId,
+        classId: options.classId,
+        studentId: String(student._id),
+        templateType: options.templateType,
+        margins: options.margins,
+      });
+      await page.setContent(html, { waitUntil: 'load' });
+      const fileId = `rapor_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.pdf`;
+      const filePath = path.resolve(TEMP_PDF_DIR, fileId);
+      await page.pdf({
+        path: filePath,
+        format: 'A4',
+        printBackground: true,
+        margin: {
+          top: `${resolvedMargins.top}mm`,
+          right: `${resolvedMargins.right}mm`,
+          bottom: `${resolvedMargins.bottom}mm`,
+          left: `${resolvedMargins.left}mm`,
+        },
+      });
+      results.push({
+        studentId: String(student._id),
+        fileId,
+        filename,
+        filePath,
+      });
+    }
+    return results;
+  } finally {
+    await browser.close();
+  }
+}

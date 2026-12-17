@@ -1,0 +1,6 @@
+{
+  "name": "e-Rapor STS & Mulok",
+  "description": "Aplikasi web manajemen Rapor Tengah Semester (STS) dan Rapor Muatan Lokal (Mulok) berbasis Node.js, MongoDB, dan Puppeteer dengan integrasi Web Service Dapodik.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
