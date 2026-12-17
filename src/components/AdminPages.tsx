@@ -1047,18 +1047,6 @@ const AdminAkunSection: React.FC<{ onNotify: (m: string, e?: boolean) => void; i
     }
   };
 
-  const handleRoleChange = async (id: string, nextRole: UserRole) => {
-    try {
-      await apiRequest(`/api/users/${id}`, {
-        method: 'PUT',
-        body: JSON.stringify({ role: nextRole }),
-      });
-      onNotify('Peran pengguna diperbarui.');
-      loadUsers();
-    } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Gagal memperbarui peran pengguna.', true);
-    }
-  };
 
   const handleBatchToggleActive = async () => {
     const selected = users.filter((u) => selectedIds.includes(u._id));
@@ -1352,26 +1340,25 @@ const AdminAkunSection: React.FC<{ onNotify: (m: string, e?: boolean) => void; i
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
-              <tr className="bg-sky-50/70 border-b border-slate-200 text-xs text-slate-700 text-left">
+              <tr className="bg-gradient-to-r from-[#0284c7] to-[#0369a1] text-white text-xs font-semibold text-left">
                 <th className="px-3 py-3 w-11 text-center">
                   <input
                     type="checkbox"
                     checked={allPageSelected}
                     onChange={toggleSelectAllPage}
                     aria-label="Pilih semua akun di halaman ini"
-                    className="rounded border-slate-300 text-[#0088ff]"
+                    className="rounded border-white/60 bg-white/90 text-[#0088ff]"
                   />
                 </th>
                 <th className="px-4 py-3">Nama Lengkap</th>
                 <th className="px-4 py-3">Username</th>
-                <th className="px-4 py-3 w-52">Peran</th>
                 <th className="px-4 py-3 w-28">Status</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-200">
+            <tbody className="divide-y divide-slate-200/80">
               {pagedUsers.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="px-4 py-8 text-center text-slate-500">
+                  <td colSpan={4} className="px-4 py-8 text-center text-slate-500">
                     Tidak ada akun pengguna yang sesuai.
                   </td>
                 </tr>
@@ -1382,7 +1369,7 @@ const AdminAkunSection: React.FC<{ onNotify: (m: string, e?: boolean) => void; i
                     <tr
                       key={u._id}
                       className={`transition-colors ${
-                        checked ? 'bg-sky-100/70' : 'odd:bg-white even:bg-sky-50/40 hover:bg-sky-50/80'
+                        checked ? 'bg-sky-100/80' : 'odd:bg-white even:bg-slate-50/80 hover:bg-sky-50/75'
                       }`}
                     >
                       <td className="px-3 py-2.5 text-center">
@@ -1405,20 +1392,6 @@ const AdminAkunSection: React.FC<{ onNotify: (m: string, e?: boolean) => void; i
                         </div>
                       </td>
                       <td className="px-4 py-2.5 font-mono-tabular text-xs text-slate-700">{u.username}</td>
-                      <td className="px-4 py-2">
-                        <select
-                          value={u.role}
-                          onChange={(e) => handleRoleChange(u._id, e.target.value as UserRole)}
-                          className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-md bg-white"
-                          aria-label={`Peran ${u.nama_lengkap}`}
-                        >
-                          <option value="admin">{roleLabel('admin')}</option>
-                          <option value="kurikulum">{roleLabel('kurikulum')}</option>
-                          <option value="koordinator_ekskul">{roleLabel('koordinator_ekskul')}</option>
-                          <option value="wali_kelas">{roleLabel('wali_kelas')}</option>
-                          <option value="guru">{roleLabel('guru')}</option>
-                        </select>
-                      </td>
                       <td className="px-4 py-2.5 text-xs font-medium">
                         {u.is_active ? (
                           <span className="text-emerald-700 font-semibold">Aktif</span>

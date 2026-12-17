@@ -145,21 +145,21 @@ export default function App() {
       { id: 'ekskul-deskripsi', label: 'Deskripsi Nilai Ekskul', section: 'Koordinator Ekskul', icon: Sparkles, visible: isKoordinatorEkskul },
       { id: 'ekskul-nilai', label: 'Input Nilai Ekskul', section: 'Koordinator Ekskul', icon: ListChecks, visible: isKoordinatorEkskul },
 
-      // Menu Kurikulum
-      { id: 'guru', label: 'Data Guru', section: 'Kurikulum', icon: UserCheck, visible: isKurikulum },
-      { id: 'siswa', label: 'Data Siswa', section: 'Kurikulum', icon: GraduationCap, visible: isKurikulum },
+      // Menu Kurikulum (alur berurutan: Kelas -> Siswa -> Guru -> Mapel -> Pembelajaran -> Mapping -> Pengaturan Rapor)
       { id: 'kelas', label: 'Data Kelas', section: 'Kurikulum', icon: Users, visible: isKurikulum },
-      { id: 'pembelajaran', label: 'Data Pembelajaran', section: 'Kurikulum', icon: ClipboardCheck, visible: isKurikulum },
+      { id: 'siswa', label: 'Data Siswa', section: 'Kurikulum', icon: GraduationCap, visible: isKurikulum },
+      { id: 'guru', label: 'Data Guru', section: 'Kurikulum', icon: UserCheck, visible: isKurikulum },
       { id: 'mapel', label: 'Mata Pelajaran', section: 'Kurikulum', icon: BookOpen, visible: isKurikulum },
+      { id: 'pembelajaran', label: 'Data Pembelajaran', section: 'Kurikulum', icon: ClipboardCheck, visible: isKurikulum },
       { id: 'mapping', label: 'Data Mapping Rapor', section: 'Kurikulum', icon: Layers, visible: isKurikulum },
       { id: 'predikat-kolom', label: 'Predikat & Kolom Rapor', section: 'Kurikulum', icon: SlidersHorizontal, visible: isKurikulum },
       { id: 'tanggal', label: 'Tanggal Rapor', section: 'Kurikulum', icon: Calendar, visible: isKurikulum },
 
-      // Menu Admin Teknis
-      { id: 'admin-dapodik', label: 'Koneksi WS & Tarik Data', section: 'Menu Admin', icon: Database, visible: isAdmin },
+      // Menu Admin Teknis (alur berurutan: Identitas -> Logo/TTD -> WS Dapodik -> Akun -> Backup)
       { id: 'admin-sekolah', label: 'Data Sekolah', section: 'Menu Admin', icon: Building2, visible: isAdmin },
-      { id: 'admin-akun', label: 'Data Guru & Akun', section: 'Menu Admin', icon: Shield, visible: isAdmin },
       { id: 'admin-aset', label: 'Data Logo & TTD Kepsek', section: 'Menu Admin', icon: Image, visible: isAdmin },
+      { id: 'admin-dapodik', label: 'Koneksi WS & Tarik Data', section: 'Menu Admin', icon: Database, visible: isAdmin },
+      { id: 'admin-akun', label: 'Data Guru & Akun', section: 'Menu Admin', icon: Shield, visible: isAdmin },
       { id: 'admin-backup', label: 'Backup & Restore DB', section: 'Menu Admin', icon: HardDrive, visible: isAdmin },
 
       { id: 'profil', label: 'Profil & Tanda Tangan', section: 'Akun', icon: UserCheck, visible: true },

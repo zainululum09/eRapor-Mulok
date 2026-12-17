@@ -945,7 +945,7 @@ export function createApiRouter(): Router {
         .populate('wali_kelas_id', 'nama_lengkap gelar nip ttd_path')
         .sort({ tingkat: 1, nama_kelas: 1 }),
       Student.aggregate([
-        { $match: { is_active: true } },
+        { $match: { is_active: true, kelas_id: { $ne: null } } },
         { $group: { _id: '$kelas_id', count: { $sum: 1 } } },
       ]),
     ]);
@@ -990,13 +990,79 @@ export function createApiRouter(): Router {
     res.json({ message: 'Kelas dinonaktifkan.' });
   });
 
+  // --- CLASS MEMBERS (ANGGOTA KELAS) ---
+  router.get('/classes/:id/members', requireAuth, requireRoles('kurikulum', 'admin'), async (req: Request, res: Response) => {
+    const cls = await ClassModel.findById(req.params.id).populate('wali_kelas_id', 'nama_lengkap gelar nip ttd_path');
+    if (!cls) {
+      res.status(404).json({ error: 'Kelas tidak ditemukan.' });
+      return;
+    }
+    const [members, unassigned] = await Promise.all([
+      Student.find({ is_active: true, kelas_id: cls._id })
+        .sort({ nama: 1 })
+        .collation({ locale: 'id', strength: 2 }),
+      Student.find({ is_active: true, kelas_id: null })
+        .sort({ nama: 1 })
+        .collation({ locale: 'id', strength: 2 }),
+    ]);
+    res.json({ classInfo: cls, members, unassigned });
+  });
+
+  router.post('/classes/:id/members/add', requireAuth, requireRoles('kurikulum', 'admin'), async (req: Request, res: Response) => {
+    const cls = await ClassModel.findById(req.params.id);
+    if (!cls) {
+      res.status(404).json({ error: 'Kelas tidak ditemukan.' });
+      return;
+    }
+    const studentIds = Array.isArray(req.body?.studentIds)
+      ? req.body.studentIds.filter((id: unknown): id is string => typeof id === 'string' && id.trim().length > 0)
+      : [];
+    if (studentIds.length === 0) {
+      res.status(400).json({ error: 'Pilih minimal 1 murid untuk ditambahkan ke kelas.' });
+      return;
+    }
+    const result = await Student.updateMany(
+      { _id: { $in: studentIds }, is_active: true },
+      { $set: { kelas_id: cls._id } }
+    );
+    res.json({
+      message: `${result.modifiedCount} murid berhasil ditambahkan ke kelas ${cls.nama_kelas}.`,
+      modifiedCount: result.modifiedCount,
+    });
+  });
+
+  router.post('/classes/:id/members/remove', requireAuth, requireRoles('kurikulum', 'admin'), async (req: Request, res: Response) => {
+    const cls = await ClassModel.findById(req.params.id);
+    if (!cls) {
+      res.status(404).json({ error: 'Kelas tidak ditemukan.' });
+      return;
+    }
+    const studentIds = Array.isArray(req.body?.studentIds)
+      ? req.body.studentIds.filter((id: unknown): id is string => typeof id === 'string' && id.trim().length > 0)
+      : [];
+    if (studentIds.length === 0) {
+      res.status(400).json({ error: 'Pilih minimal 1 murid untuk dikeluarkan dari kelas.' });
+      return;
+    }
+    const result = await Student.updateMany(
+      { _id: { $in: studentIds }, kelas_id: cls._id },
+      { $set: { kelas_id: null } }
+    );
+    res.json({
+      message: `${result.modifiedCount} murid dikeluarkan dari kelas ${cls.nama_kelas} (data murid tetap tersimpan di database).`,
+      modifiedCount: result.modifiedCount,
+    });
+  });
+
   // --- STUDENTS (MURID) ---
   router.get('/students', requireAuth, async (req: Request, res: Response) => {
     const filter: Record<string, unknown> = {};
     if (req.query.include_inactive !== 'true') {
       filter.is_active = true;
     }
-    if (typeof req.query.kelas_id === 'string' && req.query.kelas_id) {
+    if (req.query.unassigned === 'true') {
+      filter.kelas_id = null;
+    } else if (typeof req.query.kelas_id === 'string' && req.query.kelas_id) {
       filter.kelas_id = req.query.kelas_id;
     }
     const students = await Student.find(filter)
@@ -1008,9 +1074,9 @@ export function createApiRouter(): Router {
 
   router.post('/students', requireAuth, requireRoles('kurikulum', 'admin'), async (req: Request, res: Response) => {
     const nama = typeof req.body?.nama === 'string' ? req.body.nama.trim().toUpperCase() : '';
-    const kelas_id = req.body?.kelas_id;
-    if (!nama || !kelas_id) {
-      res.status(400).json({ error: 'Nama murid dan kelas wajib diisi.' });
+    const kelas_id = req.body?.kelas_id || null;
+    if (!nama) {
+      res.status(400).json({ error: 'Nama murid wajib diisi.' });
       return;
     }
     const created = await Student.create({
@@ -1034,7 +1100,7 @@ export function createApiRouter(): Router {
     if (typeof req.body?.nisn === 'string') student.nisn = req.body.nisn.trim();
     if (typeof req.body?.nis === 'string') student.nis = req.body.nis.trim();
     if (req.body?.jk === 'L' || req.body?.jk === 'P') student.jk = req.body.jk;
-    if (req.body?.kelas_id) student.kelas_id = req.body.kelas_id;
+    if (req.body?.kelas_id !== undefined) student.kelas_id = req.body.kelas_id || null;
     if (typeof req.body?.is_active === 'boolean') student.is_active = req.body.is_active;
     await student.save();
     res.json(student);

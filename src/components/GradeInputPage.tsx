@@ -702,13 +702,13 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
-                  <tr className="bg-sky-50/70 border-b border-slate-200 text-left text-xs font-semibold text-slate-700">
+                  <tr className="bg-gradient-to-r from-[#0284c7] to-[#0369a1] text-white text-xs font-semibold text-left">
                     <th className="px-4 py-3 w-12 text-center">No</th>
                     <th className="px-4 py-3 min-w-[200px]">Nama Murid &amp; NISN</th>
                     {activeSubject.sub_mapel.map((sm) => (
                       <th key={String(sm._id)} className="px-3 py-3 w-36 text-center">
                         <div>{sm.nama_sub}</div>
-                        <div className="text-[11px] font-normal text-sky-700 font-mono-tabular">
+                        <div className="text-[11px] font-normal text-sky-100 font-mono-tabular">
                           Bobot {subWeights[String(sm._id)] || 0}%
                         </div>
                       </th>
@@ -718,7 +718,7 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
                     <th className="px-4 py-3 min-w-[200px]">Capaian Kurikulum Merdeka</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-200">
+                <tbody className="divide-y divide-slate-200/80">
                   {pagedStudents.map((st, idx) => {
                     const rowNum = (safePage - 1) * pageSize + idx + 1;
                     const finalScore = computeWeightedStsScore(st._id);
@@ -728,7 +728,7 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
                     const isBelowKkm = finalScore !== null && finalScore < effectiveKkm;
 
                     return (
-                      <tr key={st._id} className="odd:bg-white even:bg-sky-50/40 hover:bg-sky-50/80 transition-colors">
+                      <tr key={st._id} className="odd:bg-white even:bg-slate-50/80 hover:bg-sky-50/75 transition-colors">
                         <td className="px-4 py-3 text-center font-mono-tabular text-slate-500">{rowNum}</td>
                         <td className="px-4 py-3">
                           <div className="font-medium text-slate-900">{st.nama}</div>
@@ -787,7 +787,7 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
-                  <tr className="bg-sky-50/70 border-b border-slate-200 text-left text-xs font-semibold text-slate-700">
+                  <tr className="bg-gradient-to-r from-[#0284c7] to-[#0369a1] text-white text-xs font-semibold text-left">
                     <th className="px-4 py-3 w-12 text-center">No</th>
                     <th className="px-4 py-3 min-w-[210px]">Nama Murid &amp; NISN</th>
                     <th className="px-4 py-3 w-36">
@@ -807,7 +807,7 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
                     )}
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-200">
+                <tbody className="divide-y divide-slate-200/80">
                   {pagedStudents.map((st, idx) => {
                     const rowNum = (safePage - 1) * pageSize + idx + 1;
                     const cell = rows[st._id] || { nilai_angka: '', nilai_huruf: '', capaian_kompetensi: '' };
@@ -833,7 +833,7 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
                       Number(cell.nilai_angka) < effectiveKkm;
 
                     return (
-                      <tr key={st._id} className="odd:bg-white even:bg-sky-50/40 hover:bg-sky-50/80 transition-colors align-middle">
+                      <tr key={st._id} className="odd:bg-white even:bg-slate-50/80 hover:bg-sky-50/75 transition-colors align-middle">
                         <td className="px-4 py-3 text-center font-mono-tabular text-slate-500">{rowNum}</td>
                         <td className="px-4 py-3">
                           <div className="font-medium text-slate-900">{st.nama}</div>

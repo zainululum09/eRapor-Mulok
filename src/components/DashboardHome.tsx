@@ -245,16 +245,16 @@ export const DashboardHome: React.FC<DashboardHomeProps> = ({ user, onNavigate }
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
-                  <tr className="bg-sky-50/70 border-b border-slate-200 text-xs text-slate-700 text-left">
+                  <tr className="bg-gradient-to-r from-[#0284c7] to-[#0369a1] text-white text-xs font-semibold text-left">
                     <th className="px-4 py-2.5">Mata Pelajaran</th>
                     <th className="px-4 py-2.5 w-32">Kelas</th>
                     <th className="px-4 py-2.5 text-center w-36">Progres Nilai</th>
                     <th className="px-4 py-2.5 text-right w-40">Status</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-200">
+                <tbody className="divide-y divide-slate-200/80">
                   {teacherFlatRows.map((r) => (
-                    <tr key={r.assignmentId} className="odd:bg-white even:bg-sky-50/40 hover:bg-sky-50/80 transition-colors">
+                    <tr key={r.assignmentId} className="odd:bg-white even:bg-slate-50/80 hover:bg-sky-50/75 transition-colors">
                       <td className="px-4 py-2.5">
                         <span className="font-medium text-slate-900">{r.namaMapel}</span>
                         <span className="ml-2 text-xs text-slate-400">
@@ -337,16 +337,16 @@ export const DashboardHome: React.FC<DashboardHomeProps> = ({ user, onNavigate }
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm">
                     <thead>
-                      <tr className="bg-sky-50/70 border-b border-slate-200 text-xs text-slate-700 text-left">
+                      <tr className="bg-gradient-to-r from-[#0284c7] to-[#0369a1] text-white text-xs font-semibold text-left">
                         <th className="px-4 py-2.5">Mata Pelajaran</th>
                         <th className="px-4 py-2.5">Guru Pengampu</th>
                         <th className="px-4 py-2.5 text-center w-32">Progres Nilai</th>
                         <th className="px-4 py-2.5 text-right w-40">Status</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-200">
+                    <tbody className="divide-y divide-slate-200/80">
                       {clsStat.subjects.map((sub) => (
-                        <tr key={sub.subjectId} className="odd:bg-white even:bg-sky-50/40 hover:bg-sky-50/80 transition-colors">
+                        <tr key={sub.subjectId} className="odd:bg-white even:bg-slate-50/80 hover:bg-sky-50/75 transition-colors">
                           <td className="px-4 py-2.5">
                             <span className="font-medium text-slate-900">{sub.namaMapel}</span>
                             <span className="ml-2 text-xs text-slate-400">

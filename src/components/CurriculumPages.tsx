@@ -8,7 +8,9 @@ import {
   RotateCcw,
   Save,
   Trash2,
+  UserMinus,
   UserPlus,
+  Users,
   X,
 } from 'lucide-react';
 import { apiRequest } from '../api';
@@ -209,22 +211,13 @@ const DataGuruSection: React.FC<{ onNotify: (m: string, e?: boolean) => void }> 
     }
   };
 
-  const handleUpdateTeacherField = async (id: string, patch: Partial<Pick<UserRecord, 'gelar' | 'nip' | 'nuptk'>>) => {
-    await apiRequest(`/api/users/${id}`, {
-      method: 'PUT',
-      body: JSON.stringify(patch),
-    });
-    onNotify('Data guru berhasil diperbarui.');
-    loadTeachers();
-  };
-
   return (
     <div className="space-y-5">
       <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
         <div className="px-5 py-4 border-b border-slate-200">
           <h2 className="text-base font-bold text-slate-900">Daftar Guru &amp; Gelar Sarjana</h2>
           <p className="text-xs text-slate-500 mt-0.5">
-            Gelar, NIP, dan NUPTK guru tampil pada pengesahan rapor. Centang 1 baris untuk mengedit lewat modal atau ubah langsung di tabel.
+            Gelar, NIP, dan NUPTK guru tampil pada pengesahan rapor. Centang tepat 1 baris lalu klik <strong>Edit</strong> untuk memperbarui data guru melalui modal.
           </p>
         </div>
 
@@ -278,24 +271,24 @@ const DataGuruSection: React.FC<{ onNotify: (m: string, e?: boolean) => void }> 
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
-              <tr className="bg-sky-50/70 border-b border-slate-200 text-xs text-slate-700 text-left">
+              <tr className="bg-gradient-to-r from-[#0284c7] to-[#0369a1] text-white text-xs font-semibold text-left">
                 <th className="px-3 py-3 w-11 text-center">
                   <input
                     type="checkbox"
                     checked={allPageSelected}
                     onChange={toggleSelectAllPage}
                     aria-label="Pilih semua guru di halaman ini"
-                    className="rounded border-slate-300 text-[#0088ff]"
+                    className="rounded border-white/60 bg-white/90 text-[#0088ff]"
                   />
                 </th>
-                <th className="px-4 py-2.5">Nama Lengkap</th>
-                <th className="px-4 py-2.5">Username</th>
-                <th className="px-4 py-2.5 w-44">NIP</th>
-                <th className="px-4 py-2.5 w-44">NUPTK</th>
-                <th className="px-4 py-2.5 w-44">Gelar Sarjana</th>
+                <th className="px-4 py-3">Nama Lengkap</th>
+                <th className="px-4 py-3">Username</th>
+                <th className="px-4 py-3 w-44">NIP</th>
+                <th className="px-4 py-3 w-44">NUPTK</th>
+                <th className="px-4 py-3 w-44">Gelar Sarjana</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-200">
+            <tbody className="divide-y divide-slate-200/80">
               {pagedTeachers.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="px-4 py-8 text-center text-slate-500">
@@ -309,7 +302,7 @@ const DataGuruSection: React.FC<{ onNotify: (m: string, e?: boolean) => void }> 
                     <tr
                       key={u._id}
                       className={`transition-colors ${
-                        checked ? 'bg-sky-100/70' : 'odd:bg-white even:bg-sky-50/40 hover:bg-sky-50/80'
+                        checked ? 'bg-sky-100/80' : 'odd:bg-white even:bg-slate-50/80 hover:bg-sky-50/75'
                       }`}
                     >
                       <td className="px-3 py-2.5 text-center">
@@ -328,43 +321,9 @@ const DataGuruSection: React.FC<{ onNotify: (m: string, e?: boolean) => void }> 
                         </div>
                       </td>
                       <td className="px-4 py-2.5 font-mono-tabular text-xs text-slate-600">{u.username}</td>
-                      <td className="px-4 py-2">
-                        <input
-                          type="text"
-                          defaultValue={u.nip || ''}
-                          onBlur={(e) => {
-                            if (e.target.value !== (u.nip || ''))
-                              handleUpdateTeacherField(u._id, { nip: e.target.value });
-                          }}
-                          placeholder="-"
-                          className="w-full px-2.5 py-1 text-xs font-mono-tabular border border-slate-300 rounded-md bg-white"
-                        />
-                      </td>
-                      <td className="px-4 py-2">
-                        <input
-                          type="text"
-                          defaultValue={u.nuptk || ''}
-                          onBlur={(e) => {
-                            if (e.target.value !== (u.nuptk || '')) {
-                              handleUpdateTeacherField(u._id, { nuptk: e.target.value });
-                            }
-                          }}
-                          placeholder="-"
-                          className="w-full px-2.5 py-1 text-xs font-mono-tabular border border-slate-300 rounded-md bg-white"
-                        />
-                      </td>
-                      <td className="px-4 py-2">
-                        <input
-                          type="text"
-                          defaultValue={u.gelar || ''}
-                          onBlur={(e) => {
-                            if (e.target.value !== (u.gelar || ''))
-                              handleUpdateTeacherField(u._id, { gelar: e.target.value });
-                          }}
-                          placeholder="Contoh: S.Pd.I"
-                          className="w-full px-2.5 py-1 text-xs border border-slate-300 rounded-md bg-white"
-                        />
-                      </td>
+                      <td className="px-4 py-2.5 font-mono-tabular text-xs text-slate-700">{u.nip || '-'}</td>
+                      <td className="px-4 py-2.5 font-mono-tabular text-xs text-slate-700">{u.nuptk || '-'}</td>
+                      <td className="px-4 py-2.5 text-xs text-slate-700">{u.gelar || '-'}</td>
                     </tr>
                   );
                 })
@@ -524,8 +483,9 @@ const DataSiswaSection: React.FC<{ onNotify: (m: string, e?: boolean) => void }>
   }, [selectedClassId]);
 
   const getKelasNama = (st: StudentRecord) => {
+    if (!st.kelas_id) return 'Belum Terdaftar';
     if (typeof st.kelas_id === 'object' && st.kelas_id !== null) return st.kelas_id.nama_kelas;
-    return classes.find((c) => c._id === st.kelas_id)?.nama_kelas || '-';
+    return classes.find((c) => c._id === st.kelas_id)?.nama_kelas || 'Belum Terdaftar';
   };
 
   const filteredStudents = useMemo(() => {
@@ -579,15 +539,15 @@ const DataSiswaSection: React.FC<{ onNotify: (m: string, e?: boolean) => void }>
     setStNisn(st.nisn || '');
     setStNis(st.nis || '');
     setStJk(st.jk);
-    setStKelas(typeof st.kelas_id === 'string' ? st.kelas_id : st.kelas_id._id);
+    setStKelas(st.kelas_id ? (typeof st.kelas_id === 'string' ? st.kelas_id : st.kelas_id._id) : '');
     setModalOpen(true);
   };
 
   const handleSaveStudent = async (e: React.FormEvent) => {
     e.preventDefault();
-    const targetKelas = stKelas || selectedClassId || classes[0]?._id || '';
-    if (!stNama.trim() || !targetKelas) {
-      onNotify('Nama murid dan kelas wajib diisi.', true);
+    const targetKelas = stKelas || null;
+    if (!stNama.trim()) {
+      onNotify('Nama murid wajib diisi.', true);
       return;
     }
     setSavingModal(true);
@@ -707,25 +667,25 @@ const DataSiswaSection: React.FC<{ onNotify: (m: string, e?: boolean) => void }>
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
-              <tr className="bg-sky-50/70 border-b border-slate-200 text-xs text-slate-700 text-left">
+              <tr className="bg-gradient-to-r from-[#0284c7] to-[#0369a1] text-white text-xs font-semibold text-left">
                 <th className="px-3 py-3 w-11 text-center">
                   <input
                     type="checkbox"
                     checked={allPageSelected}
                     onChange={toggleSelectAllPage}
                     aria-label="Pilih semua murid di halaman ini"
-                    className="rounded border-slate-300 text-[#0088ff]"
+                    className="rounded border-white/60 bg-white/90 text-[#0088ff]"
                   />
                 </th>
-                <th className="px-3 py-2.5 w-12 text-center">No</th>
-                <th className="px-4 py-2.5">Nama Murid</th>
-                <th className="px-4 py-2.5 w-32">Kelas</th>
-                <th className="px-4 py-2.5">NISN</th>
-                <th className="px-4 py-2.5">NIS</th>
-                <th className="px-4 py-2.5 text-center w-16">L/P</th>
+                <th className="px-3 py-3 w-12 text-center">No</th>
+                <th className="px-4 py-3">Nama Murid</th>
+                <th className="px-4 py-3 w-36">Kelas</th>
+                <th className="px-4 py-3">NISN</th>
+                <th className="px-4 py-3">NIS</th>
+                <th className="px-4 py-3 text-center w-16">L/P</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-200">
+            <tbody className="divide-y divide-slate-200/80">
               {pagedStudents.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="px-4 py-8 text-center text-slate-500">
@@ -740,7 +700,7 @@ const DataSiswaSection: React.FC<{ onNotify: (m: string, e?: boolean) => void }>
                     <tr
                       key={st._id}
                       className={`transition-colors ${
-                        checked ? 'bg-sky-100/70' : 'odd:bg-white even:bg-sky-50/40 hover:bg-sky-50/80'
+                        checked ? 'bg-sky-100/80' : 'odd:bg-white even:bg-slate-50/80 hover:bg-sky-50/75'
                       }`}
                     >
                       <td className="px-3 py-2.5 text-center">
@@ -841,14 +801,13 @@ const DataSiswaSection: React.FC<{ onNotify: (m: string, e?: boolean) => void }>
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">Kelas / Rombel</label>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">Kelas / Rombel (Opsional)</label>
                   <select
                     value={stKelas}
                     onChange={(e) => setStKelas(e.target.value)}
-                    required
                     className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
                   >
-                    <option value="">-- Pilih Kelas --</option>
+                    <option value="">-- Belum Terdaftar di Kelas --</option>
                     {classes.map((c) => (
                       <option key={c._id} value={c._id}>
                         {c.nama_kelas}
@@ -883,7 +842,7 @@ const DataSiswaSection: React.FC<{ onNotify: (m: string, e?: boolean) => void }>
   );
 };
 
-/* 3. DATA KELAS & WALI KELAS */
+/* 3. DATA KELAS & WALI KELAS + POPUP ANGGOTA KELAS */
 const DataKelasSection: React.FC<{ onNotify: (m: string, e?: boolean) => void }> = ({ onNotify }) => {
   const [classes, setClasses] = useState<ClassRecord[]>([]);
   const [teachers, setTeachers] = useState<UserRecord[]>([]);
@@ -898,6 +857,18 @@ const DataKelasSection: React.FC<{ onNotify: (m: string, e?: boolean) => void }>
   const [classTingkat, setClassTingkat] = useState(7);
   const [classWaliId, setClassWaliId] = useState('');
   const [savingModal, setSavingModal] = useState(false);
+
+  // Modal Anggota Kelas
+  const [membersClass, setMembersClass] = useState<ClassRecord | null>(null);
+  const [membersList, setMembersList] = useState<StudentRecord[]>([]);
+  const [unassignedList, setUnassignedList] = useState<StudentRecord[]>([]);
+  const [membersTab, setMembersTab] = useState<'members' | 'unassigned'>('members');
+  const [membersLoading, setMembersLoading] = useState(false);
+  const [membersSaving, setMembersSaving] = useState(false);
+  const [membersSearch, setMembersSearch] = useState('');
+  const [selectedMemberIds, setSelectedMemberIds] = useState<string[]>([]);
+  const [membersPage, setMembersPage] = useState(1);
+  const [membersPageSize, setMembersPageSize] = useState(25);
 
   const loadAll = async () => {
     const [cList, uList] = await Promise.all([
@@ -942,19 +913,6 @@ const DataKelasSection: React.FC<{ onNotify: (m: string, e?: boolean) => void }>
   };
   const toggleRow = (id: string) => {
     setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
-  };
-
-  const handleAssignWali = async (classId: string, waliId: string) => {
-    try {
-      await apiRequest(`/api/classes/${classId}`, {
-        method: 'PUT',
-        body: JSON.stringify({ wali_kelas_id: waliId || null }),
-      });
-      onNotify('Wali Kelas berhasil diperbarui.');
-      loadAll();
-    } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Gagal mengganti Wali Kelas.', true);
-    }
   };
 
   const openAddModal = () => {
@@ -1024,12 +982,108 @@ const DataKelasSection: React.FC<{ onNotify: (m: string, e?: boolean) => void }>
     }
   };
 
+  // --- ANGGOTA KELAS MODAL HANDLERS ---
+  const fetchClassMembers = async (classId: string) => {
+    setMembersLoading(true);
+    try {
+      const res = await apiRequest<{
+        classInfo: ClassRecord;
+        members: StudentRecord[];
+        unassigned: StudentRecord[];
+      }>(`/api/classes/${classId}/members`);
+      setMembersClass(res.classInfo);
+      setMembersList(res.members);
+      setUnassignedList(res.unassigned);
+      setSelectedMemberIds([]);
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Gagal memuat anggota kelas.', true);
+    } finally {
+      setMembersLoading(false);
+    }
+  };
+
+  const openMembersModal = (cls: ClassRecord) => {
+    setMembersClass(cls);
+    setMembersTab('members');
+    setMembersSearch('');
+    setSelectedMemberIds([]);
+    setMembersPage(1);
+    fetchClassMembers(cls._id);
+  };
+
+  const activeMemberSource = membersTab === 'members' ? membersList : unassignedList;
+  const filteredModalStudents = useMemo(() => {
+    const q = membersSearch.trim().toLowerCase();
+    if (!q) return activeMemberSource;
+    return activeMemberSource.filter(
+      (s) =>
+        s.nama.toLowerCase().includes(q) ||
+        (s.nisn || '').toLowerCase().includes(q) ||
+        (s.nis || '').toLowerCase().includes(q)
+    );
+  }, [activeMemberSource, membersSearch]);
+
+  const totalModalPages = Math.max(1, Math.ceil(filteredModalStudents.length / membersPageSize));
+  const safeModalPage = Math.min(membersPage, totalModalPages);
+  const pagedModalStudents = useMemo(
+    () => filteredModalStudents.slice((safeModalPage - 1) * membersPageSize, safeModalPage * membersPageSize),
+    [filteredModalStudents, safeModalPage, membersPageSize]
+  );
+
+  const allModalPageSelected =
+    pagedModalStudents.length > 0 && pagedModalStudents.every((s) => selectedMemberIds.includes(s._id));
+  const toggleModalSelectAllPage = () => {
+    const pageIds = pagedModalStudents.map((s) => s._id);
+    if (allModalPageSelected) {
+      setSelectedMemberIds((prev) => prev.filter((id) => !pageIds.includes(id)));
+    } else {
+      setSelectedMemberIds((prev) => Array.from(new Set([...prev, ...pageIds])));
+    }
+  };
+  const toggleModalRow = (id: string) => {
+    setSelectedMemberIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
+  const handleRemoveFromClass = async () => {
+    if (!membersClass || selectedMemberIds.length === 0) return;
+    setMembersSaving(true);
+    try {
+      const res = await apiRequest<{ message: string }>(`/api/classes/${membersClass._id}/members/remove`, {
+        method: 'POST',
+        body: JSON.stringify({ studentIds: selectedMemberIds }),
+      });
+      onNotify(res.message);
+      await Promise.all([fetchClassMembers(membersClass._id), loadAll()]);
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Gagal mengeluarkan murid dari kelas.', true);
+    } finally {
+      setMembersSaving(false);
+    }
+  };
+
+  const handleAddToClass = async () => {
+    if (!membersClass || selectedMemberIds.length === 0) return;
+    setMembersSaving(true);
+    try {
+      const res = await apiRequest<{ message: string }>(`/api/classes/${membersClass._id}/members/add`, {
+        method: 'POST',
+        body: JSON.stringify({ studentIds: selectedMemberIds }),
+      });
+      onNotify(res.message);
+      await Promise.all([fetchClassMembers(membersClass._id), loadAll()]);
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Gagal menambahkan murid ke kelas.', true);
+    } finally {
+      setMembersSaving(false);
+    }
+  };
+
   return (
     <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
       <div className="px-6 py-4 border-b border-slate-200">
         <h2 className="text-base font-bold text-slate-900">Data Kelas &amp; Penetapan Wali Kelas</h2>
         <p className="text-xs text-slate-500 mt-0.5">
-          Pilih Wali Kelas dari daftar guru aktif. Gelar sarjana guru dapat diperbarui di menu Data Guru.
+          Centang 1 baris lalu klik <strong>Edit</strong> untuk menetapkan Wali Kelas. Klik <strong>Lihat Anggota</strong> untuk mengelola murid per rombel tanpa menghapus data murid dari database.
         </p>
       </div>
 
@@ -1082,26 +1136,27 @@ const DataKelasSection: React.FC<{ onNotify: (m: string, e?: boolean) => void }>
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
           <thead>
-            <tr className="bg-sky-50/70 border-b border-slate-200 text-xs text-slate-700 text-left">
+            <tr className="bg-gradient-to-r from-[#0284c7] to-[#0369a1] text-white text-xs font-semibold text-left">
               <th className="px-3 py-3 w-11 text-center">
                 <input
                   type="checkbox"
                   checked={allPageSelected}
                   onChange={toggleSelectAllPage}
                   aria-label="Pilih semua kelas di halaman ini"
-                  className="rounded border-slate-300 text-[#0088ff]"
+                  className="rounded border-white/60 bg-white/90 text-[#0088ff]"
                 />
               </th>
-              <th className="px-4 py-2.5">Nama Kelas</th>
-              <th className="px-4 py-2.5 w-24 text-center">Tingkat</th>
-              <th className="px-4 py-2.5 w-28 text-center">Jumlah Murid</th>
-              <th className="px-4 py-2.5 min-w-[260px]">Wali Kelas</th>
+              <th className="px-4 py-3">Nama Kelas</th>
+              <th className="px-4 py-3 w-24 text-center">Tingkat</th>
+              <th className="px-4 py-3 w-28 text-center">Jumlah Murid</th>
+              <th className="px-4 py-3 min-w-[220px]">Wali Kelas</th>
+              <th className="px-4 py-3 w-44 text-center">Anggota Kelas</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-200">
+          <tbody className="divide-y divide-slate-200/80">
             {pagedClasses.length === 0 ? (
               <tr>
-                <td colSpan={5} className="px-4 py-8 text-center text-slate-500">
+                <td colSpan={6} className="px-4 py-8 text-center text-slate-500">
                   Tidak ada data kelas yang sesuai.
                 </td>
               </tr>
@@ -1112,7 +1167,7 @@ const DataKelasSection: React.FC<{ onNotify: (m: string, e?: boolean) => void }>
                   <tr
                     key={cls._id}
                     className={`transition-colors ${
-                      checked ? 'bg-sky-100/70' : 'odd:bg-white even:bg-sky-50/40 hover:bg-sky-50/80'
+                      checked ? 'bg-sky-100/80' : 'odd:bg-white even:bg-slate-50/80 hover:bg-sky-50/75'
                     }`}
                   >
                     <td className="px-3 py-2.5 text-center">
@@ -1124,22 +1179,25 @@ const DataKelasSection: React.FC<{ onNotify: (m: string, e?: boolean) => void }>
                         className="rounded border-slate-300 text-[#0088ff]"
                       />
                     </td>
-                    <td className="px-4 py-2.5 font-medium text-slate-900">{cls.nama_kelas}</td>
+                    <td className="px-4 py-2.5 font-semibold text-slate-900">{cls.nama_kelas}</td>
                     <td className="px-4 py-2.5 text-center font-mono-tabular text-slate-700">{cls.tingkat}</td>
                     <td className="px-4 py-2.5 text-center font-mono-tabular text-slate-700">{cls.studentCount ?? 0}</td>
-                    <td className="px-4 py-2">
-                      <select
-                        value={cls.wali_kelas_id?._id || ''}
-                        onChange={(e) => handleAssignWali(cls._id, e.target.value)}
-                        className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-md bg-white"
+                    <td className="px-4 py-2.5 text-slate-800">
+                      {cls.wali_kelas_id ? (
+                        formatNamaGelar(cls.wali_kelas_id.nama_lengkap, cls.wali_kelas_id.gelar)
+                      ) : (
+                        <span className="text-slate-400 italic">Belum Ditentukan</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-2.5 text-center">
+                      <button
+                        type="button"
+                        onClick={() => openMembersModal(cls)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold rounded-md whitespace-nowrap transition-colors"
                       >
-                        <option value="">-- Belum Ditentukan --</option>
-                        {teachers.map((t) => (
-                          <option key={t._id} value={t._id}>
-                            {formatNamaGelar(t.nama_lengkap, t.gelar)}
-                          </option>
-                        ))}
-                      </select>
+                        <Users className="w-3.5 h-3.5" />
+                        Lihat Anggota
+                      </button>
                     </td>
                   </tr>
                 );
@@ -1158,6 +1216,7 @@ const DataKelasSection: React.FC<{ onNotify: (m: string, e?: boolean) => void }>
         itemLabel="kelas"
       />
 
+      {/* Modal Tambah / Edit Kelas */}
       {modalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
           <div className="bg-white rounded-xl border border-slate-200 shadow-xl w-full max-w-md overflow-hidden">
@@ -1234,6 +1293,195 @@ const DataKelasSection: React.FC<{ onNotify: (m: string, e?: boolean) => void }>
           </div>
         </div>
       )}
+
+      {/* Modal Lihat & Kelola Anggota Kelas */}
+      {membersClass && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div className="fixed inset-0 bg-slate-900/50" onClick={() => setMembersClass(null)} />
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="relative z-10 w-full max-w-4xl bg-white border border-slate-200 rounded-xl shadow-xl flex flex-col max-h-[90vh] overflow-hidden"
+          >
+            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-4 bg-sky-50/70">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">
+                  Anggota Kelas {membersClass.nama_kelas} (Tingkat {membersClass.tingkat})
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Wali Kelas:{' '}
+                  {membersClass.wali_kelas_id
+                    ? formatNamaGelar(membersClass.wali_kelas_id.nama_lengkap, membersClass.wali_kelas_id.gelar)
+                    : 'Belum Ditentukan'}
+                  {' · '}Mengeluarkan murid dari kelas tidak akan menghapus data murid dari database.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMembersClass(null)}
+                aria-label="Tutup modal anggota kelas"
+                className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-200/70"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Tab & Toolbar */}
+            <div className="px-6 py-3 border-b border-slate-200 bg-slate-50/70 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex rounded-lg border border-slate-300 bg-white p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMembersTab('members');
+                      setSelectedMemberIds([]);
+                      setMembersPage(1);
+                    }}
+                    className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors ${
+                      membersTab === 'members'
+                        ? 'bg-[#0088ff] text-white'
+                        : 'text-slate-600 hover:bg-slate-100'
+                    }`}
+                  >
+                    Anggota Kelas ({membersList.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMembersTab('unassigned');
+                      setSelectedMemberIds([]);
+                      setMembersPage(1);
+                    }}
+                    className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors ${
+                      membersTab === 'unassigned'
+                        ? 'bg-emerald-600 text-white'
+                        : 'text-slate-600 hover:bg-slate-100'
+                    }`}
+                  >
+                    Tambah Anggota ({unassignedList.length})
+                  </button>
+                </div>
+
+                {membersTab === 'members' ? (
+                  <button
+                    type="button"
+                    disabled={selectedMemberIds.length === 0 || membersSaving}
+                    onClick={handleRemoveFromClass}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-amber-600 hover:bg-amber-700 disabled:bg-slate-200 disabled:text-slate-400 text-white text-xs font-semibold rounded-lg whitespace-nowrap"
+                  >
+                    <UserMinus className="w-3.5 h-3.5" />
+                    {membersSaving ? 'Memproses...' : 'Keluarkan dari Kelas'}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={selectedMemberIds.length === 0 || membersSaving}
+                    onClick={handleAddToClass}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-200 disabled:text-slate-400 text-white text-xs font-semibold rounded-lg whitespace-nowrap"
+                  >
+                    <UserPlus className="w-3.5 h-3.5" />
+                    {membersSaving ? 'Memproses...' : 'Tambahkan ke Kelas'}
+                  </button>
+                )}
+
+                {selectedMemberIds.length > 0 && (
+                  <span className="text-xs font-medium text-sky-700">{selectedMemberIds.length} dipilih</span>
+                )}
+              </div>
+
+              <input
+                type="search"
+                value={membersSearch}
+                onChange={(e) => {
+                  setMembersSearch(e.target.value);
+                  setMembersPage(1);
+                }}
+                placeholder="Cari nama murid, NISN, atau NIS..."
+                className="px-3 py-1.5 text-sm border border-slate-300 rounded-lg bg-white w-full lg:w-64"
+              />
+            </div>
+
+            <div className="flex-1 overflow-y-auto">
+              {membersLoading ? (
+                <div className="p-10 text-center text-sm text-slate-500">Memuat daftar murid...</div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="bg-gradient-to-r from-[#0284c7] to-[#0369a1] text-white text-xs font-semibold text-left">
+                        <th className="px-3 py-3 w-11 text-center">
+                          <input
+                            type="checkbox"
+                            checked={allModalPageSelected}
+                            onChange={toggleModalSelectAllPage}
+                            aria-label="Pilih semua murid di halaman ini"
+                            className="rounded border-white/60 bg-white/90 text-[#0088ff]"
+                          />
+                        </th>
+                        <th className="px-3 py-3 w-12 text-center">No</th>
+                        <th className="px-4 py-3">Nama Murid</th>
+                        <th className="px-4 py-3 w-36">NISN</th>
+                        <th className="px-4 py-3 w-32">NIS</th>
+                        <th className="px-4 py-3 w-16 text-center">L/P</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200/80">
+                      {pagedModalStudents.length === 0 ? (
+                        <tr>
+                          <td colSpan={6} className="px-4 py-8 text-center text-slate-500">
+                            {membersTab === 'members'
+                              ? 'Belum ada murid yang terdaftar pada kelas ini.'
+                              : 'Semua murid aktif sudah terdaftar pada rombel/kelas.'}
+                          </td>
+                        </tr>
+                      ) : (
+                        pagedModalStudents.map((st, idx) => {
+                          const checked = selectedMemberIds.includes(st._id);
+                          const rowNum = (safeModalPage - 1) * membersPageSize + idx + 1;
+                          return (
+                            <tr
+                              key={st._id}
+                              className={`transition-colors ${
+                                checked ? 'bg-sky-100/80' : 'odd:bg-white even:bg-slate-50/80 hover:bg-sky-50/75'
+                              }`}
+                            >
+                              <td className="px-3 py-2.5 text-center">
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={() => toggleModalRow(st._id)}
+                                  aria-label={`Pilih ${st.nama}`}
+                                  className="rounded border-slate-300 text-[#0088ff]"
+                                />
+                              </td>
+                              <td className="px-3 py-2.5 text-center font-mono-tabular text-slate-500">{rowNum}</td>
+                              <td className="px-4 py-2.5 font-medium text-slate-900">{st.nama}</td>
+                              <td className="px-4 py-2.5 font-mono-tabular text-slate-700">{st.nisn || '-'}</td>
+                              <td className="px-4 py-2.5 font-mono-tabular text-slate-700">{st.nis || '-'}</td>
+                              <td className="px-4 py-2.5 text-center text-slate-700">{st.jk}</td>
+                            </tr>
+                          );
+                        })
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+
+            {!membersLoading && filteredModalStudents.length > 0 && (
+              <TablePagination
+                totalItems={filteredModalStudents.length}
+                currentPage={safeModalPage}
+                pageSize={membersPageSize}
+                onPageChange={setMembersPage}
+                onPageSizeChange={setMembersPageSize}
+                itemLabel="murid"
+              />
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 };
@@ -1251,7 +1499,6 @@ const DataPembelajaranSection: React.FC<{ onNotify: (m: string, e?: boolean) => 
   const [assignments, setAssignments] = useState<TeacherSubjectRecord[]>([]);
 
   const [search, setSearch] = useState('');
-  const [selectedTeacherIds, setSelectedTeacherIds] = useState<string[]>([]);
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
 
@@ -1274,7 +1521,6 @@ const DataPembelajaranSection: React.FC<{ onNotify: (m: string, e?: boolean) => 
     setSubjects(sList);
     setClasses(cList);
     setAssignments(aList);
-    setSelectedTeacherIds((prev) => prev.filter((id) => activeTeachers.some((t) => t._id === id)));
     if (sList.length > 0 && !selectedMapelId) setSelectedMapelId(sList[0]._id);
   };
 
@@ -1305,20 +1551,6 @@ const DataPembelajaranSection: React.FC<{ onNotify: (m: string, e?: boolean) => 
     [filteredTeachers, safePage, pageSize]
   );
 
-  const allPageSelected =
-    pagedTeachers.length > 0 && pagedTeachers.every((t) => selectedTeacherIds.includes(t._id));
-  const toggleSelectAllPage = () => {
-    const pageIds = pagedTeachers.map((t) => t._id);
-    if (allPageSelected) {
-      setSelectedTeacherIds((prev) => prev.filter((id) => !pageIds.includes(id)));
-    } else {
-      setSelectedTeacherIds((prev) => Array.from(new Set([...prev, ...pageIds])));
-    }
-  };
-  const toggleTeacherRow = (id: string) => {
-    setSelectedTeacherIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
-  };
-
   const getClassesForMapel = (draft: DraftAssignment[], mapelId: string) =>
     Array.from(new Set(draft.filter((item) => item.mapel_id === mapelId).map((item) => item.kelas_id)));
 
@@ -1328,11 +1560,7 @@ const DataPembelajaranSection: React.FC<{ onNotify: (m: string, e?: boolean) => 
     return [...kept, ...uniqueClassIds.map((cid) => ({ mapel_id: mapelId, kelas_id: cid }))];
   };
 
-  const openAssignmentModal = () => {
-    if (selectedTeacherIds.length !== 1) return;
-    const guru = teachers.find((t) => t._id === selectedTeacherIds[0]);
-    if (!guru) return;
-
+  const openAssignmentModal = (guru: UserRecord) => {
     const current = assignments
       .filter((a) => String(a.guru_id?._id) === String(guru._id))
       .map((a) => ({
@@ -1412,7 +1640,6 @@ const DataPembelajaranSection: React.FC<{ onNotify: (m: string, e?: boolean) => 
       });
       onNotify(`Penugasan pembelajaran untuk ${modalTeacher.nama_lengkap} berhasil disimpan.`);
       closeModal();
-      setSelectedTeacherIds([]);
       loadAll();
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Gagal menyimpan penugasan.', true);
@@ -1437,35 +1664,13 @@ const DataPembelajaranSection: React.FC<{ onNotify: (m: string, e?: boolean) => 
   return (
     <div className="space-y-5">
       <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-        <div className="px-5 py-4 border-b border-slate-200">
-          <h2 className="text-base font-bold text-slate-900">Data Pembelajaran Guru</h2>
-          <p className="text-xs text-slate-600 mt-1">
-            Data pembelajaran awal ditarik otomatis dari Dapodik oleh Admin. Centang 1 guru lalu klik <strong>Penugasan</strong> di atas tabel untuk menyesuaikan mata pelajaran serta kelas yang diampu.
-          </p>
-        </div>
-
-        {/* Top Action Toolbar */}
-        <div className="px-5 py-3 border-b border-slate-200 bg-slate-50/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              disabled={selectedTeacherIds.length !== 1}
-              onClick={openAssignmentModal}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-[#0088ff] hover:bg-sky-600 disabled:bg-slate-200 disabled:text-slate-400 text-white text-xs font-semibold rounded-lg whitespace-nowrap"
-              title="Centang tepat 1 guru untuk mengatur penugasan"
-            >
-              <Edit3 className="w-3.5 h-3.5" />
-              Penugasan
-            </button>
-            {selectedTeacherIds.length > 0 && (
-              <span className="text-xs font-medium text-sky-700 ml-1">
-                {selectedTeacherIds.length === 1
-                  ? '1 guru dipilih'
-                  : `${selectedTeacherIds.length} dipilih (centang tepat 1 guru untuk penugasan)`}
-              </span>
-            )}
+        <div className="px-5 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base font-bold text-slate-900">Data Pembelajaran Guru</h2>
+            <p className="text-xs text-slate-600 mt-1">
+              Data pembelajaran awal ditarik otomatis dari Dapodik oleh Admin. Klik tombol <strong>Penugasan</strong> pada kolom kanan guru untuk menyesuaikan mata pelajaran serta kelas yang diampu.
+            </p>
           </div>
-
           <input
             type="search"
             value={search}
@@ -1474,30 +1679,22 @@ const DataPembelajaranSection: React.FC<{ onNotify: (m: string, e?: boolean) => 
               setCurrentPage(1);
             }}
             placeholder="Cari nama guru, mapel, atau kelas..."
-            className="px-3 py-1.5 text-sm border border-slate-300 rounded-lg bg-white w-full sm:w-72"
+            className="px-3 py-1.5 text-sm border border-slate-300 rounded-lg bg-white w-full sm:w-72 shrink-0"
           />
         </div>
 
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
-              <tr className="bg-sky-50/70 border-b border-slate-200 text-xs text-slate-700 text-left">
-                <th className="px-3 py-3 w-11 text-center">
-                  <input
-                    type="checkbox"
-                    checked={allPageSelected}
-                    onChange={toggleSelectAllPage}
-                    aria-label="Pilih semua guru di halaman ini"
-                    className="rounded border-slate-300 text-[#0088ff]"
-                  />
-                </th>
+              <tr className="bg-gradient-to-r from-[#0284c7] to-[#0369a1] text-white text-xs font-semibold text-left">
                 <th className="px-3 py-3 w-12 text-center">No</th>
                 <th className="px-4 py-3 min-w-[220px]">Nama Guru</th>
                 <th className="px-4 py-3 w-40">NIP / NUPTK</th>
                 <th className="px-4 py-3">Mata Pelajaran &amp; Kelas yang Diampu</th>
+                <th className="px-4 py-3 w-36 text-center">Aksi</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-200">
+            <tbody className="divide-y divide-slate-200/80">
               {pagedTeachers.length === 0 ? (
                 <tr>
                   <td colSpan={5} className="px-4 py-8 text-center text-slate-500">
@@ -1506,7 +1703,6 @@ const DataPembelajaranSection: React.FC<{ onNotify: (m: string, e?: boolean) => 
                 </tr>
               ) : (
                 pagedTeachers.map((guru, idx) => {
-                  const checked = selectedTeacherIds.includes(guru._id);
                   const rowNum = (safePage - 1) * pageSize + idx + 1;
                   const guruAssigns = assignments.filter((a) => String(a.guru_id?._id) === String(guru._id));
                   const byMapel = new Map<string, string[]>();
@@ -1521,19 +1717,8 @@ const DataPembelajaranSection: React.FC<{ onNotify: (m: string, e?: boolean) => 
                   return (
                     <tr
                       key={guru._id}
-                      className={`align-top transition-colors ${
-                        checked ? 'bg-sky-100/70' : 'odd:bg-white even:bg-sky-50/40 hover:bg-sky-50/80'
-                      }`}
+                      className="align-top odd:bg-white even:bg-slate-50/80 hover:bg-sky-50/75 transition-colors"
                     >
-                      <td className="px-3 py-3 text-center">
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={() => toggleTeacherRow(guru._id)}
-                          aria-label={`Pilih ${guru.nama_lengkap}`}
-                          className="rounded border-slate-300 text-[#0088ff]"
-                        />
-                      </td>
                       <td className="px-3 py-3 text-center font-mono-tabular text-slate-500">{rowNum}</td>
                       <td className="px-4 py-3">
                         <div className="font-semibold text-slate-900">{formatNamaGelar(guru.nama_lengkap, guru.gelar)}</div>
@@ -1555,6 +1740,16 @@ const DataPembelajaranSection: React.FC<{ onNotify: (m: string, e?: boolean) => 
                             ))}
                           </div>
                         )}
+                      </td>
+                      <td className="px-4 py-3 text-center">
+                        <button
+                          type="button"
+                          onClick={() => openAssignmentModal(guru)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#0088ff] hover:bg-sky-600 text-white text-xs font-semibold rounded-md whitespace-nowrap transition-colors"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                          Penugasan
+                        </button>
                       </td>
                     </tr>
                   );
@@ -1947,24 +2142,24 @@ const MataPelajaranSection: React.FC<{ onNotify: (m: string, e?: boolean) => voi
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
-              <tr className="bg-sky-50/70 border-b border-slate-200 text-xs text-slate-700 text-left">
+              <tr className="bg-gradient-to-r from-[#0284c7] to-[#0369a1] text-white text-xs font-semibold text-left">
                 <th className="px-3 py-3 w-11 text-center">
                   <input
                     type="checkbox"
                     checked={allPageSelected}
                     onChange={toggleSelectAllPage}
                     aria-label="Pilih semua mata pelajaran di halaman ini"
-                    className="rounded border-slate-300 text-[#0088ff]"
+                    className="rounded border-white/60 bg-white/90 text-[#0088ff]"
                   />
                 </th>
-                <th className="px-4 py-2.5">Mata Pelajaran</th>
-                <th className="px-4 py-2.5 w-36">Kelompok</th>
-                <th className="px-4 py-2.5 w-24 text-center">KKM</th>
-                <th className="px-4 py-2.5 w-28">Format</th>
-                <th className="px-4 py-2.5">Sub-Mapel</th>
+                <th className="px-4 py-3">Mata Pelajaran</th>
+                <th className="px-4 py-3 w-36">Kelompok</th>
+                <th className="px-4 py-3 w-24 text-center">KKM</th>
+                <th className="px-4 py-3 w-28">Format</th>
+                <th className="px-4 py-3">Sub-Mapel</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-200">
+            <tbody className="divide-y divide-slate-200/80">
               {pagedSubjects.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="px-4 py-8 text-center text-slate-500">
@@ -1978,7 +2173,7 @@ const MataPelajaranSection: React.FC<{ onNotify: (m: string, e?: boolean) => voi
                     <tr
                       key={s._id}
                       className={`transition-colors ${
-                        checked ? 'bg-sky-100/70' : 'odd:bg-white even:bg-sky-50/40 hover:bg-sky-50/80'
+                        checked ? 'bg-sky-100/80' : 'odd:bg-white even:bg-slate-50/80 hover:bg-sky-50/75'
                       }`}
                     >
                       <td className="px-3 py-2.5 text-center">
@@ -2291,7 +2486,7 @@ const MappingRaporSection: React.FC<{ onNotify: (m: string, e?: boolean) => void
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
           <thead>
-            <tr className="bg-sky-50/70 border-b border-slate-200 text-xs text-slate-700 text-left">
+            <tr className="bg-gradient-to-r from-[#0284c7] to-[#0369a1] text-white text-xs font-semibold text-left">
               <th className="px-3 py-3 w-12 text-center">Seret</th>
               <th className="px-4 py-3 w-24">Urutan</th>
               <th className="px-4 py-3">Mata Pelajaran</th>
@@ -2299,7 +2494,7 @@ const MappingRaporSection: React.FC<{ onNotify: (m: string, e?: boolean) => void
               <th className="px-4 py-3 w-64">Kelompok Rapor (Opsional)</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-200">
+          <tbody className="divide-y divide-slate-200/80">
             {subjects.map((s, idx) => {
               const isDragging = dragIndex === idx;
               const isDragOver = dragOverIndex === idx && dragIndex !== idx;
@@ -2316,7 +2511,7 @@ const MappingRaporSection: React.FC<{ onNotify: (m: string, e?: boolean) => void
                       ? 'opacity-50 bg-sky-100'
                       : isDragOver
                       ? 'bg-sky-100/80 outline outline-2 -outline-offset-2 outline-[#0088ff]'
-                      : 'odd:bg-white even:bg-sky-50/40 hover:bg-sky-50/80'
+                      : 'odd:bg-white even:bg-slate-50/80 hover:bg-sky-50/75'
                   }`}
                 >
                   <td className="px-3 py-2.5 text-center text-slate-400 hover:text-[#0088ff]">
@@ -2631,31 +2826,31 @@ const TanggalRaporSection: React.FC<{
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
-              <tr className="bg-sky-50/70 border-b border-slate-200 text-xs text-slate-700 text-left">
+              <tr className="bg-gradient-to-r from-[#0284c7] to-[#0369a1] text-white text-xs font-semibold text-left">
                 <th className="px-3 py-3 w-11 text-center">
                   <input
                     type="checkbox"
                     checked={allPageSelected}
                     onChange={toggleSelectAllPage}
                     aria-label="Pilih semua periode di halaman ini"
-                    className="rounded border-slate-300 text-[#0088ff]"
+                    className="rounded border-white/60 bg-white/90 text-[#0088ff]"
                   />
                 </th>
-                <th className="px-4 py-2.5">Tahun Ajaran</th>
-                <th className="px-4 py-2.5">Semester</th>
-                <th className="px-4 py-2.5">Jenis Rapor</th>
-                <th className="px-4 py-2.5">Titimangsa</th>
-                <th className="px-4 py-2.5">Status</th>
+                <th className="px-4 py-3">Tahun Ajaran</th>
+                <th className="px-4 py-3">Semester</th>
+                <th className="px-4 py-3">Jenis Rapor</th>
+                <th className="px-4 py-3">Titimangsa</th>
+                <th className="px-4 py-3">Status</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-200">
+            <tbody className="divide-y divide-slate-200/80">
               {pagedPeriods.map((p) => {
                 const checked = selectedIds.includes(p._id);
                 return (
                   <tr
                     key={p._id}
                     className={`transition-colors ${
-                      checked ? 'bg-sky-100/70' : 'odd:bg-white even:bg-sky-50/40 hover:bg-sky-50/80'
+                      checked ? 'bg-sky-100/80' : 'odd:bg-white even:bg-slate-50/80 hover:bg-sky-50/75'
                     }`}
                   >
                     <td className="px-3 py-2.5 text-center">
@@ -2960,7 +3155,7 @@ const PredikatKolomSection: React.FC<{ onNotify: (m: string, e?: boolean) => voi
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
-              <tr className="bg-sky-50/70 border-b border-slate-200 text-xs text-slate-700 text-left">
+              <tr className="bg-gradient-to-r from-[#0284c7] to-[#0369a1] text-white text-xs font-semibold text-left">
                 <th className="px-3 py-3 w-11 text-center">
                   <input
                     type="checkbox"
@@ -2971,7 +3166,7 @@ const PredikatKolomSection: React.FC<{ onNotify: (m: string, e?: boolean) => voi
                       )
                     }
                     aria-label="Pilih semua baris predikat"
-                    className="rounded border-slate-300 text-[#0088ff]"
+                    className="rounded border-white/60 bg-white/90 text-[#0088ff]"
                   />
                 </th>
                 <th className="px-4 py-3 w-14 text-center">No</th>
@@ -2980,11 +3175,11 @@ const PredikatKolomSection: React.FC<{ onNotify: (m: string, e?: boolean) => voi
                 <th className="px-4 py-3 w-36 text-center">Nilai Maksimum</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-200">
+            <tbody className="divide-y divide-slate-200/80">
               {ranges.map((row, idx) => {
                 const checked = selectedRangeIndices.includes(idx);
                 return (
-                  <tr key={idx} className={checked ? 'bg-sky-100/70' : 'odd:bg-white even:bg-sky-50/40'}>
+                  <tr key={idx} className={checked ? 'bg-sky-100/80' : 'odd:bg-white even:bg-slate-50/80 hover:bg-sky-50/75 transition-colors'}>
                     <td className="px-3 py-2.5 text-center">
                       <input
                         type="checkbox"

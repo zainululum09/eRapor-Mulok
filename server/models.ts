@@ -89,7 +89,7 @@ export interface IStudent extends Document {
   nis: string;
   nama: string;
   jk: 'L' | 'P';
-  kelas_id: Types.ObjectId;
+  kelas_id: Types.ObjectId | null;
   dapodik_id?: string;
   is_active: boolean;
 }
@@ -100,7 +100,7 @@ const StudentSchema = new Schema<IStudent>(
     nis: { type: String, default: '', trim: true },
     nama: { type: String, required: true, trim: true },
     jk: { type: String, enum: ['L', 'P'], default: 'L' },
-    kelas_id: { type: Schema.Types.ObjectId, ref: 'Class', required: true },
+    kelas_id: { type: Schema.Types.ObjectId, ref: 'Class', default: null },
     dapodik_id: { type: String, default: '' },
     is_active: { type: Boolean, default: true },
   },

@@ -408,26 +408,26 @@ export const HomeroomPage: React.FC<HomeroomPageProps> = ({ mode, user, onNotify
           <div className="overflow-x-auto">
             <table className="w-full text-xs">
               <thead>
-                <tr className="bg-slate-50 border-b border-slate-200 text-slate-700">
-                  <th className="px-3 py-2.5 text-center w-10 sticky left-0 bg-slate-50">No</th>
-                  <th className="px-3 py-2.5 text-left min-w-[180px] sticky left-10 bg-slate-50">Nama Murid</th>
+                <tr className="bg-gradient-to-r from-[#0284c7] to-[#0369a1] text-white text-xs font-semibold">
+                  <th className="px-3 py-2.5 text-center w-10 sticky left-0 bg-[#0284c7] z-10">No</th>
+                  <th className="px-3 py-2.5 text-left min-w-[180px] sticky left-10 bg-[#0284c7] z-10">Nama Murid</th>
                   {subjects.map((sub) => (
                     <th key={sub._id} className="px-2.5 py-2.5 text-center min-w-[80px]" title={sub.nama_mapel}>
                       <div>{sub.kode_mapel || sub.nama_mapel.slice(0, 8)}</div>
-                      <div className="text-[10px] font-normal text-slate-400">KKM {sub.kkm}</div>
+                      <div className="text-[10px] font-normal text-sky-100">KKM {sub.kkm}</div>
                     </th>
                   ))}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-200">
+              <tbody className="divide-y divide-slate-200/80">
                 {pagedStudents.map((st, idx) => {
                   const rowNum = (safePage - 1) * pageSize + idx + 1;
                   return (
-                    <tr key={st._id} className="group odd:bg-white even:bg-sky-50/40 hover:bg-sky-50/80 transition-colors">
-                      <td className="px-3 py-2.5 text-center font-mono-tabular text-slate-500 sticky left-0 group-odd:bg-white group-even:bg-sky-50 group-hover:bg-sky-50">
+                    <tr key={st._id} className="group odd:bg-white even:bg-slate-50 hover:bg-sky-50/75 transition-colors">
+                      <td className="px-3 py-2.5 text-center font-mono-tabular text-slate-500 sticky left-0 group-odd:bg-white group-even:bg-slate-50 group-hover:bg-sky-50">
                         {rowNum}
                       </td>
-                      <td className="px-3 py-2.5 font-medium text-slate-900 sticky left-10 group-odd:bg-white group-even:bg-sky-50 group-hover:bg-sky-50 whitespace-nowrap">
+                      <td className="px-3 py-2.5 font-medium text-slate-900 sticky left-10 group-odd:bg-white group-even:bg-slate-50 group-hover:bg-sky-50 whitespace-nowrap">
                         {st.nama}
                       </td>
                       {subjects.map((sub) => {
@@ -548,7 +548,7 @@ export const HomeroomPage: React.FC<HomeroomPageProps> = ({ mode, user, onNotify
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="bg-sky-50/70 border-b border-slate-200 text-xs text-slate-700 text-left">
+                <tr className="bg-gradient-to-r from-[#0284c7] to-[#0369a1] text-white text-xs font-semibold text-left">
                   <th className="px-4 py-3 w-12 text-center">No</th>
                   <th className="px-4 py-3">Nama Murid</th>
                   <th className="px-4 py-3 w-36 text-center">Sakit (hari)</th>
@@ -556,12 +556,12 @@ export const HomeroomPage: React.FC<HomeroomPageProps> = ({ mode, user, onNotify
                   <th className="px-4 py-3 w-44 text-center">Tanpa Keterangan (hari)</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-200">
+              <tbody className="divide-y divide-slate-200/80">
                 {pagedStudents.map((st, idx) => {
                   const rowNum = (safePage - 1) * pageSize + idx + 1;
                   const row = attForm[st._id] || { sakit: 0, izin: 0, tanpa_keterangan: 0 };
                   return (
-                    <tr key={st._id} className="odd:bg-white even:bg-sky-50/40 hover:bg-sky-50/80 transition-colors">
+                    <tr key={st._id} className="odd:bg-white even:bg-slate-50/80 hover:bg-sky-50/75 transition-colors">
                       <td className="px-4 py-2.5 text-center font-mono-tabular text-slate-500">{rowNum}</td>
                       <td className="px-4 py-2.5 font-medium text-slate-900">{st.nama}</td>
                       {(['sakit', 'izin', 'tanpa_keterangan'] as const).map((field) => (
@@ -737,7 +737,7 @@ export const HomeroomPage: React.FC<HomeroomPageProps> = ({ mode, user, onNotify
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
-                  <tr className="bg-sky-50/70 border-b border-slate-200 text-xs text-slate-700 text-left">
+                  <tr className="bg-gradient-to-r from-[#0284c7] to-[#0369a1] text-white text-xs font-semibold text-left">
                     {canEditEkskul && (
                       <th className="px-3 py-3 w-11 text-center">
                         <input
@@ -756,7 +756,7 @@ export const HomeroomPage: React.FC<HomeroomPageProps> = ({ mode, user, onNotify
                             }
                           }}
                           aria-label="Pilih semua data ekskul di halaman ini"
-                          className="rounded border-slate-300 text-[#0088ff]"
+                          className="rounded border-white/60 bg-white/90 text-[#0088ff]"
                         />
                       </th>
                     )}
@@ -766,7 +766,7 @@ export const HomeroomPage: React.FC<HomeroomPageProps> = ({ mode, user, onNotify
                     <th className="px-4 py-3">Keterangan</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-200">
+                <tbody className="divide-y divide-slate-200/80">
                   {pagedEkskuls.length === 0 ? (
                     <tr>
                       <td colSpan={canEditEkskul ? 5 : 4} className="px-4 py-6 text-center text-slate-500">
@@ -781,7 +781,7 @@ export const HomeroomPage: React.FC<HomeroomPageProps> = ({ mode, user, onNotify
                         <tr
                           key={ex._id}
                           className={`transition-colors ${
-                            checked ? 'bg-sky-100/70' : 'odd:bg-white even:bg-sky-50/40 hover:bg-sky-50/80'
+                            checked ? 'bg-sky-100/80' : 'odd:bg-white even:bg-slate-50/80 hover:bg-sky-50/75'
                           }`}
                         >
                           {canEditEkskul && (

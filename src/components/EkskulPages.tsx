@@ -177,7 +177,7 @@ const EkskulDashboardSection: React.FC<{ onNotify: (m: string, e?: boolean) => v
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
-              <tr className="bg-slate-50 border-b border-slate-200 text-xs text-slate-600 text-left">
+              <tr className="bg-gradient-to-r from-[#0284c7] to-[#0369a1] text-white text-xs font-semibold text-left">
                 <th className="px-4 py-3">Ekstrakurikuler</th>
                 <th className="px-4 py-3">Pembina</th>
                 <th className="px-4 py-3 text-center">Peserta</th>
@@ -186,7 +186,7 @@ const EkskulDashboardSection: React.FC<{ onNotify: (m: string, e?: boolean) => v
                 <th className="px-4 py-3 text-center">Template Deskripsi</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-200">
+            <tbody className="divide-y divide-slate-200/80">
               {data?.perEkskul.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="px-4 py-8 text-center text-slate-500">
@@ -197,7 +197,7 @@ const EkskulDashboardSection: React.FC<{ onNotify: (m: string, e?: boolean) => v
                 data?.perEkskul.map((row) => {
                   const pct = row.jumlahPeserta > 0 ? Math.round((row.jumlahDinilai / row.jumlahPeserta) * 100) : 0;
                   return (
-                    <tr key={row._id} className="hover:bg-slate-50">
+                    <tr key={row._id} className="odd:bg-white even:bg-slate-50/80 hover:bg-sky-50/75 transition-colors">
                       <td className="px-4 py-3 font-semibold text-slate-900">{row.nama_ekskul}</td>
                       <td className="px-4 py-3 text-slate-700">{row.pembina || '-'}</td>
                       <td className="px-4 py-3 text-center font-mono-tabular text-slate-900">{row.jumlahPeserta}</td>
@@ -373,14 +373,14 @@ const EkskulDaftarSection: React.FC<{ onNotify: (m: string, e?: boolean) => void
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
-              <tr className="bg-sky-50/70 border-b border-slate-200 text-xs text-slate-700 text-left">
+              <tr className="bg-gradient-to-r from-[#0284c7] to-[#0369a1] text-white text-xs font-semibold text-left">
                 <th className="px-3 py-3 w-11 text-center">
                   <input
                     type="checkbox"
                     checked={allPageSelected}
                     onChange={toggleSelectAllPage}
                     aria-label="Pilih semua ekskul di halaman ini"
-                    className="rounded border-slate-300 text-[#0088ff]"
+                    className="rounded border-white/60 bg-white/90 text-[#0088ff]"
                   />
                 </th>
                 <th className="px-4 py-3">Nama Ekstrakurikuler</th>
@@ -388,7 +388,7 @@ const EkskulDaftarSection: React.FC<{ onNotify: (m: string, e?: boolean) => void
                 <th className="px-4 py-3">Keterangan</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-200">
+            <tbody className="divide-y divide-slate-200/80">
               {pagedList.length === 0 ? (
                 <tr>
                   <td colSpan={4} className="px-4 py-8 text-center text-slate-500">
@@ -402,7 +402,7 @@ const EkskulDaftarSection: React.FC<{ onNotify: (m: string, e?: boolean) => void
                     <tr
                       key={ex._id}
                       className={`transition-colors ${
-                        checked ? 'bg-sky-100/70' : 'odd:bg-white even:bg-sky-50/40 hover:bg-sky-50/80'
+                        checked ? 'bg-sky-100/80' : 'odd:bg-white even:bg-slate-50/80 hover:bg-sky-50/75'
                       }`}
                     >
                       <td className="px-3 py-2.5 text-center">
@@ -568,13 +568,13 @@ const EkskulPembinaSection: React.FC<{ onNotify: (m: string, e?: boolean) => voi
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
           <thead>
-            <tr className="bg-sky-50/70 border-b border-slate-200 text-xs text-slate-700 text-left">
+            <tr className="bg-gradient-to-r from-[#0284c7] to-[#0369a1] text-white text-xs font-semibold text-left">
               <th className="px-4 py-3">Ekstrakurikuler</th>
               <th className="px-4 py-3 min-w-[260px]">Pilih Pembina (Akun Guru/Staf)</th>
               <th className="px-4 py-3 min-w-[240px]">Nama Tampil Pembina</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-200">
+          <tbody className="divide-y divide-slate-200/80">
             {pagedList.map((ex) => {
               const currentPembinaId =
                 typeof ex.pembina_id === 'object' && ex.pembina_id !== null
@@ -583,7 +583,7 @@ const EkskulPembinaSection: React.FC<{ onNotify: (m: string, e?: boolean) => voi
                   ? ex.pembina_id
                   : '';
               return (
-                <tr key={ex._id} className="odd:bg-white even:bg-sky-50/40 hover:bg-sky-50/80 transition-colors">
+                <tr key={ex._id} className="odd:bg-white even:bg-slate-50/80 hover:bg-sky-50/75 transition-colors">
                   <td className="px-4 py-3 font-semibold text-slate-900">{ex.nama_ekskul}</td>
                   <td className="px-4 py-2.5">
                     <select
@@ -1142,14 +1142,14 @@ const EkskulNilaiSection: React.FC<{ onNotify: (m: string, e?: boolean) => void 
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="bg-sky-50/70 border-b border-slate-200 text-xs text-slate-700 text-left">
+                <tr className="bg-gradient-to-r from-[#0284c7] to-[#0369a1] text-white text-xs font-semibold text-left">
                   <th className="px-4 py-3 w-16 text-center">Ikut</th>
                   <th className="px-4 py-3 min-w-[200px]">Nama Murid</th>
                   <th className="px-4 py-3 w-28">Predikat</th>
                   <th className="px-4 py-3 min-w-[300px]">Keterangan Predikat (Otomatis)</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-200">
+              <tbody className="divide-y divide-slate-200/80">
                 {pagedStudents.map((st) => {
                   const row = rows[st._id] || {
                     ikut: false,
@@ -1159,7 +1159,7 @@ const EkskulNilaiSection: React.FC<{ onNotify: (m: string, e?: boolean) => void 
                   const kelasNama =
                     typeof st.kelas_id === 'object' && st.kelas_id !== null ? st.kelas_id.nama_kelas : '';
                   return (
-                    <tr key={st._id} className="odd:bg-white even:bg-sky-50/40 hover:bg-sky-50/80 transition-colors">
+                    <tr key={st._id} className="odd:bg-white even:bg-slate-50/80 hover:bg-sky-50/75 transition-colors">
                       <td className="px-4 py-3 text-center">
                         <input
                           type="checkbox"

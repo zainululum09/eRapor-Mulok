@@ -377,19 +377,19 @@ export const PrintReportPage: React.FC<PrintReportPageProps> = ({ user, onNotify
         <div className="overflow-x-auto border border-slate-200 rounded-lg">
           <table className="w-full text-sm">
             <thead>
-              <tr className="bg-[#0088ff] text-white text-xs font-semibold">
-                <th className="px-3 py-3 w-12 text-center border-r border-sky-400/40">No</th>
-                <th className="px-4 py-3 text-left border-r border-sky-400/40 min-w-[200px]">Nama Murid</th>
-                <th className="px-4 py-3 text-center border-r border-sky-400/40 w-32">NISN</th>
-                <th className="px-4 py-3 text-center border-r border-sky-400/40 w-28">NIS</th>
-                <th className="px-4 py-3 text-center border-r border-sky-400/40 w-28">Rombel</th>
-                <th className="px-4 py-3 text-center border-r border-sky-400/40 min-w-[220px]">
+              <tr className="bg-gradient-to-r from-[#0284c7] to-[#0369a1] text-white text-xs font-semibold">
+                <th className="px-3 py-3 w-12 text-center border-r border-white/20">No</th>
+                <th className="px-4 py-3 text-left border-r border-white/20 min-w-[200px]">Nama Murid</th>
+                <th className="px-4 py-3 text-center border-r border-white/20 w-32">NISN</th>
+                <th className="px-4 py-3 text-center border-r border-white/20 w-28">NIS</th>
+                <th className="px-4 py-3 text-center border-r border-white/20 w-28">Rombel</th>
+                <th className="px-4 py-3 text-center border-r border-white/20 min-w-[220px]">
                   File Pdf Rapor yang Tersedia
                 </th>
                 <th className="px-4 py-3 text-center w-32">Download</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-200 bg-white">
+            <tbody className="divide-y divide-slate-200/80 bg-white">
               {students.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="px-4 py-8 text-center text-slate-500">
@@ -407,7 +407,7 @@ export const PrintReportPage: React.FC<PrintReportPageProps> = ({ user, onNotify
                       : currentClass?.nama_kelas || '-';
 
                   return (
-                    <tr key={st._id} className="odd:bg-white even:bg-sky-50/40 hover:bg-sky-50/80 transition-colors">
+                    <tr key={st._id} className="odd:bg-white even:bg-slate-50/80 hover:bg-sky-50/75 transition-colors">
                       <td className="px-3 py-2.5 text-center font-mono-tabular text-slate-600">{rowNum}</td>
                       <td className="px-4 py-2.5 font-medium text-slate-900">{st.nama}</td>
                       <td className="px-4 py-2.5 text-center font-mono-tabular text-slate-700">

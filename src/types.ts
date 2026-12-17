@@ -58,7 +58,7 @@ export interface StudentRecord {
   nis: string;
   nama: string;
   jk: 'L' | 'P';
-  kelas_id: string | { _id: string; nama_kelas: string; tingkat: number };
+  kelas_id: string | { _id: string; nama_kelas: string; tingkat: number } | null;
   is_active: boolean;
 }
 
