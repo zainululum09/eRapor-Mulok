@@ -18,11 +18,13 @@ import {
 import {
   angkaKeTerbilang,
   capaianKurikulumMerdeka,
+  clampAndRoundUpGrade,
   ekskulPredicateLabel,
   escapeHtml,
   formatNamaDenganGelar,
   formatNipOrNuptk,
   hitungPredikat,
+  roundUpScore,
 } from './utils.js';
 
 export const TEMP_PDF_DIR = path.resolve(process.cwd(), 'temp_pdf');
@@ -357,16 +359,17 @@ export async function buildReportHtml(options: ReportRenderOptions): Promise<{
             }
 
             if (totalUsedWeight > 0) {
-              const finalScore = Math.round(weightedSum / totalUsedWeight);
+              const finalScore = clampAndRoundUpGrade(weightedSum / totalUsedWeight);
               nilaiText = String(finalScore);
               terbilangText = angkaKeTerbilang(finalScore);
               capaianText = capaianKurikulumMerdeka(finalScore, '', 'angka', capaianRanges);
             }
           } else if (g) {
             if (subj.format_nilai === 'angka' && g.nilai_angka !== null && g.nilai_angka !== undefined) {
-              nilaiText = String(g.nilai_angka);
-              terbilangText = g.terbilang || angkaKeTerbilang(g.nilai_angka);
-              capaianText = capaianKurikulumMerdeka(g.nilai_angka, '', 'angka', capaianRanges);
+              const roundedVal = clampAndRoundUpGrade(Number(g.nilai_angka));
+              nilaiText = String(roundedVal);
+              terbilangText = angkaKeTerbilang(roundedVal);
+              capaianText = capaianKurikulumMerdeka(roundedVal, '', 'angka', capaianRanges);
             } else {
               nilaiText = g.nilai_huruf || '-';
               terbilangText = g.terbilang || g.nilai_huruf || '-';
@@ -469,11 +472,15 @@ export async function buildReportHtml(options: ReportRenderOptions): Promise<{
             const g = sGrades.find(
               (item) => String(item.subject_id) === String(subj._id) && String(item.sub_subject_id) === String(sub._id)
             );
+            const roundedNum =
+              sub.format_nilai === 'angka' && g?.nilai_angka !== null && g?.nilai_angka !== undefined
+                ? clampAndRoundUpGrade(Number(g.nilai_angka))
+                : null;
             const nilaiVal =
               sub.format_nilai === 'angka'
-                ? g?.nilai_angka ?? '-'
+                ? roundedNum ?? '-'
                 : g?.nilai_huruf || '-';
-            const pred = g?.predikat || hitungPredikat(g?.nilai_angka, g?.nilai_huruf, sub.kkm, sub.format_nilai);
+            const pred = hitungPredikat(roundedNum ?? g?.nilai_angka, g?.nilai_huruf, sub.kkm, sub.format_nilai);
             mulokRowsHtml += `
               <tr>
                 <td></td>
@@ -486,11 +493,15 @@ export async function buildReportHtml(options: ReportRenderOptions): Promise<{
           });
         } else {
           const g = sGrades.find((item) => String(item.subject_id) === String(subj._id) && !item.sub_subject_id);
+          const roundedNum =
+            subj.format_nilai === 'angka' && g?.nilai_angka !== null && g?.nilai_angka !== undefined
+              ? clampAndRoundUpGrade(Number(g.nilai_angka))
+              : null;
           const nilaiVal =
             subj.format_nilai === 'angka'
-              ? g?.nilai_angka ?? '-'
+              ? roundedNum ?? '-'
               : g?.nilai_huruf || '-';
-          const pred = g?.predikat || hitungPredikat(g?.nilai_angka, g?.nilai_huruf, subj.kkm, subj.format_nilai);
+          const pred = hitungPredikat(roundedNum ?? g?.nilai_angka, g?.nilai_huruf, subj.kkm, subj.format_nilai);
           mulokRowsHtml += `
             <tr>
               <td class="center">${rowNum++}</td>
@@ -904,11 +915,11 @@ export async function generateLegerPdfFile(payload: LegerPdfPayload): Promise<{
               .join('');
             const gabCells = isGabungan
               ? `
-                <td class="center num bold">${row.rataMulok !== null ? row.rataMulok.toFixed(2) : '-'}</td>
+                <td class="center num bold">${row.rataMulok !== null ? roundUpScore(row.rataMulok) : '-'}</td>
                 ${payload.nasionalColumns
                   .map((c) => `<td class="center num">${escapeHtml(String(row.nasionalValues[c.key] ?? '-'))}</td>`)
                   .join('')}
-                <td class="center num bold">${row.rataNasional !== null ? row.rataNasional.toFixed(2) : '-'}</td>
+                <td class="center num bold">${row.rataNasional !== null ? roundUpScore(row.rataNasional) : '-'}</td>
               `
               : '';
             const nisText = row.nis || (row.nisNisn ? row.nisNisn.split('/')[0]?.trim() : '') || '-';
@@ -921,8 +932,8 @@ export async function generateLegerPdfFile(payload: LegerPdfPayload): Promise<{
                 <td class="left bold">${escapeHtml(row.nama)}</td>
                 ${mulokCells}
                 ${gabCells}
-                <td class="center num bold">${row.jumlah}</td>
-                <td class="center num bold">${row.rataRata !== null ? row.rataRata.toFixed(2) : '-'}</td>
+                <td class="center num bold">${roundUpScore(row.jumlah)}</td>
+                <td class="center num bold">${row.rataRata !== null ? roundUpScore(row.rataRata) : '-'}</td>
                 <td class="center num bold rank-cell">${row.rank}</td>
               </tr>
             `;

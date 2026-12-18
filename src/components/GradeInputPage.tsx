@@ -17,6 +17,7 @@ import {
   DEFAULT_CAPAIAN_RANGES_CLIENT,
   angkaKeTerbilangClient,
   capaianKurikulumMerdekaClient,
+  clampAndRoundUpGradeClient,
   hitungPredikatClient,
 } from '../utils/terbilang';
 import { TablePagination } from './TablePagination';
@@ -169,7 +170,10 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
           String(item.sub_subject_id || '') === String(targetSubId || '')
       );
       nextRows[st._id] = {
-        nilai_angka: g?.nilai_angka !== null && g?.nilai_angka !== undefined ? String(g.nilai_angka) : '',
+        nilai_angka:
+          g?.nilai_angka !== null && g?.nilai_angka !== undefined
+            ? String(clampAndRoundUpGradeClient(Number(g.nilai_angka)))
+            : '',
         nilai_huruf: g?.nilai_huruf || '',
         capaian_kompetensi: g?.capaian_kompetensi || '',
       };
@@ -182,7 +186,9 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
             String(item.sub_subject_id || '') === String(sm._id)
         );
         perSub[String(sm._id)] =
-          sg?.nilai_angka !== null && sg?.nilai_angka !== undefined ? String(sg.nilai_angka) : '';
+          sg?.nilai_angka !== null && sg?.nilai_angka !== undefined
+            ? String(clampAndRoundUpGradeClient(Number(sg.nilai_angka)))
+            : '';
       }
       nextSubRows[st._id] = perSub;
     }
@@ -274,6 +280,15 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
     }));
   };
 
+  const parseRoundedGradeInput = (raw: string | undefined): number | null => {
+    if (raw === undefined) return null;
+    const cleaned = String(raw).replace(',', '.').trim();
+    if (!cleaned) return null;
+    const num = Number(cleaned);
+    if (!Number.isFinite(num)) return null;
+    return clampAndRoundUpGradeClient(num);
+  };
+
   const computeWeightedStsScore = (studentId: string): number | null => {
     if (!activeSubject || activeSubject.sub_mapel.length === 0) return null;
     const studentMap = subRows[studentId] || {};
@@ -283,8 +298,8 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
       const sid = String(sm._id);
       const raw = studentMap[sid];
       if (raw !== undefined && raw !== '') {
-        const num = Number(raw);
-        if (!Number.isNaN(num)) {
+        const num = Number(String(raw).replace(',', '.').trim());
+        if (Number.isFinite(num)) {
           const bobot = Number(subWeights[sid] || 0) || 0;
           weightedSum += Math.max(0, Math.min(100, num)) * bobot;
           totalUsedWeight += bobot;
@@ -292,7 +307,7 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
       }
     }
     if (totalUsedWeight <= 0) return null;
-    return Math.round(weightedSum / totalUsedWeight);
+    return clampAndRoundUpGradeClient(weightedSum / totalUsedWeight);
   };
 
   const handleEqualizeWeights = () => {
@@ -350,8 +365,7 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
           const perSub = subRows[st._id] || {};
           for (const sm of activeSubject.sub_mapel) {
             const sid = String(sm._id);
-            const raw = perSub[sid];
-            const parsedNum = raw === '' || raw === undefined ? null : Number(raw);
+            const parsedNum = parseRoundedGradeInput(perSub[sid]);
             items.push({
               student_id: st._id,
               sub_subject_id: sid,
@@ -375,12 +389,25 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
             items,
           }),
         });
+        setSubRows((prev) => {
+          const rounded: Record<string, Record<string, string>> = {};
+          for (const st of students) {
+            const perSub = prev[st._id] || {};
+            rounded[st._id] = {};
+            for (const sm of activeSubject.sub_mapel) {
+              const sid = String(sm._id);
+              const val = parseRoundedGradeInput(perSub[sid]);
+              rounded[st._id][sid] = val !== null ? String(val) : '';
+            }
+          }
+          return rounded;
+        });
         setSavedFlag(true);
         onNotify(res.message);
       } else {
         const items = students.map((st) => {
           const cell = rows[st._id] || { nilai_angka: '', nilai_huruf: '', capaian_kompetensi: '' };
-          const parsedNum = cell.nilai_angka === '' ? null : Number(cell.nilai_angka);
+          const parsedNum = parseRoundedGradeInput(cell.nilai_angka);
           const autoStsCapaian = capaianKurikulumMerdekaClient(parsedNum, cell.nilai_huruf, effectiveFormat, capaianRanges);
           return {
             student_id: st._id,
@@ -400,6 +427,19 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
             items,
           }),
         });
+        if (effectiveFormat === 'angka') {
+          setRows((prev) => {
+            const next = { ...prev };
+            for (const st of students) {
+              const cur = next[st._id];
+              if (cur) {
+                const rounded = parseRoundedGradeInput(cur.nilai_angka);
+                next[st._id] = { ...cur, nilai_angka: rounded !== null ? String(rounded) : '' };
+              }
+            }
+            return next;
+          });
+        }
         setSavedFlag(true);
         onNotify(res.message);
       }
@@ -772,8 +812,13 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
                                 type="number"
                                 min={0}
                                 max={100}
+                                step="any"
                                 value={val}
                                 onChange={(e) => updateSubCell(st._id, sid, e.target.value)}
+                                onBlur={(e) => {
+                                  const rounded = parseRoundedGradeInput(e.target.value);
+                                  updateSubCell(st._id, sid, rounded !== null ? String(rounded) : '');
+                                }}
                                 placeholder="0-100"
                                 className={`w-24 px-2.5 py-1.5 text-sm text-center font-mono-tabular border rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-sky-500 ${
                                   subBelow ? 'border-amber-400 bg-amber-50/50 text-amber-900' : 'border-slate-300'
@@ -837,26 +882,27 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
                   {pagedStudents.map((st, idx) => {
                     const rowNum = (safePage - 1) * pageSize + idx + 1;
                     const cell = rows[st._id] || { nilai_angka: '', nilai_huruf: '', capaian_kompetensi: '' };
+                    const previewNum = parseRoundedGradeInput(cell.nilai_angka);
                     const terbilang =
                       effectiveFormat === 'angka'
-                        ? angkaKeTerbilangClient(cell.nilai_angka)
+                        ? angkaKeTerbilangClient(previewNum)
                         : cell.nilai_huruf || '-';
                     const predikat = hitungPredikatClient(
-                      cell.nilai_angka,
+                      previewNum,
                       cell.nilai_huruf,
                       effectiveKkm,
                       effectiveFormat
                     );
                     const capaianSts = capaianKurikulumMerdekaClient(
-                      cell.nilai_angka,
+                      previewNum,
                       cell.nilai_huruf,
                       effectiveFormat,
                       capaianRanges
                     );
                     const isBelowKkm =
                       effectiveFormat === 'angka' &&
-                      cell.nilai_angka !== '' &&
-                      Number(cell.nilai_angka) < effectiveKkm;
+                      previewNum !== null &&
+                      previewNum < effectiveKkm;
 
                     return (
                       <tr key={st._id} className="odd:bg-white even:bg-emerald-50/30 hover:bg-emerald-50/75 transition-colors align-middle">
@@ -873,8 +919,13 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
                               type="number"
                               min={0}
                               max={100}
+                              step="any"
                               value={cell.nilai_angka}
                               onChange={(e) => updateCell(st._id, 'nilai_angka', e.target.value)}
+                              onBlur={(e) => {
+                                const rounded = parseRoundedGradeInput(e.target.value);
+                                updateCell(st._id, 'nilai_angka', rounded !== null ? String(rounded) : '');
+                              }}
                               placeholder="0-100"
                               className={`w-28 px-3 py-1.5 text-sm font-mono-tabular border rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-sky-500 ${
                                 isBelowKkm ? 'border-amber-400 bg-amber-50/50 text-amber-900' : 'border-slate-300'

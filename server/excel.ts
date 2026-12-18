@@ -2,6 +2,7 @@ import ExcelJS from 'exceljs';
 import * as XLSX from 'xlsx';
 import { IAttendance, IClass, IExtracurricular, IGrade, IStudent, ISubject } from './models.js';
 import { LegerPdfPayload } from './pdf.js';
+import { roundUpScore } from './utils.js';
 
 const FONT_TAHOMA: Partial<ExcelJS.Font> = { name: 'Tahoma', size: 10 };
 const FONT_HEADER: Partial<ExcelJS.Font> = { name: 'Tahoma', size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
@@ -182,7 +183,9 @@ export async function buildGradesExcelWorkbook(params: {
           );
           const fmt = sub.format_nilai || subject.format_nilai;
           if (fmt === 'angka') {
-            rowValues.push(g?.nilai_angka !== null && g?.nilai_angka !== undefined ? g.nilai_angka : '');
+            rowValues.push(
+              g?.nilai_angka !== null && g?.nilai_angka !== undefined ? roundUpScore(Number(g.nilai_angka)) : ''
+            );
           } else {
             rowValues.push(g?.nilai_huruf || '');
           }
@@ -190,7 +193,9 @@ export async function buildGradesExcelWorkbook(params: {
       } else {
         const g = grades.find((item) => String(item.student_id) === String(st._id) && !item.sub_subject_id);
         if (subject.format_nilai === 'angka') {
-          rowValues.push(g?.nilai_angka !== null && g?.nilai_angka !== undefined ? g.nilai_angka : '');
+          rowValues.push(
+            g?.nilai_angka !== null && g?.nilai_angka !== undefined ? roundUpScore(Number(g.nilai_angka)) : ''
+          );
         } else {
           rowValues.push(g?.nilai_huruf || '');
         }
@@ -666,15 +671,15 @@ export async function buildLegerExcelWorkbook(payload: LegerPdfPayload): Promise
       vals.push(v !== undefined && v !== null && v !== '-' ? v : '-');
     }
     if (isGabungan) {
-      vals.push(r.rataMulok !== null ? Number(r.rataMulok.toFixed(2)) : '-');
+      vals.push(r.rataMulok !== null ? roundUpScore(r.rataMulok) : '-');
       for (const c of payload.nasionalColumns) {
         const v = r.nasionalValues[c.key];
         vals.push(v !== undefined && v !== null && v !== '-' ? v : '-');
       }
-      vals.push(r.rataNasional !== null ? Number(r.rataNasional.toFixed(2)) : '-');
+      vals.push(r.rataNasional !== null ? roundUpScore(r.rataNasional) : '-');
     }
-    vals.push(r.jumlah);
-    vals.push(r.rataRata !== null ? Number(r.rataRata.toFixed(2)) : '-');
+    vals.push(roundUpScore(r.jumlah));
+    vals.push(r.rataRata !== null ? roundUpScore(r.rataRata) : '-');
     vals.push(r.rank);
 
     const row = ws.addRow(vals);
@@ -1118,7 +1123,7 @@ export function parseOfficialEraporLeger(
       } else {
         const cleaned = String(rawVal).replace(',', '.').trim();
         const num = Number(cleaned);
-        scoreMap[sc.label] = Number.isFinite(num) ? Math.round(num * 100) / 100 : null;
+        scoreMap[sc.label] = Number.isFinite(num) ? roundUpScore(num) : null;
       }
     }
     scoresByStudent[String(student._id)] = scoreMap;

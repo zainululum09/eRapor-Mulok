@@ -169,3 +169,12 @@ export function ekskulPredicateLabelClient(nilai?: string | null): string {
   return clean || 'Baik';
 }
 
+export function roundUpScoreClient(val: number): number {
+  if (!Number.isFinite(val)) return 0;
+  return Math.ceil(Number(val.toFixed(6)));
+}
+
+export function clampAndRoundUpGradeClient(val: number): number {
+  if (!Number.isFinite(val)) return 0;
+  return Math.max(0, Math.min(100, roundUpScoreClient(val)));
+}

@@ -26,6 +26,7 @@ import {
   SubjectRecord,
 } from '../types';
 import { TablePagination } from './TablePagination';
+import { roundUpScoreClient } from '../utils/terbilang';
 
 interface HomeroomPageProps {
   mode: 'kehadiran' | 'ekskul' | 'catatan' | 'recap';
@@ -311,7 +312,7 @@ export const HomeroomPage: React.FC<HomeroomPageProps> = ({ mode, user, onNotify
         if (gradeRec) {
           if (col.formatNilai === 'angka') {
             if (gradeRec.nilai_angka !== null && gradeRec.nilai_angka !== undefined) {
-              const val = Number(gradeRec.nilai_angka);
+              const val = roundUpScoreClient(Number(gradeRec.nilai_angka));
               display = val;
               mulokSum += val;
               mulokNumericCount += 1;
@@ -323,7 +324,8 @@ export const HomeroomPage: React.FC<HomeroomPageProps> = ({ mode, user, onNotify
         mulokValues[col.key] = display;
       }
 
-      const rataMulok = mulokNumericCount > 0 ? mulokSum / mulokNumericCount : null;
+      const exactRataMulok = mulokNumericCount > 0 ? mulokSum / mulokNumericCount : null;
+      const rataMulok = exactRataMulok !== null ? roundUpScoreClient(exactRataMulok) : null;
 
       const nasionalValues: Record<string, string | number> = {};
       let nasSum = 0;
@@ -333,7 +335,7 @@ export const HomeroomPage: React.FC<HomeroomPageProps> = ({ mode, user, onNotify
         for (const subjLabel of eraporData.nationalSubjects) {
           const val = studentNas[subjLabel];
           if (val !== null && val !== undefined && !Number.isNaN(Number(val))) {
-            const num = Number(val);
+            const num = roundUpScoreClient(Number(val));
             nasionalValues[subjLabel] = num;
             nasSum += num;
             nasNumericCount += 1;
@@ -342,15 +344,18 @@ export const HomeroomPage: React.FC<HomeroomPageProps> = ({ mode, user, onNotify
           }
         }
       }
-      const rataNasional = nasNumericCount > 0 ? nasSum / nasNumericCount : null;
+      const exactRataNasional = nasNumericCount > 0 ? nasSum / nasNumericCount : null;
+      const rataNasional = exactRataNasional !== null ? roundUpScoreClient(exactRataNasional) : null;
 
-      let jumlah = mulokSum;
+      let jumlah = roundUpScoreClient(mulokSum);
       let rataRata = rataMulok;
 
       if (isGabunganReady) {
-        jumlah = Number((mulokSum + nasSum).toFixed(2));
-        if (rataMulok !== null && rataNasional !== null) {
-          rataRata = (rataMulok * mulokWeightPct) / 100 + (rataNasional * nasionalWeightPct) / 100;
+        jumlah = roundUpScoreClient(mulokSum + nasSum);
+        if (exactRataMulok !== null && exactRataNasional !== null) {
+          rataRata = roundUpScoreClient(
+            (exactRataMulok * mulokWeightPct) / 100 + (exactRataNasional * nasionalWeightPct) / 100
+          );
         } else if (rataMulok !== null) {
           rataRata = rataMulok;
         } else if (rataNasional !== null) {
@@ -358,8 +363,6 @@ export const HomeroomPage: React.FC<HomeroomPageProps> = ({ mode, user, onNotify
         } else {
           rataRata = null;
         }
-      } else {
-        jumlah = Number(mulokSum.toFixed(2));
       }
 
       return {
@@ -390,7 +393,7 @@ export const HomeroomPage: React.FC<HomeroomPageProps> = ({ mode, user, onNotify
     let currentRank = 0;
     const rankMap = new Map<string, number>();
     rankSorted.forEach((item, idx) => {
-      const score = Number((isGabunganReady ? item.rataRata ?? 0 : item.jumlah).toFixed(4));
+      const score = isGabunganReady ? item.rataRata ?? 0 : item.jumlah;
       if (lastScore === null || score !== lastScore) {
         currentRank = idx + 1;
         lastScore = score;
@@ -1109,7 +1112,7 @@ export const HomeroomPage: React.FC<HomeroomPageProps> = ({ mode, user, onNotify
                       {isGabunganReady && eraporData && (
                         <>
                           <td className="px-2.5 py-2 text-center font-mono-tabular font-bold text-[#0c4a36] bg-emerald-50/50 border border-slate-200">
-                            {row.rataMulok !== null ? row.rataMulok.toFixed(2) : '-'}
+                            {row.rataMulok !== null ? row.rataMulok : '-'}
                           </td>
                           {eraporData.nationalSubjects.map((subjLabel) => {
                             const val = row.nasionalValues[subjLabel] ?? '-';
@@ -1123,7 +1126,7 @@ export const HomeroomPage: React.FC<HomeroomPageProps> = ({ mode, user, onNotify
                             );
                           })}
                           <td className="px-2.5 py-2 text-center font-mono-tabular font-bold text-blue-800 bg-blue-50/40 border border-slate-200">
-                            {row.rataNasional !== null ? row.rataNasional.toFixed(2) : '-'}
+                            {row.rataNasional !== null ? row.rataNasional : '-'}
                           </td>
                         </>
                       )}
@@ -1131,7 +1134,7 @@ export const HomeroomPage: React.FC<HomeroomPageProps> = ({ mode, user, onNotify
                         {row.jumlah}
                       </td>
                       <td className="px-2.5 py-2 text-center font-mono-tabular font-bold text-slate-900 border border-slate-200">
-                        {row.rataRata !== null ? row.rataRata.toFixed(2) : '-'}
+                        {row.rataRata !== null ? row.rataRata : '-'}
                       </td>
                       <td className="px-2.5 py-2 text-center font-mono-tabular font-bold text-amber-900 bg-amber-50 border border-slate-200">
                         {row.rank}

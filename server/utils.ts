@@ -213,3 +213,12 @@ export function ekskulPredicateLabel(nilai?: string | null): string {
   return clean ? clean : 'Baik';
 }
 
+export function roundUpScore(val: number): number {
+  if (!Number.isFinite(val)) return 0;
+  return Math.ceil(Number(val.toFixed(6)));
+}
+
+export function clampAndRoundUpGrade(val: number): number {
+  if (!Number.isFinite(val)) return 0;
+  return Math.max(0, Math.min(100, roundUpScore(val)));
+}

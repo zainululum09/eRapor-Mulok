@@ -64,6 +64,7 @@ import {
 import {
   angkaKeTerbilang,
   capaianKurikulumMerdeka,
+  clampAndRoundUpGrade,
   ekskulPredicateLabel,
   formatNamaDenganGelar,
   formatNipOrNuptk,
@@ -1975,9 +1976,10 @@ Aturan WAJIB:
 
         if (effectiveFormat === 'angka') {
           if (item.nilai_angka !== '' && item.nilai_angka !== null && item.nilai_angka !== undefined) {
-            const parsed = Number(item.nilai_angka);
-            if (!Number.isNaN(parsed)) {
-              nilaiAngka = Math.max(0, Math.min(100, parsed));
+            const rawStr = String(item.nilai_angka).replace(',', '.').trim();
+            const parsed = Number(rawStr);
+            if (rawStr !== '' && Number.isFinite(parsed)) {
+              nilaiAngka = clampAndRoundUpGrade(parsed);
               terbilang = angkaKeTerbilang(nilaiAngka);
             }
           }
@@ -2644,9 +2646,9 @@ Aturan WAJIB:
                 let nilaiHuruf = '';
                 let terbilang = '-';
                 if (fmt === 'angka') {
-                  const parsed = Number(rawVal);
-                  if (Number.isNaN(parsed)) continue;
-                  nilaiAngka = Math.max(0, Math.min(100, parsed));
+                  const parsed = Number(String(rawVal).replace(',', '.').trim());
+                  if (!Number.isFinite(parsed)) continue;
+                  nilaiAngka = clampAndRoundUpGrade(parsed);
                   terbilang = angkaKeTerbilang(nilaiAngka);
                 } else {
                   nilaiHuruf = String(rawVal).trim();
@@ -2687,9 +2689,9 @@ Aturan WAJIB:
               let nilaiHuruf = '';
               let terbilang = '-';
               if (subject.format_nilai === 'angka') {
-                const parsed = Number(rawVal);
-                if (Number.isNaN(parsed)) continue;
-                nilaiAngka = Math.max(0, Math.min(100, parsed));
+                const parsed = Number(String(rawVal).replace(',', '.').trim());
+                if (!Number.isFinite(parsed)) continue;
+                nilaiAngka = clampAndRoundUpGrade(parsed);
                 terbilang = angkaKeTerbilang(nilaiAngka);
               } else {
                 nilaiHuruf = String(rawVal).trim();
