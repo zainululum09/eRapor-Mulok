@@ -165,7 +165,7 @@ const AdminDapodikSection: React.FC<{
           dapodik_ip: parsedUrl.dapodik_ip,
           dapodik_port: parsedUrl.dapodik_port,
           dapodik_token: form.dapodik_token,
-          dapodik_use_simulator: form.dapodik_use_simulator,
+          dapodik_use_simulator: isProduction ? false : form.dapodik_use_simulator,
         }),
       });
       setForm((prev) =>
@@ -311,7 +311,7 @@ const AdminDapodikSection: React.FC<{
                 dapodik_ip: parsedUrl.dapodik_ip,
                 dapodik_port: parsedUrl.dapodik_port,
                 dapodik_token: form.dapodik_token,
-                dapodik_use_simulator: form.dapodik_use_simulator,
+                dapodik_use_simulator: useSimulator,
               }
             : undefined,
         }),

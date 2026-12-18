@@ -200,6 +200,30 @@ async function fetchWithLocalhostFallback(url: URL, init: RequestInit): Promise<
   }
 }
 
+function parseDapodikJsonSafe(rawText: string): unknown {
+  const cleaned = rawText.replace(/^\uFEFF/, '').trim();
+  if (!cleaned) return null;
+  try {
+    return JSON.parse(cleaned);
+  } catch {
+    const firstObj = cleaned.indexOf('{');
+    const firstArr = cleaned.indexOf('[');
+    const startIdx =
+      firstObj === -1 ? firstArr : firstArr === -1 ? firstObj : Math.min(firstObj, firstArr);
+    const lastObj = cleaned.lastIndexOf('}');
+    const lastArr = cleaned.lastIndexOf(']');
+    const endIdx = Math.max(lastObj, lastArr);
+    if (startIdx !== -1 && endIdx > startIdx) {
+      try {
+        return JSON.parse(cleaned.slice(startIdx, endIdx + 1));
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  }
+}
+
 async function fetchDapodikRaw(
   baseUrl: string,
   endpoint: string,
@@ -213,7 +237,7 @@ async function fetchDapodikRaw(
   if (typeof params?.limit === 'number') url.searchParams.set('limit', String(params.limit));
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 30000);
+  const timer = setTimeout(() => controller.abort(), 60000);
   try {
     const headers: Record<string, string> = { Accept: 'application/json' };
     if (token.trim()) {
@@ -225,14 +249,7 @@ async function fetchDapodikRaw(
       signal: controller.signal,
     });
     const rawText = await response.text();
-    let parsed: unknown = null;
-    if (rawText.trim()) {
-      try {
-        parsed = JSON.parse(rawText);
-      } catch {
-        parsed = null;
-      }
-    }
+    const parsed = parseDapodikJsonSafe(rawText);
 
     if (!response.ok) {
       const remoteMsg =
@@ -272,7 +289,12 @@ async function fetchDapodikRaw(
     return parsed;
   } catch (err) {
     if (err instanceof Error && err.name === 'AbortError') {
-      throw new Error(`Koneksi ke Dapodik pada ${endpoint} timeout (melebihi 30 detik).`);
+      throw new Error(`Koneksi ke Dapodik pada ${endpoint} timeout (melebihi 60 detik).`);
+    }
+    const cause = (err as { cause?: { code?: string; message?: string } } | null)?.cause;
+    if (err instanceof Error && cause && (cause.code || cause.message)) {
+      const detail = [cause.code, cause.message].filter(Boolean).join(' - ');
+      throw new Error(`Gagal menghubungi ${url.origin} (${endpoint}): ${detail}`);
     }
     throw err;
   } finally {
@@ -417,7 +439,7 @@ export async function pullFromDapodik(options?: {
   modules?: DapodikModuleId[];
   onProgress?: (update: DapodikProgressUpdate) => void;
 }): Promise<DapodikSyncResult> {
-  const forceSimulator = Boolean(options?.forceSimulator);
+  const isProd = process.env.NODE_ENV === 'production';
   const syncType: DapodikPullMode = options?.syncType === 'fresh' ? 'fresh' : 'sync';
   const defaultOrder: DapodikModuleId[] = [
     'getSekolah',
@@ -436,7 +458,11 @@ export async function pullFromDapodik(options?: {
     throw new Error('Pengaturan sekolah belum diinisialisasi.');
   }
 
-  const useSim = forceSimulator || settings.dapodik_use_simulator;
+  const useSim = isProd
+    ? false
+    : typeof options?.forceSimulator === 'boolean'
+      ? options.forceSimulator
+      : Boolean(settings.dapodik_use_simulator);
 
   let baseUrl = '';
   let token = '';
@@ -464,6 +490,14 @@ export async function pullFromDapodik(options?: {
       throw new Error(msg);
     }
   }
+
+  console.log('[DAPODIK SYNC START]', {
+    mode: useSim ? 'simulator' : 'live',
+    syncType,
+    modules: targetModules,
+    baseUrl: useSim ? 'simulator' : baseUrl,
+    npsn: useSim ? 'simulator' : npsn,
+  });
 
   const defaultPass = settings.default_password || 'erapor123';
   const defaultHash = await bcrypt.hash(defaultPass, 10);

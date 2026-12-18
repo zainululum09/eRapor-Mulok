@@ -49,6 +49,12 @@ export async function seedInitialData(): Promise<void> {
         },
       }
     );
+    if (process.env.NODE_ENV === 'production') {
+      await Setting.updateMany(
+        { dapodik_use_simulator: true },
+        { $set: { dapodik_use_simulator: false } }
+      );
+    }
     return;
   }
 
@@ -66,10 +72,10 @@ export async function seedInitialData(): Promise<void> {
     nip_kepsek: '197504122000031004',
     gelar_kepsek: 'S.Pd.I',
     default_password: defaultPass,
-    dapodik_ip: '127.0.0.1',
+    dapodik_ip: process.env.NODE_ENV === 'production' ? '' : '127.0.0.1',
     dapodik_port: '5774',
-    dapodik_token: 'dapodik-ws-token-2025',
-    dapodik_use_simulator: true,
+    dapodik_token: process.env.NODE_ENV === 'production' ? '' : 'dapodik-ws-token-2025',
+    dapodik_use_simulator: process.env.NODE_ENV !== 'production',
     tempat_cetak: 'Ciomas',
     titimangsa: '20 Oktober 2025',
     temp_cleanup_minutes: 30,

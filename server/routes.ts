@@ -491,6 +491,9 @@ export function createApiRouter(): Router {
       if (typeof obj.pdf_col_capaian_pct !== 'number') {
         obj.pdf_col_capaian_pct = 26;
       }
+      if (process.env.NODE_ENV === 'production') {
+        obj.dapodik_use_simulator = false;
+      }
       if (req.user!.role !== 'admin') {
         // Mask technical secrets from non-admin roles
         obj.dapodik_token = '';
@@ -631,7 +634,8 @@ export function createApiRouter(): Router {
           for (const f of adminFields) {
             if (body[f] !== undefined) {
               if (f === 'dapodik_use_simulator') {
-                settings.dapodik_use_simulator = Boolean(body[f]);
+                settings.dapodik_use_simulator =
+                  process.env.NODE_ENV === 'production' ? false : Boolean(body[f]);
               } else if (f === 'temp_cleanup_minutes') {
                 const mins = Number(body[f]);
                 if (Number.isFinite(mins) && mins >= 5 && mins <= 1440) {
@@ -1216,14 +1220,20 @@ export function createApiRouter(): Router {
     if (typeof c.dapodik_port === 'string') settings.dapodik_port = c.dapodik_port.trim();
     if (typeof c.dapodik_token === 'string') settings.dapodik_token = c.dapodik_token.trim();
     if (typeof c.dapodik_use_simulator === 'boolean') {
-      settings.dapodik_use_simulator = c.dapodik_use_simulator;
+      settings.dapodik_use_simulator =
+        process.env.NODE_ENV === 'production' ? false : c.dapodik_use_simulator;
     }
     await settings.save();
   };
 
   router.post('/dapodik/sync/start', requireAuth, requireRoles('admin'), async (req: Request, res: Response) => {
     try {
-      const forceSimulator = Boolean(req.body?.useSimulator);
+      const isProd = process.env.NODE_ENV === 'production';
+      const forceSimulator: boolean | undefined = isProd
+        ? false
+        : req.body?.useSimulator === undefined
+          ? undefined
+          : Boolean(req.body.useSimulator);
       const syncType: DapodikPullMode = req.body?.mode === 'fresh' ? 'fresh' : 'sync';
       const requestedModulesRaw = Array.isArray(req.body?.modules)
         ? req.body.modules
@@ -1236,7 +1246,7 @@ export function createApiRouter(): Router {
       const modulesToRun: DapodikModuleId[] =
         targetModules.length > 0 ? targetModules : ALL_DAPODIK_MODULES;
 
-      if (!forceSimulator) {
+      if (forceSimulator !== true) {
         await saveConnectionPayload(req.body?.connection);
       }
 
@@ -1328,6 +1338,7 @@ export function createApiRouter(): Router {
 
       res.json({ jobId });
     } catch (err) {
+      console.error('[DAPODIK START ERROR]', err);
       res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal memulai sinkronisasi Dapodik.' });
     }
   });
@@ -1343,9 +1354,14 @@ export function createApiRouter(): Router {
 
   router.post('/dapodik/sync', requireAuth, requireRoles('admin'), async (req: Request, res: Response) => {
     try {
-      const forceSimulator = Boolean(req.body?.useSimulator);
+      const isProd = process.env.NODE_ENV === 'production';
+      const forceSimulator: boolean | undefined = isProd
+        ? false
+        : req.body?.useSimulator === undefined
+          ? undefined
+          : Boolean(req.body.useSimulator);
       const syncType: DapodikPullMode = req.body?.mode === 'fresh' ? 'fresh' : 'sync';
-      if (!forceSimulator) {
+      if (forceSimulator !== true) {
         await saveConnectionPayload(req.body?.connection);
       }
       const summary = await pullFromDapodik({ forceSimulator, syncType });
