@@ -1,5 +1,5 @@
 import bcrypt from 'bcryptjs';
-import { ClassModel, Student, Subject, TeacherSubject, User, Setting } from './models.js';
+import { ClassModel, Period, SemesterType, Student, Subject, TeacherSubject, User, Setting } from './models.js';
 import { generateUsername } from './utils.js';
 
 interface DapodikStudentPayload {
@@ -35,6 +35,7 @@ interface DapodikClassPayload {
   rombongan_belajar_id: string;
   nama: string;
   tingkat_pendidikan_id: string | number;
+  semester_id?: string | number;
   jenis_rombel?: string | number;
   jenis_rombel_str?: string;
   ptk_id?: string;
@@ -69,6 +70,14 @@ interface DapodikSekolahPayload {
   kode_pos?: string;
   nomor_telepon?: string;
   email?: string;
+  tahun_ajaran?: string | number;
+  tahun_ajaran_id?: string | number;
+  tahun_ajaran_id_str?: string;
+  semester_id?: string | number;
+  semester_id_str?: string;
+  semester?: string | number;
+  semester_str?: string;
+  nama_semester?: string;
 }
 
 interface DapodikSubjectPayload {
@@ -302,23 +311,172 @@ async function fetchDapodikRaw(
   }
 }
 
-async function fetchDapodikSingleObject<T>(
+async function fetchDapodikSingleObjectWithMeta<T>(
   baseUrl: string,
   endpoint: string,
   token: string,
   npsn: string
-): Promise<T | null> {
+): Promise<{ item: T | null; meta: Record<string, unknown> | null }> {
   const data = (await fetchDapodikRaw(baseUrl, endpoint, token, npsn)) as
-    | { rows?: T | T[] }
+    | ({ rows?: T | T[] } & Record<string, unknown>)
     | T[]
     | T
     | null;
-  if (!data) return null;
-  if (Array.isArray(data)) return data[0] ?? null;
+  if (!data) return { item: null, meta: null };
+  if (Array.isArray(data)) return { item: data[0] ?? null, meta: null };
   if (typeof data === 'object' && 'rows' in data && data.rows) {
-    return Array.isArray(data.rows) ? data.rows[0] ?? null : data.rows;
+    const item = Array.isArray(data.rows) ? data.rows[0] ?? null : data.rows;
+    return { item, meta: data as Record<string, unknown> };
   }
-  return data as T;
+  return { item: data as T, meta: data as Record<string, unknown> };
+}
+
+function parseAcademicYearValue(raw: unknown): string | null {
+  const str = cleanStr(raw);
+  if (!str) return null;
+  const slashMatch = str.match(/(\d{4})\s*\/\s*(\d{4})/);
+  if (slashMatch) {
+    return `${slashMatch[1]}/${slashMatch[2]}`;
+  }
+  const semIdMatch = str.match(/^(\d{4})[12]$/);
+  if (semIdMatch) {
+    const startYear = Number(semIdMatch[1]);
+    if (startYear >= 2000 && startYear <= 2100) {
+      return `${startYear}/${startYear + 1}`;
+    }
+  }
+  const yearOnlyMatch = str.match(/^(\d{4})$/);
+  if (yearOnlyMatch) {
+    const startYear = Number(yearOnlyMatch[1]);
+    if (startYear >= 2000 && startYear <= 2100) {
+      return `${startYear}/${startYear + 1}`;
+    }
+  }
+  return null;
+}
+
+function parseSemesterValue(raw: unknown): SemesterType | null {
+  const str = cleanStr(raw).toLowerCase();
+  if (!str) return null;
+  if (str.includes('genap')) return 'Genap';
+  if (str.includes('ganjil')) return 'Ganjil';
+  const semIdMatch = str.match(/^\d{4}([12])$/);
+  if (semIdMatch) {
+    return semIdMatch[1] === '2' ? 'Genap' : 'Ganjil';
+  }
+  if (str === '2') return 'Genap';
+  if (str === '1') return 'Ganjil';
+  return null;
+}
+
+function getDefaultCurrentAcademicPeriod(): { tahunAjaran: string; semester: SemesterType } {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = now.getMonth() + 1;
+  if (month >= 7) {
+    return { tahunAjaran: `${year}/${year + 1}`, semester: 'Ganjil' };
+  }
+  return { tahunAjaran: `${year - 1}/${year}`, semester: 'Genap' };
+}
+
+function extractDapodikAcademicPeriod(
+  sources: Array<Record<string, unknown> | null | undefined>
+): { tahunAjaran: string; semester: SemesterType; detectedFromDapodik: boolean } {
+  let detectedYear: string | null = null;
+  let detectedSemester: SemesterType | null = null;
+
+  const yearKeys = [
+    'tahun_ajaran',
+    'tahun_ajaran_id_str',
+    'semester_id_str',
+    'nama_semester',
+    'tahun_ajaran_id',
+    'semester_id',
+  ];
+  const semKeys = [
+    'semester_str',
+    'semester',
+    'semester_id_str',
+    'nama_semester',
+    'semester_id',
+  ];
+
+  for (const src of sources) {
+    if (!src || typeof src !== 'object') continue;
+    if (!detectedYear) {
+      for (const k of yearKeys) {
+        const parsed = parseAcademicYearValue(src[k]);
+        if (parsed) {
+          detectedYear = parsed;
+          break;
+        }
+      }
+    }
+    if (!detectedSemester) {
+      for (const k of semKeys) {
+        const parsed = parseSemesterValue(src[k]);
+        if (parsed) {
+          detectedSemester = parsed;
+          break;
+        }
+      }
+    }
+  }
+
+  const fallback = getDefaultCurrentAcademicPeriod();
+  return {
+    tahunAjaran: detectedYear || fallback.tahunAjaran,
+    semester: detectedSemester || fallback.semester,
+    detectedFromDapodik: Boolean(detectedYear || detectedSemester),
+  };
+}
+
+async function ensureFourPeriodsFromDapodik(
+  tahunAjaran: string,
+  activeSemester: SemesterType,
+  isFreshSync: boolean
+): Promise<void> {
+  if (isFreshSync) {
+    await Period.deleteMany({});
+  }
+
+  const combos: Array<{ semester: SemesterType; type: 'STS' | 'ASAS' }> = [
+    { semester: 'Ganjil', type: 'STS' },
+    { semester: 'Ganjil', type: 'ASAS' },
+    { semester: 'Genap', type: 'STS' },
+    { semester: 'Genap', type: 'ASAS' },
+  ];
+
+  const existingForYear = await Period.find({ tahun_ajaran: tahunAjaran });
+  const currentlyActiveInTargetSemester = existingForYear.find(
+    (p) => p.semester === activeSemester && p.is_active
+  );
+  const preferredType: 'STS' | 'ASAS' = currentlyActiveInTargetSemester?.type === 'ASAS' ? 'ASAS' : 'STS';
+
+  await Period.updateMany({}, { $set: { is_active: false } });
+
+  for (const combo of combos) {
+    const shouldBeActive = combo.semester === activeSemester && combo.type === preferredType;
+    const found = await Period.findOne({
+      tahun_ajaran: tahunAjaran,
+      semester: combo.semester,
+      type: combo.type,
+    });
+    if (found) {
+      if (found.is_active !== shouldBeActive) {
+        found.is_active = shouldBeActive;
+        await found.save();
+      }
+    } else {
+      await Period.create({
+        tahun_ajaran: tahunAjaran,
+        semester: combo.semester,
+        type: combo.type,
+        titimangsa: '',
+        is_active: shouldBeActive,
+      });
+    }
+  }
 }
 
 async function fetchDapodikPaginated<T>(
@@ -422,6 +580,8 @@ export interface DapodikSyncResult {
   mode: 'live' | 'simulator';
   syncType: DapodikPullMode;
   modules: DapodikModuleId[];
+  tahunAjaran?: string;
+  semesterAktif?: SemesterType;
   guruDitambah: number;
   guruDiperbarui: number;
   kelasDitambah: number;
@@ -527,6 +687,9 @@ export async function pullFromDapodik(options?: {
   let muridDiperbarui = 0;
   let mapelDitambah = 0;
   let pembelajaranDitambah = 0;
+  let syncedTahunAjaran: string | undefined;
+  let syncedSemesterAktif: SemesterType | undefined;
+  let periodDetectedFromDapodik = false;
 
   // Lookup maps maintained across modules & enriched from DB
   const ptkToUserId = new Map<string, string>();
@@ -778,23 +941,29 @@ export async function pullFromDapodik(options?: {
       });
       if (useSim) {
         await sleep(160);
-        emit?.({ stepId: 'getSekolah', status: 'running', progress: 75, detail: 'Memverifikasi profil sekolah...' });
+        emit?.({ stepId: 'getSekolah', status: 'running', progress: 75, detail: 'Memverifikasi profil sekolah & tahun ajaran...' });
+        const simPeriod = getDefaultCurrentAcademicPeriod();
+        syncedTahunAjaran = simPeriod.tahunAjaran;
+        syncedSemesterAktif = simPeriod.semester;
+        periodDetectedFromDapodik = true;
+        await ensureFourPeriodsFromDapodik(simPeriod.tahunAjaran, simPeriod.semester, syncType === 'fresh');
         await sleep(140);
         emit?.({
           stepId: 'getSekolah',
           status: 'done',
           progress: 100,
-          detail: `Berhasil: ${settings.nama_sekolah || 'Profil Sekolah'}`,
+          detail: `Berhasil: ${settings.nama_sekolah || 'Profil Sekolah'} · TA ${simPeriod.tahunAjaran} (${simPeriod.semester})`,
         });
       } else {
         try {
-          const sekolahResult = await fetchDapodikSingleObject<DapodikSekolahPayload>(
-            baseUrl,
-            'getSekolah',
-            token,
-            npsn
-          );
-          emit?.({ stepId: 'getSekolah', status: 'running', progress: 80, detail: 'Menyimpan profil sekolah...' });
+          const { item: sekolahResult, meta: sekolahMeta } =
+            await fetchDapodikSingleObjectWithMeta<DapodikSekolahPayload>(
+              baseUrl,
+              'getSekolah',
+              token,
+              npsn
+            );
+          emit?.({ stepId: 'getSekolah', status: 'running', progress: 80, detail: 'Menyimpan profil sekolah & periode aktif...' });
           if (sekolahResult) {
             if (cleanStr(sekolahResult.nama)) settings.nama_sekolah = cleanStr(sekolahResult.nama);
             if (cleanStr(sekolahResult.npsn)) settings.npsn = cleanStr(sekolahResult.npsn);
@@ -804,11 +973,34 @@ export async function pullFromDapodik(options?: {
             if (cleanStr(sekolahResult.email)) settings.email_sekolah = cleanStr(sekolahResult.email);
             await settings.save();
           }
+
+          const extracted = extractDapodikAcademicPeriod([
+            sekolahResult as unknown as Record<string, unknown> | null,
+            sekolahMeta,
+          ]);
+          syncedTahunAjaran = extracted.tahunAjaran;
+          syncedSemesterAktif = extracted.semester;
+          periodDetectedFromDapodik = extracted.detectedFromDapodik;
+
+          console.log('[DAPODIK SEKOLAH PERIOD]', {
+            rawTahunAjaran: sekolahResult?.tahun_ajaran ?? sekolahResult?.tahun_ajaran_id ?? sekolahMeta?.tahun_ajaran_id,
+            rawSemesterId: sekolahResult?.semester_id ?? sekolahResult?.semester ?? sekolahMeta?.semester_id,
+            resolvedTahunAjaran: syncedTahunAjaran,
+            resolvedSemester: syncedSemesterAktif,
+            detectedFromDapodik: periodDetectedFromDapodik,
+          });
+
+          await ensureFourPeriodsFromDapodik(
+            syncedTahunAjaran,
+            syncedSemesterAktif,
+            syncType === 'fresh'
+          );
+
           emit?.({
             stepId: 'getSekolah',
             status: 'done',
             progress: 100,
-            detail: sekolahResult?.nama ? `Berhasil: ${cleanStr(sekolahResult.nama)}` : 'Profil sekolah disinkronkan',
+            detail: `${sekolahResult?.nama ? `Berhasil: ${cleanStr(sekolahResult.nama)}` : 'Profil sekolah disinkronkan'} · TA ${syncedTahunAjaran} (${syncedSemesterAktif})`,
           });
         } catch (err) {
           const msg = err instanceof Error ? err.message : 'Gagal menarik profil sekolah';
@@ -1020,6 +1212,24 @@ export async function pullFromDapodik(options?: {
             detail: 'Menyimpan kelas, mapel & pembelajaran...',
           });
           await syncRombelRows(classRows, Array.from(subjectMap.values()), pembelajaranRows);
+
+          // Jika getSekolah tidak menyertakan semester_id/tahun_ajaran, cek dari rombel pertama
+          if (!periodDetectedFromDapodik && rombelRes.length > 0) {
+            const rombelPeriod = extractDapodikAcademicPeriod(
+              rombelRes.slice(0, 3) as unknown as Array<Record<string, unknown>>
+            );
+            if (rombelPeriod.detectedFromDapodik) {
+              syncedTahunAjaran = rombelPeriod.tahunAjaran;
+              syncedSemesterAktif = rombelPeriod.semester;
+              periodDetectedFromDapodik = true;
+              await ensureFourPeriodsFromDapodik(
+                syncedTahunAjaran,
+                syncedSemesterAktif,
+                syncType === 'fresh'
+              );
+            }
+          }
+
           emit?.({
             stepId: 'getRombonganBelajar',
             status: 'done',
@@ -1035,10 +1245,27 @@ export async function pullFromDapodik(options?: {
     }
   }
 
+  // Pastikan 4 periode selalu tersedia jika getSekolah tidak dipilih dalam sinkronisasi
+  if (!syncedTahunAjaran) {
+    const existingPeriodCount = await Period.countDocuments();
+    if (existingPeriodCount === 0) {
+      const def = getDefaultCurrentAcademicPeriod();
+      syncedTahunAjaran = def.tahunAjaran;
+      syncedSemesterAktif = def.semester;
+      await ensureFourPeriodsFromDapodik(def.tahunAjaran, def.semester, false);
+    }
+  }
+
+  const periodNote = syncedTahunAjaran
+    ? ` Periode ${syncedTahunAjaran} (STS Ganjil, ASAS Ganjil, STS Genap, ASAS Genap) otomatis disiapkan dengan semester aktif ${syncedSemesterAktif}.`
+    : '';
+
   return {
     mode: useSim ? 'simulator' : 'live',
     syncType,
     modules: targetModules,
+    tahunAjaran: syncedTahunAjaran,
+    semesterAktif: syncedSemesterAktif,
     guruDitambah,
     guruDiperbarui,
     kelasDitambah,
@@ -1048,12 +1275,12 @@ export async function pullFromDapodik(options?: {
     mapelDitambah,
     pembelajaranDitambah,
     pesan:
-      syncType === 'fresh'
+      (syncType === 'fresh'
         ? 'Tarik Data Dapodik awal selesai setelah mengosongkan data murid, guru & akun, kelas, mapel, dan pembelajaran.'
         : targetModules.length === 1
           ? `Sinkronisasi parsial modul berhasil diselesaikan.`
           : useSim
             ? 'Sinkronisasi semua modul dari Simulator Dapodik selesai.'
-            : 'Sinkronisasi semua modul dari Web Service Dapodik selesai.',
+            : 'Sinkronisasi semua modul dari Web Service Dapodik selesai.') + periodNote,
   };
 }

@@ -147,6 +147,42 @@ export function createApiRouter(): Router {
     });
   });
 
+  const ROLE_MANUAL_FILES: Record<string, string> = {
+    admin: 'Panduan_eRapor_Admin_Teknis.pdf',
+    kurikulum: 'Panduan_eRapor_Kurikulum.pdf',
+    wali_kelas: 'Panduan_eRapor_Wali_Kelas.pdf',
+    guru: 'Panduan_eRapor_Guru_Pengampu.pdf',
+    koordinator_ekskul: 'Panduan_eRapor_Koordinator_Ekskul.pdf',
+  };
+
+  router.get('/public/panduan/:role', async (req: Request, res: Response) => {
+    const role = String(req.params.role || '').trim();
+    const filename = ROLE_MANUAL_FILES[role];
+    if (!filename) {
+      res.status(404).json({ error: 'Panduan untuk role tersebut tidak ditemukan.' });
+      return;
+    }
+    const candidates = [
+      path.resolve(process.cwd(), 'public', 'panduan', filename),
+      path.resolve(process.cwd(), 'dist', 'panduan', filename),
+    ];
+    const targetPath = candidates.find((p) => fs.existsSync(p));
+    if (!targetPath) {
+      res.status(404).json({ error: 'File panduan PDF belum tersedia di server.' });
+      return;
+    }
+    try {
+      const pdfBuffer = await fs.promises.readFile(targetPath);
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+      res.setHeader('Content-Length', String(pdfBuffer.length));
+      res.setHeader('Cache-Control', 'public, max-age=300');
+      res.status(200).end(pdfBuffer);
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal membaca file panduan.' });
+    }
+  });
+
   // --- AUTH ---
   router.post('/auth/login', async (req: Request, res: Response) => {
     try {
@@ -986,8 +1022,28 @@ export function createApiRouter(): Router {
     if (typeof req.body?.tahun_ajaran === 'string' && req.body.tahun_ajaran.trim()) {
       period.tahun_ajaran = req.body.tahun_ajaran.trim();
     }
+    if (req.body?.semester && ['Ganjil', 'Genap'].includes(req.body.semester)) {
+      period.semester = req.body.semester;
+    }
+    if (req.body?.type && ['STS', 'ASAS'].includes(req.body.type)) {
+      period.type = req.body.type;
+    }
     await period.save();
     res.json(period);
+  });
+
+  router.delete('/periods/:id', requireAuth, requireRoles('kurikulum', 'admin'), async (req: Request, res: Response) => {
+    const period = await Period.findById(req.params.id);
+    if (!period) {
+      res.status(404).json({ error: 'Periode tidak ditemukan.' });
+      return;
+    }
+    if (period.is_active) {
+      res.status(400).json({ error: 'Periode yang sedang aktif tidak dapat dihapus. Aktifkan periode lain terlebih dahulu.' });
+      return;
+    }
+    await Period.findByIdAndDelete(period._id);
+    res.json({ message: 'Periode berhasil dihapus.' });
   });
 
   router.post('/periods/:id/activate', requireAuth, requireRoles('kurikulum', 'admin'), async (req: Request, res: Response) => {

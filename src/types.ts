@@ -209,6 +209,8 @@ export interface DapodikSyncResult {
   mode: string;
   syncType: 'fresh' | 'sync';
   modules?: DapodikModuleId[];
+  tahunAjaran?: string;
+  semesterAktif?: SemesterType;
   guruDitambah: number;
   guruDiperbarui: number;
   kelasDitambah: number;

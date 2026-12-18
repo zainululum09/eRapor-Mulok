@@ -2572,7 +2572,6 @@ const TanggalRaporSection: React.FC<{
   onPeriodActivated?: () => void;
 }> = ({ onNotify, onPeriodActivated }) => {
   const [periods, setPeriods] = useState<PeriodRecord[]>([]);
-  const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
 
@@ -2582,6 +2581,10 @@ const TanggalRaporSection: React.FC<{
   const [semester, setSemester] = useState<'Ganjil' | 'Genap'>('Ganjil');
   const [type, setType] = useState<'STS' | 'ASAS'>('STS');
   const [pTitimangsa, setPTitimangsa] = useState('');
+  const [savingPeriod, setSavingPeriod] = useState(false);
+  const [activatingId, setActivatingId] = useState<string | null>(null);
+  const [deletingPeriod, setDeletingPeriod] = useState<PeriodRecord | null>(null);
+  const [deletingSaving, setDeletingSaving] = useState(false);
 
   const [tempatCetak, setTempatCetak] = useState('');
   const [titimangsa, setTitimangsa] = useState('');
@@ -2596,7 +2599,6 @@ const TanggalRaporSection: React.FC<{
       apiRequest<SchoolSetting>('/api/settings'),
     ]);
     setPeriods(pList);
-    setSelectedIds((prev) => prev.filter((id) => pList.some((p) => p._id === id)));
     setTempatCetak(s.tempat_cetak || '');
     setTitimangsa(s.titimangsa || '');
     setNamaKepsek(s.nama_kepsek || '');
@@ -2616,32 +2618,17 @@ const TanggalRaporSection: React.FC<{
     [periods, safePage, pageSize]
   );
 
-  const allPageSelected = pagedPeriods.length > 0 && pagedPeriods.every((p) => selectedIds.includes(p._id));
-  const toggleSelectAllPage = () => {
-    const pageIds = pagedPeriods.map((p) => p._id);
-    if (allPageSelected) {
-      setSelectedIds((prev) => prev.filter((id) => !pageIds.includes(id)));
-    } else {
-      setSelectedIds((prev) => Array.from(new Set([...prev, ...pageIds])));
-    }
-  };
-  const toggleRow = (id: string) => {
-    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
-  };
-
   const openAddPeriodModal = () => {
+    const active = periods.find((p) => p.is_active) || periods[0];
     setEditingPeriodId(null);
-    setTahunAjaran('2026/2027');
+    setTahunAjaran(active?.tahun_ajaran || '2026/2027');
     setSemester('Ganjil');
     setType('STS');
     setPTitimangsa('');
     setPeriodModalOpen(true);
   };
 
-  const openEditPeriodModal = () => {
-    if (selectedIds.length !== 1) return;
-    const p = periods.find((item) => item._id === selectedIds[0]);
-    if (!p) return;
+  const openEditPeriodModal = (p: PeriodRecord) => {
     setEditingPeriodId(p._id);
     setTahunAjaran(p.tahun_ajaran);
     setSemester(p.semester);
@@ -2652,49 +2639,78 @@ const TanggalRaporSection: React.FC<{
 
   const handleSavePeriod = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (editingPeriodId) {
-      await apiRequest(`/api/periods/${editingPeriodId}`, {
-        method: 'PUT',
-        body: JSON.stringify({ tahun_ajaran: tahunAjaran, semester, type, titimangsa: pTitimangsa }),
-      });
-      onNotify('Periode Tahun Ajaran berhasil diperbarui.');
-    } else {
-      await apiRequest('/api/periods', {
-        method: 'POST',
-        body: JSON.stringify({ tahun_ajaran: tahunAjaran, semester, type, titimangsa: pTitimangsa }),
-      });
-      onNotify('Periode Tahun Ajaran baru ditambahkan.');
+    setSavingPeriod(true);
+    try {
+      if (editingPeriodId) {
+        await apiRequest(`/api/periods/${editingPeriodId}`, {
+          method: 'PUT',
+          body: JSON.stringify({ tahun_ajaran: tahunAjaran, semester, type, titimangsa: pTitimangsa }),
+        });
+        onNotify('Data periode Tahun Ajaran berhasil diperbarui.');
+      } else {
+        await apiRequest('/api/periods', {
+          method: 'POST',
+          body: JSON.stringify({ tahun_ajaran: tahunAjaran, semester, type, titimangsa: pTitimangsa }),
+        });
+        onNotify('Periode Tahun Ajaran baru ditambahkan.');
+      }
+      setPeriodModalOpen(false);
+      await loadData();
+      onPeriodActivated?.();
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Gagal menyimpan data periode.', true);
+    } finally {
+      setSavingPeriod(false);
     }
-    setPeriodModalOpen(false);
-    setSelectedIds([]);
-    loadData();
   };
 
-  const handleActivateSelected = async () => {
-    if (selectedIds.length !== 1) return;
-    await apiRequest(`/api/periods/${selectedIds[0]}/activate`, { method: 'POST' });
-    onNotify('Periode aktif berhasil diubah.');
-    setSelectedIds([]);
-    loadData();
-    onPeriodActivated?.();
+  const handleActivatePeriod = async (id: string) => {
+    setActivatingId(id);
+    try {
+      await apiRequest(`/api/periods/${id}/activate`, { method: 'POST' });
+      onNotify('Periode aktif berhasil diubah.');
+      await loadData();
+      onPeriodActivated?.();
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Gagal mengaktifkan periode.', true);
+    } finally {
+      setActivatingId(null);
+    }
   };
 
-  const selectedPeriod = selectedIds.length === 1 ? periods.find((p) => p._id === selectedIds[0]) : null;
+  const handleConfirmDeletePeriod = async () => {
+    if (!deletingPeriod) return;
+    setDeletingSaving(true);
+    try {
+      await apiRequest(`/api/periods/${deletingPeriod._id}`, { method: 'DELETE' });
+      onNotify('Periode berhasil dihapus.');
+      setDeletingPeriod(null);
+      await loadData();
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Gagal menghapus periode.', true);
+    } finally {
+      setDeletingSaving(false);
+    }
+  };
 
   const handleSaveAcademicSettings = async (e: React.FormEvent) => {
     e.preventDefault();
-    await apiRequest('/api/settings', {
-      method: 'PUT',
-      body: JSON.stringify({
-        tempat_cetak: tempatCetak,
-        titimangsa,
-        nama_kepsek: namaKepsek,
-        gelar_kepsek: gelarKepsek,
-        nip_kepsek: nipKepsek,
-        nuptk_kepsek: nuptkKepsek,
-      }),
-    });
-    onNotify('Titimangsa cetak & identitas Kepala Sekolah berhasil disimpan.');
+    try {
+      await apiRequest('/api/settings', {
+        method: 'PUT',
+        body: JSON.stringify({
+          tempat_cetak: tempatCetak,
+          titimangsa,
+          nama_kepsek: namaKepsek,
+          gelar_kepsek: gelarKepsek,
+          nip_kepsek: nipKepsek,
+          nuptk_kepsek: nuptkKepsek,
+        }),
+      });
+      onNotify('Titimangsa cetak & identitas Kepala Sekolah berhasil disimpan.');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Gagal menyimpan pengaturan cetak.', true);
+    }
   };
 
   return (
@@ -2774,7 +2790,7 @@ const TanggalRaporSection: React.FC<{
         <div className="flex justify-end">
           <button
             type="submit"
-            className="inline-flex items-center gap-2 px-4 py-2 bg-[#0c4a36] hover:bg-[#065f46] text-white text-sm font-semibold rounded-lg"
+            className="inline-flex items-center gap-2 px-4 py-2 bg-[#0c4a36] hover:bg-[#065f46] text-white text-sm font-semibold rounded-lg whitespace-nowrap"
           >
             <Save className="w-4 h-4" />
             Simpan Pengaturan Cetak
@@ -2783,99 +2799,103 @@ const TanggalRaporSection: React.FC<{
       </form>
 
       <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-        <div className="px-6 py-4 border-b border-slate-200">
-          <h3 className="text-base font-bold text-slate-900">Manajemen Periode &amp; Riwayat Tahun Ajaran</h3>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Terdapat 2 periode per semester (STS Tengah Semester dan ASAS Akhir Semester). Semua riwayat nilai tersimpan aman per periode.
-          </p>
-        </div>
-
-        {/* Top Action Toolbar */}
-        <div className="px-6 py-3 border-b border-slate-200 bg-slate-50/70 flex flex-wrap items-center gap-2">
+        <div className="px-6 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h3 className="text-base font-bold text-slate-900">Manajemen Periode &amp; Riwayat Tahun Ajaran</h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Periode STS Ganjil, ASAS Ganjil, STS Genap, dan ASAS Genap otomatis disiapkan saat sinkronisasi Dapodik. Atur tanggal rapor atau ubah periode langsung melalui tombol aksi.
+            </p>
+          </div>
           <button
             type="button"
             onClick={openAddPeriodModal}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-[#0c4a36] hover:bg-[#065f46] text-white text-xs font-semibold rounded-lg whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#0c4a36] hover:bg-[#065f46] text-white text-xs font-semibold rounded-lg whitespace-nowrap shrink-0"
           >
             <Plus className="w-3.5 h-3.5" />
             Tambah Periode
           </button>
-          <button
-            type="button"
-            disabled={selectedIds.length !== 1}
-            onClick={openEditPeriodModal}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#059669] hover:bg-[#047857] disabled:bg-slate-200 disabled:text-slate-400 text-white text-xs font-semibold rounded-lg whitespace-nowrap"
-          >
-            <Edit3 className="w-3.5 h-3.5" />
-            Edit
-          </button>
-          <button
-            type="button"
-            disabled={!selectedPeriod || selectedPeriod.is_active}
-            onClick={handleActivateSelected}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-200 disabled:text-slate-400 text-white text-xs font-semibold rounded-lg whitespace-nowrap"
-          >
-            <Check className="w-3.5 h-3.5" />
-            Aktifkan Periode
-          </button>
-          {selectedIds.length > 0 && (
-            <span className="text-xs font-medium text-emerald-700 ml-1">{selectedIds.length} dipilih</span>
-          )}
         </div>
 
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
               <tr className="bg-gradient-to-r from-[#0c4a36] to-[#065f46] text-white text-xs font-semibold text-left">
-                <th className="px-3 py-3 w-11 text-center">
-                  <input
-                    type="checkbox"
-                    checked={allPageSelected}
-                    onChange={toggleSelectAllPage}
-                    aria-label="Pilih semua periode di halaman ini"
-                    className="rounded border-white/60 bg-white/90 text-[#0c4a36]"
-                  />
-                </th>
                 <th className="px-4 py-3">Tahun Ajaran</th>
                 <th className="px-4 py-3">Semester</th>
                 <th className="px-4 py-3">Jenis Rapor</th>
-                <th className="px-4 py-3">Titimangsa</th>
+                <th className="px-4 py-3">Tanggal / Titimangsa Rapor</th>
                 <th className="px-4 py-3">Status</th>
+                <th className="px-4 py-3 text-right w-56">Aksi</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200/80">
-              {pagedPeriods.map((p) => {
-                const checked = selectedIds.includes(p._id);
-                return (
+              {pagedPeriods.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="px-4 py-8 text-center text-slate-500">
+                    Belum ada data periode. Klik Tambah Periode atau lakukan sinkronisasi Dapodik.
+                  </td>
+                </tr>
+              ) : (
+                pagedPeriods.map((p) => (
                   <tr
                     key={p._id}
                     className={`transition-colors ${
-                      checked ? 'bg-emerald-100/80' : 'odd:bg-white even:bg-slate-50/80 hover:bg-emerald-50/75'
+                      p.is_active ? 'bg-emerald-50/70' : 'odd:bg-white even:bg-slate-50/80 hover:bg-emerald-50/50'
                     }`}
                   >
-                    <td className="px-3 py-2.5 text-center">
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={() => toggleRow(p._id)}
-                        aria-label={`Pilih periode ${p.tahun_ajaran} ${p.semester} ${p.type}`}
-                        className="rounded border-slate-300 text-[#0c4a36]"
-                      />
+                    <td className="px-4 py-3 font-mono-tabular font-semibold text-slate-900">{p.tahun_ajaran}</td>
+                    <td className="px-4 py-3 text-slate-700">{p.semester}</td>
+                    <td className="px-4 py-3 font-medium text-slate-800">{p.type}</td>
+                    <td className="px-4 py-3">
+                      {p.titimangsa ? (
+                        <span className="text-slate-700">{p.titimangsa}</span>
+                      ) : (
+                        <span className="text-xs text-amber-700">Belum diatur</span>
+                      )}
                     </td>
-                    <td className="px-4 py-2.5 font-mono-tabular font-medium text-slate-900">{p.tahun_ajaran}</td>
-                    <td className="px-4 py-2.5 text-slate-700">{p.semester}</td>
-                    <td className="px-4 py-2.5 text-slate-700">{p.type}</td>
-                    <td className="px-4 py-2.5 text-slate-600">{p.titimangsa || '-'}</td>
-                    <td className="px-4 py-2.5 text-xs font-medium">
+                    <td className="px-4 py-3 text-xs font-medium">
                       {p.is_active ? (
                         <span className="text-emerald-700 font-semibold">Periode Aktif</span>
                       ) : (
                         <span className="text-slate-500">Arsip / Non-aktif</span>
                       )}
                     </td>
+                    <td className="px-4 py-2.5 text-right">
+                      <div className="inline-flex items-center justify-end gap-1.5">
+                        {!p.is_active && (
+                          <button
+                            type="button"
+                            disabled={activatingId === p._id}
+                            onClick={() => handleActivatePeriod(p._id)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:bg-emerald-300 text-white text-xs font-semibold rounded-md whitespace-nowrap transition-colors"
+                          >
+                            <Check className="w-3.5 h-3.5" />
+                            {activatingId === p._id ? 'Mengaktifkan...' : 'Aktifkan'}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => openEditPeriodModal(p)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-semibold rounded-md whitespace-nowrap transition-colors"
+                        >
+                          <Edit3 className="w-3.5 h-3.5 text-[#0c4a36]" />
+                          Edit
+                        </button>
+                        {!p.is_active && (
+                          <button
+                            type="button"
+                            onClick={() => setDeletingPeriod(p)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-white border border-rose-200 hover:bg-rose-50 text-rose-600 text-xs font-semibold rounded-md whitespace-nowrap transition-colors"
+                            title="Hapus periode"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </td>
                   </tr>
-                );
-              })}
+                ))
+              )}
             </tbody>
           </table>
         </div>
@@ -2943,12 +2963,12 @@ const TanggalRaporSection: React.FC<{
                 </div>
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">Titimangsa Periode</label>
+                <label className="block text-xs font-medium text-slate-600 mb-1">Tanggal / Titimangsa Rapor</label>
                 <input
                   type="text"
                   value={pTitimangsa}
                   onChange={(e) => setPTitimangsa(e.target.value)}
-                  placeholder="20 Oktober 2025"
+                  placeholder="Contoh: 20 Oktober 2026"
                   className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
                 />
               </div>
@@ -2962,13 +2982,50 @@ const TanggalRaporSection: React.FC<{
                 </button>
                 <button
                   type="submit"
-                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#0c4a36] hover:bg-[#065f46] text-white text-xs font-semibold rounded-lg"
+                  disabled={savingPeriod}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#0c4a36] hover:bg-[#065f46] disabled:bg-emerald-300 text-white text-xs font-semibold rounded-lg"
                 >
                   <Save className="w-3.5 h-3.5" />
-                  Simpan
+                  {savingPeriod ? 'Menyimpan...' : 'Simpan'}
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Konfirmasi Hapus Periode */}
+      {deletingPeriod && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+          <div className="bg-white rounded-xl border border-slate-200 shadow-xl w-full max-w-md p-6 space-y-4">
+            <div className="space-y-1">
+              <h3 className="text-base font-bold text-slate-900">Hapus Periode Rapor?</h3>
+              <p className="text-xs text-slate-600 leading-relaxed">
+                Anda akan menghapus periode{' '}
+                <strong>
+                  {deletingPeriod.tahun_ajaran} · {deletingPeriod.semester} ({deletingPeriod.type})
+                </strong>
+                . Pastikan tidak ada data nilai yang masih dibutuhkan pada periode tersebut.
+              </p>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setDeletingPeriod(null)}
+                className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-lg"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={deletingSaving}
+                onClick={handleConfirmDeletePeriod}
+                className="inline-flex items-center gap-1.5 px-4 py-2 bg-rose-600 hover:bg-rose-700 disabled:bg-rose-300 text-white text-xs font-semibold rounded-lg"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                {deletingSaving ? 'Menghapus...' : 'Ya, Hapus'}
+              </button>
+            </div>
           </div>
         </div>
       )}
