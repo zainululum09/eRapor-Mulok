@@ -1,7 +1,28 @@
-let authToken: string | null = null;
+const AUTH_TOKEN_KEY = 'erapor_auth_token';
+
+function readStoredToken(): string | null {
+  try {
+    return typeof window !== 'undefined' ? window.localStorage.getItem(AUTH_TOKEN_KEY) : null;
+  } catch {
+    return null;
+  }
+}
+
+let authToken: string | null = readStoredToken();
 
 export function setAuthToken(token: string | null): void {
   authToken = token;
+  try {
+    if (typeof window !== 'undefined') {
+      if (token) {
+        window.localStorage.setItem(AUTH_TOKEN_KEY, token);
+      } else {
+        window.localStorage.removeItem(AUTH_TOKEN_KEY);
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
 }
 
 export function getAuthToken(): string | null {
@@ -157,3 +178,65 @@ export async function uploadWithAuth<T>(
   return apiRequest<T>(url, { method: 'POST', body: fd });
 }
 
+export async function postDownloadWithAuth(
+  url: string,
+  body: unknown,
+  fallbackFilename: string
+): Promise<void> {
+  const headers = new Headers();
+  if (authToken) {
+    headers.set('Authorization', `Bearer ${authToken}`);
+  }
+  headers.set('Content-Type', 'application/json');
+
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(body),
+    });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Koneksi terputus';
+    throw new Error(`Gagal mengunduh file (${msg}).`);
+  }
+
+  if (!res.ok) {
+    const text = await res.text().catch(() => '');
+    let errMsg = `Gagal mengunduh file (${res.status}).`;
+    try {
+      const parsed = JSON.parse(text);
+      if (parsed?.error) errMsg = parsed.error;
+    } catch {
+      // ignore
+    }
+    throw new Error(errMsg);
+  }
+
+  let filename = fallbackFilename;
+  const cd = res.headers.get('Content-Disposition') || '';
+  const utfMatch = cd.match(/filename\*=UTF-8''([^;]+)/i);
+  const plainMatch = cd.match(/filename="?([^";]+)"?/i);
+  if (utfMatch?.[1]) {
+    try {
+      filename = decodeURIComponent(utfMatch[1]);
+    } catch {
+      filename = utfMatch[1];
+    }
+  } else if (plainMatch?.[1]) {
+    filename = plainMatch[1];
+  }
+
+  const blob = await res.blob();
+  const blobUrl = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = blobUrl;
+  link.download = filename;
+  link.style.display = 'none';
+  document.body.appendChild(link);
+  link.click();
+  setTimeout(() => {
+    link.remove();
+    URL.revokeObjectURL(blobUrl);
+  }, 10000);
+}

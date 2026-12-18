@@ -1,27 +1,83 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Download, Plus, Save, Sparkles, Trash2, Upload, X } from 'lucide-react';
-import { apiRequest, downloadWithAuth, uploadWithAuth } from '../api';
+import {
+  ArrowDownUp,
+  Check,
+  Download,
+  FileSpreadsheet,
+  FileText,
+  Save,
+  Sparkles,
+  Upload,
+  X,
+} from 'lucide-react';
+import { apiRequest, downloadAuthenticatedPdf, downloadWithAuth, postDownloadWithAuth, uploadWithAuth } from '../api';
 import {
   AttendanceRecord,
   AuthUser,
   ClassRecord,
   EkskulMaster,
   ExtracurricularRecord,
+  GradeFormat,
   GradeRecord,
   HomeroomNoteRecord,
   PeriodRecord,
   SchoolSetting,
   StudentRecord,
   SubjectRecord,
-  SubSubjectWeightDoc,
 } from '../types';
-import { ekskulPredicateLabelClient } from '../utils/terbilang';
 import { TablePagination } from './TablePagination';
 
 interface HomeroomPageProps {
   mode: 'kehadiran' | 'ekskul' | 'catatan' | 'recap';
   user: AuthUser;
   onNotify: (msg: string, isError?: boolean) => void;
+}
+
+type EkskulSlot = { nama_ekskul: string; nilai: 'A' | 'B' | 'C' | 'D' };
+
+interface ParsedEraporState {
+  fileName: string;
+  sheetName: string;
+  detectedClass?: string;
+  matchedCount: number;
+  totalRows: number;
+  nationalSubjects: string[];
+  scoresByStudent: Record<string, Record<string, number | null>>;
+}
+
+interface LegerSubjectColumn {
+  key: string;
+  subjectId: string;
+  subSubjectId?: string;
+  label: string;
+  shortTitle: string;
+  parentLabel?: string;
+  kkm: number;
+  formatNilai: GradeFormat;
+  isSubMapel: boolean;
+}
+
+interface ComputedLegerRow {
+  no: number;
+  studentId: string;
+  nis: string;
+  nisn: string;
+  nama: string;
+  mulokValues: Record<string, string | number>;
+  nasionalValues: Record<string, string | number>;
+  rataMulok: number | null;
+  rataNasional: number | null;
+  jumlah: number;
+  rataRata: number | null;
+  rank: number;
+}
+
+function makeEmptySlots(): EkskulSlot[] {
+  return [
+    { nama_ekskul: '', nilai: 'B' },
+    { nama_ekskul: '', nilai: 'B' },
+    { nama_ekskul: '', nilai: 'B' },
+  ];
 }
 
 export const HomeroomPage: React.FC<HomeroomPageProps> = ({ mode, user, onNotify }) => {
@@ -34,21 +90,25 @@ export const HomeroomPage: React.FC<HomeroomPageProps> = ({ mode, user, onNotify
 
   const [students, setStudents] = useState<StudentRecord[]>([]);
   const [subjects, setSubjects] = useState<SubjectRecord[]>([]);
+  const [assignedSubjectIds, setAssignedSubjectIds] = useState<string[]>([]);
   const [grades, setGrades] = useState<GradeRecord[]>([]);
-  const [subSubjectWeights, setSubSubjectWeights] = useState<SubSubjectWeightDoc[]>([]);
   const [attForm, setAttForm] = useState<Record<string, { sakit: number; izin: number; tanpa_keterangan: number }>>({});
   const [noteForm, setNoteForm] = useState<Record<string, string>>({});
-  const [ekskuls, setEkskuls] = useState<ExtracurricularRecord[]>([]);
-  const [selectedEkskulIds, setSelectedEkskulIds] = useState<string[]>([]);
+  const [ekskulSlots, setEkskulSlots] = useState<Record<string, EkskulSlot[]>>({});
 
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
 
-  // New ekskul form state
-  const [ekskulStudentId, setEkskulStudentId] = useState('');
-  const [ekskulName, setEkskulName] = useState('');
-  const [ekskulNilai, setEkskulNilai] = useState<'A' | 'B' | 'C' | 'D'>('B');
-  const [ekskulDesc, setEkskulDesc] = useState(ekskulPredicateLabelClient('B'));
+  // Leger Nilai controls
+  const [legerMode, setLegerMode] = useState<'mulok' | 'gabungan'>('mulok');
+  const [sortBy, setSortBy] = useState<'nama' | 'jumlah'>('nama');
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
+  const [mulokWeightPct, setMulokWeightPct] = useState<number>(50);
+  const [eraporData, setEraporData] = useState<ParsedEraporState | null>(null);
+  const [parsingErapor, setParsingErapor] = useState(false);
+  const [exportingLeger, setExportingLeger] = useState<'excel' | 'pdf' | null>(null);
+  const eraporInputRef = useRef<HTMLInputElement | null>(null);
+
   const [noteSuggestions, setNoteSuggestions] = useState<Record<string, string>>({});
   const [loadingBulkAi, setLoadingBulkAi] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -58,6 +118,7 @@ export const HomeroomPage: React.FC<HomeroomPageProps> = ({ mode, user, onNotify
   const ekskulExcelInputRef = useRef<HTMLInputElement | null>(null);
 
   const selectedPeriodId = activePeriod?._id || '';
+  const isAsasActive = activePeriod?.type === 'ASAS';
 
   useEffect(() => {
     Promise.all([
@@ -71,10 +132,6 @@ export const HomeroomPage: React.FC<HomeroomPageProps> = ({ mode, user, onNotify
       setClasses(cList);
       setEkskulMaster(exList);
       setEkskulInputBy(s.ekskul_input_by || 'walikelas');
-      if (exList.length > 0) {
-        setEkskulName(exList[0].nama_ekskul);
-      }
-      setEkskulDesc(ekskulPredicateLabelClient('B'));
     });
   }, []);
 
@@ -93,7 +150,7 @@ export const HomeroomPage: React.FC<HomeroomPageProps> = ({ mode, user, onNotify
     if (!selectedPeriodId || !selectedClassId) return;
     setLoading(true);
     setNoteSuggestions({});
-    setSelectedEkskulIds([]);
+    setEraporData(null);
     setCurrentPage(1);
     apiRequest<{
       students: StudentRecord[];
@@ -102,7 +159,7 @@ export const HomeroomPage: React.FC<HomeroomPageProps> = ({ mode, user, onNotify
       attendances: AttendanceRecord[];
       extracurriculars: ExtracurricularRecord[];
       notes: HomeroomNoteRecord[];
-      subSubjectWeights?: SubSubjectWeightDoc[];
+      assignedSubjectIds?: string[];
     }>(
       `/api/homeroom/data?period_id=${encodeURIComponent(selectedPeriodId)}&kelas_id=${encodeURIComponent(
         selectedClassId
@@ -112,14 +169,12 @@ export const HomeroomPage: React.FC<HomeroomPageProps> = ({ mode, user, onNotify
         setStudents(res.students);
         setSubjects(res.subjects);
         setGrades(res.grades);
-        setEkskuls(res.extracurriculars);
-        setSubSubjectWeights(res.subSubjectWeights || []);
-        if (res.students.length > 0 && !res.students.some((s) => s._id === ekskulStudentId)) {
-          setEkskulStudentId(res.students[0]._id);
-        }
+        setAssignedSubjectIds(res.assignedSubjectIds || []);
 
         const nextAtt: Record<string, { sakit: number; izin: number; tanpa_keterangan: number }> = {};
         const nextNotes: Record<string, string> = {};
+        const nextSlots: Record<string, EkskulSlot[]> = {};
+
         for (const st of res.students) {
           const att = res.attendances.find((a) => String(a.student_id) === String(st._id));
           nextAtt[st._id] = {
@@ -129,9 +184,25 @@ export const HomeroomPage: React.FC<HomeroomPageProps> = ({ mode, user, onNotify
           };
           const note = res.notes.find((n) => String(n.student_id) === String(st._id));
           nextNotes[st._id] = note?.catatan ?? '';
+
+          const stEkskuls = res.extracurriculars
+            .filter((ex) => String(ex.student_id) === String(st._id))
+            .slice(0, 3);
+          const slots = makeEmptySlots();
+          stEkskuls.forEach((ex, i) => {
+            const normNilai = (['A', 'B', 'C', 'D'].includes(String(ex.nilai).toUpperCase())
+              ? String(ex.nilai).toUpperCase()
+              : 'B') as 'A' | 'B' | 'C' | 'D';
+            slots[i] = {
+              nama_ekskul: ex.nama_ekskul || '',
+              nilai: normNilai,
+            };
+          });
+          nextSlots[st._id] = slots;
         }
         setAttForm(nextAtt);
         setNoteForm(nextNotes);
+        setEkskulSlots(nextSlots);
       })
       .catch((err) => onNotify(err instanceof Error ? err.message : 'Gagal memuat data perwalian.', true))
       .finally(() => setLoading(false));
@@ -143,15 +214,304 @@ export const HomeroomPage: React.FC<HomeroomPageProps> = ({ mode, user, onNotify
 
   useEffect(() => {
     setCurrentPage(1);
-    setSelectedEkskulIds([]);
   }, [mode]);
-
-  const syncTemplateDesc = (_nextName: string, nextNilai: 'A' | 'B' | 'C' | 'D') => {
-    setEkskulDesc(ekskulPredicateLabelClient(nextNilai));
-  };
 
   const canEditEkskul =
     ekskulInputBy === 'walikelas' || user.role === 'admin' || user.role === 'kurikulum';
+
+  // Filter mapel untuk Leger sesuai penugasan kelas + nilai yang terisi + jenis periode (ASAS -> Mulok saja)
+  const legerSubjects = useMemo(() => {
+    const assignedSet = new Set(assignedSubjectIds);
+    const gradedSubjectIds = new Set(grades.map((g) => String(g.subject_id)));
+    return subjects.filter((sub) => {
+      if (isAsasActive && !(sub.is_mulok || sub.kelompok === 'Mulok')) {
+        return false;
+      }
+      if (assignedSet.size > 0) {
+        return assignedSet.has(String(sub._id)) || gradedSubjectIds.has(String(sub._id));
+      }
+      return true;
+    });
+  }, [subjects, assignedSubjectIds, grades, isAsasActive]);
+
+  // Ekspansi setiap sub-mapel menjadi kolom tersendiri agar Leger menghitung submapel langsung (bukan rata-rata submapel)
+  const legerColumns: LegerSubjectColumn[] = useMemo(() => {
+    const cols: LegerSubjectColumn[] = [];
+    for (const sub of legerSubjects) {
+      const parentShort = sub.kode_mapel || sub.nama_mapel;
+      if (sub.sub_mapel && sub.sub_mapel.length > 0) {
+        for (const sm of sub.sub_mapel) {
+          const smId = String(sm._id || '');
+          cols.push({
+            key: `${sub._id}::${smId || sm.nama_sub}`,
+            subjectId: sub._id,
+            subSubjectId: smId || undefined,
+            label: `${parentShort} - ${sm.nama_sub}`,
+            shortTitle: sm.nama_sub,
+            parentLabel: parentShort,
+            kkm: Number(sm.kkm ?? sub.kkm),
+            formatNilai: sm.format_nilai || sub.format_nilai,
+            isSubMapel: true,
+          });
+        }
+      } else {
+        cols.push({
+          key: sub._id,
+          subjectId: sub._id,
+          label: parentShort,
+          shortTitle: sub.kode_mapel || sub.nama_mapel.slice(0, 12),
+          kkm: Number(sub.kkm),
+          formatNilai: sub.format_nilai,
+          isSubMapel: false,
+        });
+      }
+    }
+    return cols;
+  }, [legerSubjects]);
+
+  const effectiveLegerMode: 'mulok' | 'sts' | 'gabungan' = isAsasActive
+    ? legerMode
+    : 'sts';
+  const nasionalWeightPct = Math.max(0, Math.min(100, 100 - mulokWeightPct));
+  const isGabunganReady =
+    effectiveLegerMode === 'gabungan' && Boolean(eraporData && eraporData.nationalSubjects.length > 0);
+
+  // Hitung seluruh baris Leger (Jumlah, Rata-rata, Rank, dan Sort) langsung dari tiap mapel / submapel
+  const computedLegerRows: ComputedLegerRow[] = useMemo(() => {
+    const rawRows = students.map((st) => {
+      const mulokValues: Record<string, string | number> = {};
+      let mulokSum = 0;
+      let mulokNumericCount = 0;
+
+      for (const col of legerColumns) {
+        let gradeRec: GradeRecord | undefined;
+        if (col.isSubMapel) {
+          gradeRec = grades.find(
+            (g) =>
+              String(g.student_id) === String(st._id) &&
+              String(g.subject_id) === String(col.subjectId) &&
+              String(g.sub_subject_id || '') === String(col.subSubjectId || '')
+          );
+        } else {
+          gradeRec =
+            grades.find(
+              (g) =>
+                String(g.student_id) === String(st._id) &&
+                String(g.subject_id) === String(col.subjectId) &&
+                !g.sub_subject_id
+            ) ||
+            grades.find(
+              (g) =>
+                String(g.student_id) === String(st._id) &&
+                String(g.subject_id) === String(col.subjectId)
+            );
+        }
+
+        let display: string | number = '-';
+        if (gradeRec) {
+          if (col.formatNilai === 'angka') {
+            if (gradeRec.nilai_angka !== null && gradeRec.nilai_angka !== undefined) {
+              const val = Number(gradeRec.nilai_angka);
+              display = val;
+              mulokSum += val;
+              mulokNumericCount += 1;
+            }
+          } else {
+            display = gradeRec.nilai_huruf || '-';
+          }
+        }
+        mulokValues[col.key] = display;
+      }
+
+      const rataMulok = mulokNumericCount > 0 ? mulokSum / mulokNumericCount : null;
+
+      const nasionalValues: Record<string, string | number> = {};
+      let nasSum = 0;
+      let nasNumericCount = 0;
+      if (isGabunganReady && eraporData) {
+        const studentNas = eraporData.scoresByStudent[st._id] || {};
+        for (const subjLabel of eraporData.nationalSubjects) {
+          const val = studentNas[subjLabel];
+          if (val !== null && val !== undefined && !Number.isNaN(Number(val))) {
+            const num = Number(val);
+            nasionalValues[subjLabel] = num;
+            nasSum += num;
+            nasNumericCount += 1;
+          } else {
+            nasionalValues[subjLabel] = '-';
+          }
+        }
+      }
+      const rataNasional = nasNumericCount > 0 ? nasSum / nasNumericCount : null;
+
+      let jumlah = mulokSum;
+      let rataRata = rataMulok;
+
+      if (isGabunganReady) {
+        jumlah = Number((mulokSum + nasSum).toFixed(2));
+        if (rataMulok !== null && rataNasional !== null) {
+          rataRata = (rataMulok * mulokWeightPct) / 100 + (rataNasional * nasionalWeightPct) / 100;
+        } else if (rataMulok !== null) {
+          rataRata = rataMulok;
+        } else if (rataNasional !== null) {
+          rataRata = rataNasional;
+        } else {
+          rataRata = null;
+        }
+      } else {
+        jumlah = Number(mulokSum.toFixed(2));
+      }
+
+      return {
+        no: 0,
+        studentId: st._id,
+        nis: (st.nis || '').trim() || '-',
+        nisn: (st.nisn || '').trim() || '-',
+        nama: st.nama,
+        mulokValues,
+        nasionalValues,
+        rataMulok,
+        rataNasional,
+        jumlah,
+        rataRata,
+        rank: 0,
+      };
+    });
+
+    // Hitung Rank berdasarkan skor tertinggi (Rata-rata gabungan untuk gabungan, atau Jumlah nilai untuk tunggal)
+    const rankSorted = [...rawRows].sort((a, b) => {
+      const scoreA = isGabunganReady ? a.rataRata ?? -1 : a.jumlah;
+      const scoreB = isGabunganReady ? b.rataRata ?? -1 : b.jumlah;
+      if (scoreB !== scoreA) return scoreB - scoreA;
+      return a.nama.localeCompare(b.nama, 'id');
+    });
+
+    let lastScore: number | null = null;
+    let currentRank = 0;
+    const rankMap = new Map<string, number>();
+    rankSorted.forEach((item, idx) => {
+      const score = Number((isGabunganReady ? item.rataRata ?? 0 : item.jumlah).toFixed(4));
+      if (lastScore === null || score !== lastScore) {
+        currentRank = idx + 1;
+        lastScore = score;
+      }
+      rankMap.set(item.studentId, currentRank);
+    });
+
+    const withRank = rawRows.map((r) => ({ ...r, rank: rankMap.get(r.studentId) || 1 }));
+
+    // Terapkan pengurutan pilihan pengguna
+    withRank.sort((a, b) => {
+      let cmp = 0;
+      if (sortBy === 'nama') {
+        cmp = a.nama.localeCompare(b.nama, 'id');
+      } else {
+        const valA = isGabunganReady ? a.rataRata ?? a.jumlah : a.jumlah;
+        const valB = isGabunganReady ? b.rataRata ?? b.jumlah : b.jumlah;
+        cmp = valA - valB;
+        if (cmp === 0) cmp = a.nama.localeCompare(b.nama, 'id');
+      }
+      return sortDir === 'asc' ? cmp : -cmp;
+    });
+
+    return withRank.map((r, idx) => ({ ...r, no: idx + 1 }));
+  }, [
+    students,
+    legerColumns,
+    grades,
+    isGabunganReady,
+    eraporData,
+    mulokWeightPct,
+    nasionalWeightPct,
+    sortBy,
+    sortDir,
+  ]);
+
+  const handleUploadEraporLeger = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !selectedClassId) return;
+    setParsingErapor(true);
+    try {
+      const res = await uploadWithAuth<Omit<ParsedEraporState, 'fileName'>>('/api/leger/parse-erapor', file, {
+        kelas_id: selectedClassId,
+      });
+      setEraporData({ ...res, fileName: file.name });
+      onNotify(
+        `File eRapor "${file.name}" terbaca (${res.matchedCount}/${res.totalRows} murid cocok, ${res.nationalSubjects.length} mapel nasional).`
+      );
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Gagal membaca file Leger eRapor resmi.', true);
+    } finally {
+      setParsingErapor(false);
+    }
+  };
+
+  const buildLegerPayload = () => {
+    const sortLabel = `${sortBy === 'nama' ? 'Abjad Nama' : 'Jumlah Nilai'} (${
+      sortDir === 'asc' ? 'Ascending' : 'Descending'
+    })`;
+    return {
+      period_id: selectedPeriodId,
+      kelas_id: selectedClassId,
+      mode: effectiveLegerMode,
+      mulokWeightPct,
+      nasionalWeightPct,
+      mulokColumns: legerColumns.map((col) => ({
+        key: col.key,
+        label: col.label,
+        ...(col.isSubMapel ? {} : { kkm: col.kkm }),
+      })),
+      nasionalColumns: isGabunganReady && eraporData
+        ? eraporData.nationalSubjects.map((label) => ({ key: label, label }))
+        : [],
+      rows: computedLegerRows,
+      sortLabel,
+    };
+  };
+
+  const handleExportLegerExcel = async () => {
+    if (!selectedPeriodId || !selectedClassId) return;
+    if (effectiveLegerMode === 'gabungan' && !isGabunganReady) {
+      onNotify('Harap upload file Leger eRapor resmi terlebih dahulu untuk mode Leger Gabungan.', true);
+      return;
+    }
+    setExportingLeger('excel');
+    try {
+      const clsName = allowedClasses.find((c) => c._id === selectedClassId)?.nama_kelas || 'Kelas';
+      await postDownloadWithAuth(
+        '/api/leger/excel',
+        buildLegerPayload(),
+        `Leger_Nilai_${clsName.replace(/[^a-zA-Z0-9_-]/g, '_')}.xlsx`
+      );
+      onNotify('Leger Nilai Excel berhasil diunduh.');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Gagal mengekspor Leger Excel.', true);
+    } finally {
+      setExportingLeger(null);
+    }
+  };
+
+  const handleExportLegerPdf = async () => {
+    if (!selectedPeriodId || !selectedClassId) return;
+    if (effectiveLegerMode === 'gabungan' && !isGabunganReady) {
+      onNotify('Harap upload file Leger eRapor resmi terlebih dahulu untuk mode Leger Gabungan.', true);
+      return;
+    }
+    setExportingLeger('pdf');
+    try {
+      const res = await apiRequest<{ fileId: string; filename: string }>('/api/leger/pdf', {
+        method: 'POST',
+        body: JSON.stringify(buildLegerPayload()),
+      });
+      await downloadAuthenticatedPdf(res.fileId, res.filename, false);
+      onNotify(`Leger Nilai PDF (${res.filename}) berhasil diunduh.`);
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Gagal membuat Leger PDF.', true);
+    } finally {
+      setExportingLeger(null);
+    }
+  };
 
   const saveAttendance = async () => {
     if (!selectedPeriodId) return;
@@ -191,6 +551,43 @@ export const HomeroomPage: React.FC<HomeroomPageProps> = ({ mode, user, onNotify
     } finally {
       setSaving(false);
     }
+  };
+
+  const saveEkskulsBulk = async () => {
+    if (!selectedPeriodId || !selectedClassId) return;
+    setSaving(true);
+    try {
+      const items = students.map((st) => ({
+        student_id: st._id,
+        slots: (ekskulSlots[st._id] || makeEmptySlots()).map((s) => ({
+          nama_ekskul: s.nama_ekskul,
+          nilai: s.nilai,
+        })),
+      }));
+      const res = await apiRequest<{ message: string }>('/api/homeroom/extracurricular/bulk', {
+        method: 'POST',
+        body: JSON.stringify({ period_id: selectedPeriodId, kelas_id: selectedClassId, items }),
+      });
+      onNotify(res.message);
+      loadHomeroomData();
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Gagal menyimpan nilai ekstrakurikuler.', true);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const updateStudentEkskulSlot = (
+    studentId: string,
+    slotIndex: number,
+    patch: Partial<EkskulSlot>
+  ) => {
+    setEkskulSlots((prev) => {
+      const current = [...(prev[studentId] || makeEmptySlots())];
+      while (current.length < 3) current.push({ nama_ekskul: '', nilai: 'B' });
+      current[slotIndex] = { ...current[slotIndex], ...patch };
+      return { ...prev, [studentId]: current };
+    });
   };
 
   const handleBulkSuggestNoteAi = async () => {
@@ -234,52 +631,16 @@ export const HomeroomPage: React.FC<HomeroomPageProps> = ({ mode, user, onNotify
     });
   };
 
-  const addEkskul = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!ekskulStudentId || !ekskulName || !selectedPeriodId) return;
-    try {
-      const created = await apiRequest<ExtracurricularRecord>('/api/homeroom/extracurricular', {
-        method: 'POST',
-        body: JSON.stringify({
-          period_id: selectedPeriodId,
-          kelas_id: selectedClassId,
-          student_id: ekskulStudentId,
-          nama_ekskul: ekskulName,
-          nilai: ekskulNilai,
-          keterangan: ekskulDesc.slice(0, 120),
-        }),
-      });
-      setEkskuls((prev) => [...prev, created]);
-      onNotify('Ekstrakurikuler murid ditambahkan.');
-    } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Gagal menambah ekskul.', true);
-    }
-  };
-
-  const handleDeleteSelectedEkskul = async () => {
-    if (selectedEkskulIds.length === 0) return;
-    try {
-      await Promise.all(
-        selectedEkskulIds.map((id) => apiRequest(`/api/homeroom/extracurricular/${id}`, { method: 'DELETE' }))
-      );
-      setEkskuls((prev) => prev.filter((e) => !selectedEkskulIds.includes(e._id)));
-      onNotify(`${selectedEkskulIds.length} data ekstrakurikuler dihapus.`);
-      setSelectedEkskulIds([]);
-    } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Gagal menghapus ekskul.', true);
-    }
-  };
-
-  const activeItems = mode === 'ekskul' ? ekskuls : students;
-  const totalPages = Math.max(1, Math.ceil(activeItems.length / pageSize));
+  const totalItems = mode === 'recap' ? computedLegerRows.length : students.length;
+  const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
   const safePage = Math.min(currentPage, totalPages);
   const pagedStudents = useMemo(
     () => students.slice((safePage - 1) * pageSize, safePage * pageSize),
     [students, safePage, pageSize]
   );
-  const pagedEkskuls = useMemo(
-    () => ekskuls.slice((safePage - 1) * pageSize, safePage * pageSize),
-    [ekskuls, safePage, pageSize]
+  const pagedLegerRows = useMemo(
+    () => computedLegerRows.slice((safePage - 1) * pageSize, safePage * pageSize),
+    [computedLegerRows, safePage, pageSize]
   );
 
   const handleDownloadAttendanceTemplate = async () => {
@@ -317,16 +678,16 @@ export const HomeroomPage: React.FC<HomeroomPageProps> = ({ mode, user, onNotify
   };
 
   const handleDownloadEkskulTemplate = async () => {
-    if (!selectedPeriodId || !selectedClassId || !ekskulName) return;
+    if (!selectedPeriodId || !selectedClassId) return;
     try {
-      const safeName = ekskulName.replace(/[^a-zA-Z0-9_-]/g, '_');
+      const clsName = allowedClasses.find((c) => c._id === selectedClassId)?.nama_kelas || 'Kelas';
       await downloadWithAuth(
-        `/api/ekskul/excel-template?period_id=${encodeURIComponent(selectedPeriodId)}&nama_ekskul=${encodeURIComponent(
-          ekskulName
-        )}&kelas_id=${encodeURIComponent(selectedClassId)}`,
-        `Template_Ekskul_${safeName}.xlsx`
+        `/api/ekskul/excel-template?period_id=${encodeURIComponent(selectedPeriodId)}&kelas_id=${encodeURIComponent(
+          selectedClassId
+        )}`,
+        `Template_Ekskul_Wali_${clsName.replace(/[^a-zA-Z0-9_-]/g, '_')}.xlsx`
       );
-      onNotify(`Template Excel ekskul ${ekskulName} (1 sheet) berhasil diunduh.`);
+      onNotify('Template Excel ekstrakurikuler (maks. 3 ekskul + dropdown nama ekskul & nilai) berhasil diunduh.');
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Gagal mengunduh template ekskul.', true);
     }
@@ -335,12 +696,11 @@ export const HomeroomPage: React.FC<HomeroomPageProps> = ({ mode, user, onNotify
   const handleImportEkskulExcel = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
-    if (!file || !selectedPeriodId || !selectedClassId || !ekskulName) return;
+    if (!file || !selectedPeriodId || !selectedClassId) return;
     setImportingExcel(true);
     try {
       const res = await uploadWithAuth<{ message: string }>('/api/ekskul/excel-import', file, {
         period_id: selectedPeriodId,
-        nama_ekskul: ekskulName,
         kelas_id: selectedClassId,
       });
       onNotify(res.message);
@@ -354,7 +714,7 @@ export const HomeroomPage: React.FC<HomeroomPageProps> = ({ mode, user, onNotify
 
   if (allowedClasses.length === 0) {
     return (
-      <div className="bg-white border border-slate-200 rounded-xl p-8 text-center text-sm text-slate-600">
+      <div className="bg-white border border-emerald-200 rounded-xl p-8 text-center text-sm text-slate-600">
         Akun Anda belum ditugaskan sebagai Wali Kelas pada rombel manapun. Hubungi Kurikulum untuk menetapkan Wali Kelas.
       </div>
     );
@@ -363,7 +723,7 @@ export const HomeroomPage: React.FC<HomeroomPageProps> = ({ mode, user, onNotify
   return (
     <div className="space-y-5">
       {/* Toolbar: Periode Aktif (Read-only) + Kelas Perwalian */}
-      <div className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col md:flex-row md:items-end justify-between gap-4">
+      <div className="bg-white border border-emerald-200/80 rounded-xl p-5 flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 flex-1 max-w-2xl">
           <div>
             <label className="block text-xs font-medium text-slate-600 mb-1">Periode Rapor (Aktif)</label>
@@ -378,7 +738,7 @@ export const HomeroomPage: React.FC<HomeroomPageProps> = ({ mode, user, onNotify
             <select
               value={selectedClassId}
               onChange={(e) => setSelectedClassId(e.target.value)}
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-sky-500"
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
             >
               {allowedClasses.map((c) => (
                 <option key={c._id} value={c._id}>
@@ -391,129 +751,419 @@ export const HomeroomPage: React.FC<HomeroomPageProps> = ({ mode, user, onNotify
       </div>
 
       {loading ? (
-        <div className="bg-white border border-slate-200 rounded-xl p-8 text-center text-sm text-slate-500">
+        <div className="bg-white border border-emerald-200/80 rounded-xl p-8 text-center text-sm text-slate-500">
           Memuat data kelas...
         </div>
       ) : mode === 'recap' ? (
-        /* REKAP NILAI MATRIX */
-        <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-          <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
-            <div>
-              <h3 className="text-base font-semibold text-slate-900">Rekap Nilai Seluruh Mata Pelajaran</h3>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Menampilkan nilai murid pada periode aktif untuk pengecekan kelengkapan sebelum cetak PDF.
-              </p>
+        /* REKAP & GENERATOR LEGER NILAI KELAS */
+        <div className="space-y-5">
+          {/* Control Panel Leger Nilai */}
+          <div className="bg-white border border-emerald-200/80 rounded-xl p-5 space-y-4">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">Generator Leger Nilai &amp; Rekapitulasi Kelas</h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Atur urutan peringkat, persentase gabungan (saat ASAS), lalu ekspor Leger Nilai berformat Tahoma ke Excel atau PDF.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleExportLegerExcel}
+                  disabled={
+                    exportingLeger !== null ||
+                    students.length === 0 ||
+                    (effectiveLegerMode === 'gabungan' && !isGabunganReady)
+                  }
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#059669] hover:bg-[#047857] disabled:bg-slate-300 text-white text-xs font-semibold rounded-lg transition-colors whitespace-nowrap"
+                >
+                  <FileSpreadsheet className="w-4 h-4" />
+                  {exportingLeger === 'excel' ? 'Membuat Excel...' : 'Download Leger Excel'}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExportLegerPdf}
+                  disabled={
+                    exportingLeger !== null ||
+                    students.length === 0 ||
+                    (effectiveLegerMode === 'gabungan' && !isGabunganReady)
+                  }
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#0c4a36] hover:bg-[#065f46] disabled:bg-slate-300 text-white text-xs font-semibold rounded-lg transition-colors whitespace-nowrap"
+                >
+                  <FileText className="w-4 h-4" />
+                  {exportingLeger === 'pdf' ? 'Membuat PDF...' : 'Download Leger PDF'}
+                </button>
+              </div>
             </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-4 pt-3 border-t border-slate-100 items-end">
+              {isAsasActive && (
+                <div className="md:col-span-4">
+                  <label className="block text-xs font-medium text-slate-600 mb-1">Pilihan Jenis Leger (ASAS)</label>
+                  <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 rounded-lg">
+                    <button
+                      type="button"
+                      onClick={() => setLegerMode('mulok')}
+                      className={`px-2.5 py-1.5 text-xs font-semibold rounded-md transition-colors ${
+                        legerMode === 'mulok'
+                          ? 'bg-[#0c4a36] text-white shadow-2xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      Leger Mulok Saja
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setLegerMode('gabungan')}
+                      className={`px-2.5 py-1.5 text-xs font-semibold rounded-md transition-colors ${
+                        legerMode === 'gabungan'
+                          ? 'bg-[#0c4a36] text-white shadow-2xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      Gabungan + eRapor
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <div className={isAsasActive ? 'md:col-span-4' : 'md:col-span-6'}>
+                <label className="block text-xs font-medium text-slate-600 mb-1">Urutkan Berdasarkan</label>
+                <select
+                  value={sortBy}
+                  onChange={(e) => setSortBy(e.target.value as 'nama' | 'jumlah')}
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                >
+                  <option value="nama">Abjad Nama Murid</option>
+                  <option value="jumlah">Jumlah Nilai / Skor Tertinggi</option>
+                </select>
+              </div>
+
+              <div className={isAsasActive ? 'md:col-span-4' : 'md:col-span-6'}>
+                <label className="block text-xs font-medium text-slate-600 mb-1">Arah Urutan</label>
+                <button
+                  type="button"
+                  onClick={() => setSortDir((prev) => (prev === 'asc' ? 'desc' : 'asc'))}
+                  className="w-full inline-flex items-center justify-between px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white hover:bg-emerald-50/60 text-slate-800 font-medium"
+                >
+                  <span>{sortDir === 'asc' ? 'Ascending (Naik / A → Z)' : 'Descending (Turun / Besar → Kecil)'}</span>
+                  <ArrowDownUp className="w-4 h-4 text-[#0c4a36]" />
+                </button>
+              </div>
+            </div>
+
+            {/* Form Upload Leger eRapor Resmi & Pengaturan Persentase Gabungan saat ASAS */}
+            {isAsasActive && legerMode === 'gabungan' && (
+              <div className="mt-2 p-4 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-3">
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                  <div>
+                    <div className="text-sm font-bold text-[#0c4a36]">
+                      Integrasi File Leger eRapor Resmi (Wajib untuk Leger Gabungan)
+                    </div>
+                    <p className="text-xs text-slate-600 mt-0.5">
+                      Unggah file Excel leger nilai dari eRapor resmi agar sistem otomatis menggabungkan mata pelajaran Nasional dengan nilai Mulok.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => eraporInputRef.current?.click()}
+                      disabled={parsingErapor}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#d97706] hover:bg-amber-700 disabled:bg-slate-300 text-white text-xs font-semibold rounded-lg whitespace-nowrap"
+                    >
+                      <Upload className="w-4 h-4" />
+                      {parsingErapor
+                        ? 'Membaca File...'
+                        : eraporData
+                        ? 'Ganti File Leger eRapor'
+                        : 'Upload Leger eRapor Resmi (.xlsx)'}
+                    </button>
+                    <input
+                      ref={eraporInputRef}
+                      type="file"
+                      accept=".xlsx,.xls"
+                      className="hidden"
+                      onChange={handleUploadEraporLeger}
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3 items-end pt-2 border-t border-emerald-200/70">
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">Bobot Nilai Mulok (%)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      value={mulokWeightPct}
+                      onChange={(e) => setMulokWeightPct(Math.max(0, Math.min(100, Number(e.target.value || 0))))}
+                      className="w-full px-3 py-2 text-sm font-mono-tabular font-semibold border border-emerald-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">Bobot eRapor Resmi (%)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      value={nasionalWeightPct}
+                      onChange={(e) =>
+                        setMulokWeightPct(100 - Math.max(0, Math.min(100, Number(e.target.value || 0))))
+                      }
+                      className="w-full px-3 py-2 text-sm font-mono-tabular font-semibold border border-emerald-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                    />
+                  </div>
+                  <div className="text-xs">
+                    {eraporData ? (
+                      <div className="p-2.5 rounded-lg bg-white border border-emerald-200 text-emerald-900">
+                        <div className="font-semibold truncate">{eraporData.fileName}</div>
+                        <div className="text-slate-600 mt-0.5">
+                          Sheet: <strong>{eraporData.sheetName}</strong>
+                          {eraporData.detectedClass ? (
+                            <> · Kelas: <strong>{eraporData.detectedClass}</strong></>
+                          ) : null}{' '}
+                          · {eraporData.matchedCount}/{eraporData.totalRows} murid · {eraporData.nationalSubjects.length} mapel nasional
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 font-medium">
+                        Belum ada file Leger eRapor resmi yang diunggah.
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-xs">
-              <thead>
-                <tr className="bg-gradient-to-r from-[#0284c7] to-[#0369a1] text-white text-xs font-semibold">
-                  <th className="px-3 py-2.5 text-center w-10 sticky left-0 bg-[#0284c7] z-10">No</th>
-                  <th className="px-3 py-2.5 text-left min-w-[180px] sticky left-10 bg-[#0284c7] z-10">Nama Murid</th>
-                  {subjects.map((sub) => (
-                    <th key={sub._id} className="px-2.5 py-2.5 text-center min-w-[80px]" title={sub.nama_mapel}>
-                      <div>{sub.kode_mapel || sub.nama_mapel.slice(0, 8)}</div>
-                      <div className="text-[10px] font-normal text-sky-100">KKM {sub.kkm}</div>
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200/80">
-                {pagedStudents.map((st, idx) => {
-                  const rowNum = (safePage - 1) * pageSize + idx + 1;
-                  return (
-                    <tr key={st._id} className="group odd:bg-white even:bg-slate-50 hover:bg-sky-50/75 transition-colors">
-                      <td className="px-3 py-2.5 text-center font-mono-tabular text-slate-500 sticky left-0 group-odd:bg-white group-even:bg-slate-50 group-hover:bg-sky-50">
-                        {rowNum}
+
+          {/* Tabel Pratinjau Leger (Font Tahoma, Header Berwarna Bold Center) */}
+          <div className="bg-white border border-emerald-200/80 rounded-xl overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">
+                  {effectiveLegerMode === 'gabungan'
+                    ? `Pratinjau Leger Gabungan (${mulokWeightPct}% Mulok + ${nasionalWeightPct}% eRapor Resmi)`
+                    : isAsasActive
+                    ? 'Pratinjau Leger Nilai Muatan Lokal (Mulok)'
+                    : 'Pratinjau Leger Nilai STS'}
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Tabel menggunakan font Tahoma lengkap dengan kolom Jumlah, Rata-rata, dan Rank.
+                </p>
+              </div>
+            </div>
+            <div className="overflow-x-auto" style={{ fontFamily: 'Tahoma, Geneva, Verdana, sans-serif' }}>
+              <table className="w-full text-xs border-collapse">
+                <thead>
+                  {isGabunganReady && eraporData ? (
+                    <>
+                      <tr>
+                        <th
+                          rowSpan={2}
+                          className="px-3 py-2.5 text-center font-bold text-white bg-[#0c4a36] border border-emerald-900 w-10 sticky left-0 z-20"
+                        >
+                          No
+                        </th>
+                        <th
+                          rowSpan={2}
+                          className="px-3 py-2.5 text-center font-bold text-white bg-[#0c4a36] border border-emerald-900 min-w-[96px]"
+                        >
+                          NIS
+                        </th>
+                        <th
+                          rowSpan={2}
+                          className="px-3 py-2.5 text-center font-bold text-white bg-[#0c4a36] border border-emerald-900 min-w-[106px]"
+                        >
+                          NISN
+                        </th>
+                        <th
+                          rowSpan={2}
+                          className="px-3 py-2.5 text-center font-bold text-white bg-[#0c4a36] border border-emerald-900 min-w-[180px]"
+                        >
+                          Nama Murid
+                        </th>
+                        <th
+                          colSpan={legerColumns.length + 1}
+                          className="px-3 py-2 text-center font-bold text-white bg-[#065f46] border border-emerald-800"
+                        >
+                          Muatan Lokal (Bobot {mulokWeightPct}%)
+                        </th>
+                        <th
+                          colSpan={eraporData.nationalSubjects.length + 1}
+                          className="px-3 py-2 text-center font-bold text-white bg-[#1e3a8a] border border-blue-900"
+                        >
+                          Muatan Nasional eRapor Resmi (Bobot {nasionalWeightPct}%)
+                        </th>
+                        <th
+                          colSpan={3}
+                          className="px-3 py-2 text-center font-bold text-white bg-[#b45309] border border-amber-800"
+                        >
+                          Rekapitulasi Gabungan
+                        </th>
+                      </tr>
+                      <tr>
+                        {legerColumns.map((col) => (
+                          <th
+                            key={col.key}
+                            className="px-2.5 py-2 text-center font-bold text-white bg-[#047857] border border-emerald-800 min-w-[88px]"
+                            title={col.label}
+                          >
+                            <div>{col.shortTitle}</div>
+                            <div className="text-[10px] font-normal text-amber-200">
+                              {col.isSubMapel ? col.parentLabel : `KKM ${col.kkm}`}
+                            </div>
+                          </th>
+                        ))}
+                        <th className="px-2.5 py-2 text-center font-bold text-white bg-[#064e3b] border border-emerald-900 min-w-[76px]">
+                          Rata Mulok
+                        </th>
+                        {eraporData.nationalSubjects.map((subjLabel) => (
+                          <th
+                            key={subjLabel}
+                            className="px-2.5 py-2 text-center font-bold text-white bg-[#1d4ed8] border border-blue-800 min-w-[82px]"
+                          >
+                            {subjLabel}
+                          </th>
+                        ))}
+                        <th className="px-2.5 py-2 text-center font-bold text-white bg-[#1e40af] border border-blue-900 min-w-[76px]">
+                          Rata Nas.
+                        </th>
+                        <th className="px-2.5 py-2 text-center font-bold text-white bg-[#d97706] border border-amber-700 min-w-[72px]">
+                          Jumlah
+                        </th>
+                        <th className="px-2.5 py-2 text-center font-bold text-white bg-[#d97706] border border-amber-700 min-w-[76px]">
+                          Rata-rata
+                        </th>
+                        <th className="px-2.5 py-2 text-center font-bold text-white bg-[#b45309] border border-amber-800 min-w-[58px]">
+                          Rank
+                        </th>
+                      </tr>
+                    </>
+                  ) : (
+                    <tr>
+                      <th className="px-3 py-2.5 text-center font-bold text-white bg-[#0c4a36] border border-emerald-900 w-10 sticky left-0 z-20">
+                        No
+                      </th>
+                      <th className="px-3 py-2.5 text-center font-bold text-white bg-[#0c4a36] border border-emerald-900 min-w-[96px]">
+                        NIS
+                      </th>
+                      <th className="px-3 py-2.5 text-center font-bold text-white bg-[#0c4a36] border border-emerald-900 min-w-[106px]">
+                        NISN
+                      </th>
+                      <th className="px-3 py-2.5 text-center font-bold text-white bg-[#0c4a36] border border-emerald-900 min-w-[180px]">
+                        Nama Murid
+                      </th>
+                      {legerColumns.map((col) => (
+                        <th
+                          key={col.key}
+                          className="px-2.5 py-2.5 text-center font-bold text-white bg-[#065f46] border border-emerald-800 min-w-[88px]"
+                          title={col.label}
+                        >
+                          <div>{col.shortTitle}</div>
+                          <div className="text-[10px] font-normal text-amber-200">
+                            {col.isSubMapel ? col.parentLabel : `KKM ${col.kkm}`}
+                          </div>
+                        </th>
+                      ))}
+                      <th className="px-2.5 py-2.5 text-center font-bold text-white bg-[#b45309] border border-amber-800 min-w-[76px]">
+                        Jumlah
+                      </th>
+                      <th className="px-2.5 py-2.5 text-center font-bold text-white bg-[#b45309] border border-amber-800 min-w-[80px]">
+                        Rata-rata
+                      </th>
+                      <th className="px-2.5 py-2.5 text-center font-bold text-white bg-[#d97706] border border-amber-800 min-w-[60px]">
+                        Rank
+                      </th>
+                    </tr>
+                  )}
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {pagedLegerRows.map((row) => (
+                    <tr key={row.studentId} className="group odd:bg-white even:bg-emerald-50/35 hover:bg-emerald-50/80">
+                      <td className="px-3 py-2 text-center font-mono-tabular text-slate-600 border border-slate-200 sticky left-0 group-odd:bg-white group-even:bg-emerald-50/95">
+                        {row.no}
                       </td>
-                      <td className="px-3 py-2.5 font-medium text-slate-900 sticky left-10 group-odd:bg-white group-even:bg-slate-50 group-hover:bg-sky-50 whitespace-nowrap">
-                        {st.nama}
+                      <td className="px-3 py-2 text-center font-mono-tabular text-slate-600 border border-slate-200 whitespace-nowrap">
+                        {row.nis}
                       </td>
-                      {subjects.map((sub) => {
-                        const matches = grades.filter(
-                          (g) => String(g.student_id) === String(st._id) && String(g.subject_id) === String(sub._id)
-                        );
-                        let display = '-';
-                        if (matches.length > 0) {
-                          if (sub.sub_mapel.length > 0) {
-                            const weightDoc = subSubjectWeights.find(
-                              (w) => String(w.subject_id) === String(sub._id)
-                            );
-                            const weightMap = new Map(
-                              (weightDoc?.weights || []).map((w) => [String(w.sub_subject_id), Number(w.bobot) || 0])
-                            );
-                            const defaultWeight = 100 / sub.sub_mapel.length;
-                            let weightedSum = 0;
-                            let totalUsedWeight = 0;
-                            for (const sm of sub.sub_mapel) {
-                              const sg = matches.find((m) => String(m.sub_subject_id || '') === String(sm._id));
-                              if (sg && sg.nilai_angka !== null && sg.nilai_angka !== undefined) {
-                                const bobot = weightMap.has(String(sm._id))
-                                  ? (weightMap.get(String(sm._id)) as number)
-                                  : defaultWeight;
-                                weightedSum += Number(sg.nilai_angka) * bobot;
-                                totalUsedWeight += bobot;
-                              }
-                            }
-                            if (totalUsedWeight > 0) {
-                              display = String(Math.round(weightedSum / totalUsedWeight));
-                            } else {
-                              const nums = matches
-                                .map((m) => m.nilai_angka)
-                                .filter((v): v is number => v !== null && v !== undefined);
-                              display =
-                                nums.length > 0 ? String(Math.round(nums.reduce((a, b) => a + b, 0) / nums.length)) : '-';
-                            }
-                          } else if (sub.format_nilai === 'angka') {
-                            display =
-                              matches[0].nilai_angka !== null && matches[0].nilai_angka !== undefined
-                                ? String(matches[0].nilai_angka)
-                                : '-';
-                          } else {
-                            display = matches[0].nilai_huruf || '-';
-                          }
-                        }
-                        const below = display !== '-' && !Number.isNaN(Number(display)) && Number(display) < sub.kkm;
+                      <td className="px-3 py-2 text-center font-mono-tabular text-slate-600 border border-slate-200 whitespace-nowrap">
+                        {row.nisn}
+                      </td>
+                      <td className="px-3 py-2 font-bold text-slate-900 border border-slate-200 whitespace-nowrap">
+                        {row.nama}
+                      </td>
+                      {legerColumns.map((col) => {
+                        const val = row.mulokValues[col.key] ?? '-';
+                        const below = val !== '-' && !Number.isNaN(Number(val)) && Number(val) < col.kkm;
                         return (
                           <td
-                            key={sub._id}
-                            className={`px-2.5 py-2.5 text-center font-mono-tabular ${
-                              below ? 'text-amber-700 font-semibold bg-amber-50/40' : 'text-slate-700'
+                            key={col.key}
+                            className={`px-2.5 py-2 text-center font-mono-tabular border border-slate-200 ${
+                              below ? 'text-amber-700 font-bold bg-amber-50/60' : 'text-slate-700'
                             }`}
                           >
-                            {display}
+                            {val}
                           </td>
                         );
                       })}
+                      {isGabunganReady && eraporData && (
+                        <>
+                          <td className="px-2.5 py-2 text-center font-mono-tabular font-bold text-[#0c4a36] bg-emerald-50/50 border border-slate-200">
+                            {row.rataMulok !== null ? row.rataMulok.toFixed(2) : '-'}
+                          </td>
+                          {eraporData.nationalSubjects.map((subjLabel) => {
+                            const val = row.nasionalValues[subjLabel] ?? '-';
+                            return (
+                              <td
+                                key={subjLabel}
+                                className="px-2.5 py-2 text-center font-mono-tabular text-slate-700 border border-slate-200"
+                              >
+                                {val}
+                              </td>
+                            );
+                          })}
+                          <td className="px-2.5 py-2 text-center font-mono-tabular font-bold text-blue-800 bg-blue-50/40 border border-slate-200">
+                            {row.rataNasional !== null ? row.rataNasional.toFixed(2) : '-'}
+                          </td>
+                        </>
+                      )}
+                      <td className="px-2.5 py-2 text-center font-mono-tabular font-bold text-slate-900 border border-slate-200">
+                        {row.jumlah}
+                      </td>
+                      <td className="px-2.5 py-2 text-center font-mono-tabular font-bold text-slate-900 border border-slate-200">
+                        {row.rataRata !== null ? row.rataRata.toFixed(2) : '-'}
+                      </td>
+                      <td className="px-2.5 py-2 text-center font-mono-tabular font-bold text-amber-900 bg-amber-50 border border-slate-200">
+                        {row.rank}
+                      </td>
                     </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <TablePagination
+              totalItems={computedLegerRows.length}
+              currentPage={safePage}
+              pageSize={pageSize}
+              onPageChange={setCurrentPage}
+              onPageSizeChange={setPageSize}
+              itemLabel="murid"
+            />
           </div>
-          <TablePagination
-            totalItems={students.length}
-            currentPage={safePage}
-            pageSize={pageSize}
-            onPageChange={setCurrentPage}
-            onPageSizeChange={setPageSize}
-            itemLabel="murid"
-          />
         </div>
       ) : mode === 'kehadiran' ? (
-        <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+        <div className="bg-white border border-emerald-200/80 rounded-xl overflow-hidden">
           <div className="px-5 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
               <h3 className="text-base font-semibold text-slate-900">Input Ketidakhadiran Murid</h3>
-              <p className="text-xs text-slate-500 mt-0.5">Masukkan jumlah hari Sakit, Izin, dan Tanpa Keterangan secara langsung atau via Excel (1 sheet).</p>
+              <p className="text-xs text-slate-500 mt-0.5">Masukkan jumlah hari Sakit, Izin, dan Tanpa Keterangan secara langsung atau via Excel (1 sheet + Petunjuk Pengisian).</p>
             </div>
             <div className="flex flex-wrap items-center gap-2 shrink-0">
               <button
                 type="button"
                 onClick={handleDownloadAttendanceTemplate}
                 disabled={students.length === 0}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 text-white text-xs font-semibold rounded-lg whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#059669] hover:bg-[#047857] disabled:bg-slate-300 text-white text-xs font-semibold rounded-lg whitespace-nowrap"
               >
                 <Download className="w-3.5 h-3.5" />
                 Template Excel
@@ -522,7 +1172,7 @@ export const HomeroomPage: React.FC<HomeroomPageProps> = ({ mode, user, onNotify
                 type="button"
                 onClick={() => attExcelInputRef.current?.click()}
                 disabled={importingExcel || students.length === 0}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-teal-600 hover:bg-teal-700 disabled:bg-slate-300 text-white text-xs font-semibold rounded-lg whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#d97706] hover:bg-amber-700 disabled:bg-slate-300 text-white text-xs font-semibold rounded-lg whitespace-nowrap"
               >
                 <Upload className="w-3.5 h-3.5" />
                 {importingExcel ? 'Mengimpor...' : 'Import Excel'}
@@ -538,7 +1188,7 @@ export const HomeroomPage: React.FC<HomeroomPageProps> = ({ mode, user, onNotify
                 type="button"
                 onClick={saveAttendance}
                 disabled={saving}
-                className="inline-flex items-center gap-2 px-4 py-2 bg-[#0088ff] hover:bg-sky-600 text-white text-xs font-semibold rounded-lg whitespace-nowrap"
+                className="inline-flex items-center gap-2 px-4 py-2 bg-[#0c4a36] hover:bg-[#065f46] text-white text-xs font-semibold rounded-lg whitespace-nowrap"
               >
                 <Save className="w-4 h-4" />
                 {saving ? 'Menyimpan...' : 'Simpan Kehadiran'}
@@ -548,7 +1198,7 @@ export const HomeroomPage: React.FC<HomeroomPageProps> = ({ mode, user, onNotify
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="bg-gradient-to-r from-[#0284c7] to-[#0369a1] text-white text-xs font-semibold text-left">
+                <tr className="bg-gradient-to-r from-[#0c4a36] to-[#065f46] text-white text-xs font-semibold text-left">
                   <th className="px-4 py-3 w-12 text-center">No</th>
                   <th className="px-4 py-3">Nama Murid</th>
                   <th className="px-4 py-3 w-36 text-center">Sakit (hari)</th>
@@ -561,7 +1211,7 @@ export const HomeroomPage: React.FC<HomeroomPageProps> = ({ mode, user, onNotify
                   const rowNum = (safePage - 1) * pageSize + idx + 1;
                   const row = attForm[st._id] || { sakit: 0, izin: 0, tanpa_keterangan: 0 };
                   return (
-                    <tr key={st._id} className="odd:bg-white even:bg-slate-50/80 hover:bg-sky-50/75 transition-colors">
+                    <tr key={st._id} className="odd:bg-white even:bg-emerald-50/35 hover:bg-emerald-50/75 transition-colors">
                       <td className="px-4 py-2.5 text-center font-mono-tabular text-slate-500">{rowNum}</td>
                       <td className="px-4 py-2.5 font-medium text-slate-900">{st.nama}</td>
                       {(['sakit', 'izin', 'tanpa_keterangan'] as const).map((field) => (
@@ -576,7 +1226,7 @@ export const HomeroomPage: React.FC<HomeroomPageProps> = ({ mode, user, onNotify
                                 [st._id]: { ...row, [field]: Math.max(0, Number(e.target.value || 0)) },
                               }))
                             }
-                            className="w-24 px-2.5 py-1.5 text-center text-sm font-mono-tabular border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-sky-500"
+                            className="w-24 px-2.5 py-1.5 text-center text-sm font-mono-tabular border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
                           />
                         </td>
                       ))}
@@ -596,35 +1246,38 @@ export const HomeroomPage: React.FC<HomeroomPageProps> = ({ mode, user, onNotify
           />
         </div>
       ) : mode === 'ekskul' ? (
-        <div className="space-y-5">
-          {!canEditEkskul ? (
-            <div className="bg-sky-50 border border-sky-200 rounded-xl p-5 text-sm text-sky-900">
-              <strong>Mode Penilai Pembina / Koordinator Ekskul Aktif:</strong> Penginputan nilai dan deskripsi ekstrakurikuler saat ini ditugaskan kepada Pembina / Koordinator Ekskul. Data yang sudah diinput tetap tampil di tabel bawah ini untuk keperluan cetak rapor.
+        /* INPUT NILAI EKSKUL INLINE TABLE (MAKS. 3 EKSKUL PER MURID + TEMPLATE DROPDOWN EXCEL) */
+        <div className="space-y-4">
+          {!canEditEkskul && (
+            <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 text-sm text-amber-900">
+              <strong>Mode Penilai Pembina / Koordinator Ekskul Aktif:</strong> Penginputan nilai ekstrakurikuler saat ini diatur untuk Pembina / Koordinator Ekskul. Data pada tabel di bawah bersifat hanya-baca bagi Wali Kelas.
             </div>
-          ) : (
-            <form onSubmit={addEkskul} className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div>
-                  <h3 className="text-base font-semibold text-slate-900">Tambah Kegiatan Ekstrakurikuler Murid</h3>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Pilih ekstrakurikuler lalu tambahkan manual atau unduh/impor Excel (1 sheet) untuk ekskul terpilih.
-                  </p>
-                </div>
+          )}
+
+          <div className="bg-white border border-emerald-200/80 rounded-xl overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">Input Nilai Ekstrakurikuler Murid (Maks. 3 Ekskul)</h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Pilih maksimal 3 kegiatan ekstrakurikuler dan nilai predikat (A–D) langsung pada tabel, atau unduh Template Excel yang memuat dropdown daftar ekskul &amp; nilai.
+                </p>
+              </div>
+              {canEditEkskul && (
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
                   <button
                     type="button"
                     onClick={handleDownloadEkskulTemplate}
-                    disabled={!ekskulName || students.length === 0}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 text-white text-xs font-semibold rounded-lg whitespace-nowrap"
+                    disabled={students.length === 0}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#059669] hover:bg-[#047857] disabled:bg-slate-300 text-white text-xs font-semibold rounded-lg whitespace-nowrap"
                   >
                     <Download className="w-3.5 h-3.5" />
-                    Template Excel ({ekskulName || 'Ekskul'})
+                    Template Excel
                   </button>
                   <button
                     type="button"
                     onClick={() => ekskulExcelInputRef.current?.click()}
-                    disabled={importingExcel || !ekskulName || students.length === 0}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-teal-600 hover:bg-teal-700 disabled:bg-slate-300 text-white text-xs font-semibold rounded-lg whitespace-nowrap"
+                    disabled={importingExcel || students.length === 0}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#d97706] hover:bg-amber-700 disabled:bg-slate-300 text-white text-xs font-semibold rounded-lg whitespace-nowrap"
                   >
                     <Upload className="w-3.5 h-3.5" />
                     {importingExcel ? 'Mengimpor...' : 'Import Excel'}
@@ -636,177 +1289,109 @@ export const HomeroomPage: React.FC<HomeroomPageProps> = ({ mode, user, onNotify
                     className="hidden"
                     onChange={handleImportEkskulExcel}
                   />
-                </div>
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
-                <div className="md:col-span-3">
-                  <label className="block text-xs font-medium text-slate-600 mb-1">Murid</label>
-                  <select
-                    value={ekskulStudentId}
-                    onChange={(e) => setEkskulStudentId(e.target.value)}
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
-                  >
-                    {students.map((s) => (
-                      <option key={s._id} value={s._id}>
-                        {s.nama}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="md:col-span-3">
-                  <label className="block text-xs font-medium text-slate-600 mb-1">Ekstrakurikuler</label>
-                  <select
-                    value={ekskulName}
-                    onChange={(e) => {
-                      const nextName = e.target.value;
-                      setEkskulName(nextName);
-                      syncTemplateDesc(nextName, ekskulNilai);
-                    }}
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
-                  >
-                    {ekskulMaster.map((ex) => (
-                      <option key={ex._id} value={ex.nama_ekskul}>
-                        {ex.nama_ekskul}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="md:col-span-1">
-                  <label className="block text-xs font-medium text-slate-600 mb-1">Nilai</label>
-                  <select
-                    value={ekskulNilai}
-                    onChange={(e) => {
-                      const nextVal = e.target.value as 'A' | 'B' | 'C' | 'D';
-                      setEkskulNilai(nextVal);
-                      syncTemplateDesc(ekskulName, nextVal);
-                    }}
-                    className="w-full px-2 py-2 text-sm border border-slate-300 rounded-lg bg-white"
-                  >
-                    <option value="A">A</option>
-                    <option value="B">B</option>
-                    <option value="C">C</option>
-                    <option value="D">D</option>
-                  </select>
-                </div>
-                <div className="md:col-span-3">
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="block text-xs font-medium text-slate-600">Keterangan / Capaian</label>
-                    <span className="text-[11px] font-mono-tabular text-slate-500">
-                      {ekskulDesc.length}/120
-                    </span>
-                  </div>
-                  <input
-                    type="text"
-                    maxLength={120}
-                    value={ekskulDesc}
-                    onChange={(e) => setEkskulDesc(e.target.value.slice(0, 120))}
-                    placeholder={ekskulPredicateLabelClient(ekskulNilai)}
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
-                  />
-                </div>
-                <div className="md:col-span-2">
                   <button
-                    type="submit"
-                    className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-[#0088ff] hover:bg-sky-600 text-white text-sm font-medium rounded-lg whitespace-nowrap"
+                    type="button"
+                    onClick={saveEkskulsBulk}
+                    disabled={saving || students.length === 0}
+                    className="inline-flex items-center gap-2 px-4 py-2 bg-[#0c4a36] hover:bg-[#065f46] disabled:bg-slate-300 text-white text-xs font-semibold rounded-lg whitespace-nowrap"
                   >
-                    <Plus className="w-4 h-4" />
-                    Tambah
+                    <Save className="w-4 h-4" />
+                    {saving ? 'Menyimpan...' : 'Simpan Nilai Ekskul'}
                   </button>
                 </div>
-              </div>
-            </form>
-          )}
+              )}
+            </div>
 
-          <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-            {canEditEkskul && (
-              <div className="px-5 py-3 border-b border-slate-200 bg-slate-50/70 flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  disabled={selectedEkskulIds.length === 0}
-                  onClick={handleDeleteSelectedEkskul}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-rose-600 hover:bg-rose-700 disabled:bg-slate-200 disabled:text-slate-400 text-white text-xs font-semibold rounded-lg whitespace-nowrap"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  Hapus Terpilih
-                </button>
-                {selectedEkskulIds.length > 0 && (
-                  <span className="text-xs font-medium text-sky-700 ml-1">{selectedEkskulIds.length} dipilih</span>
-                )}
-              </div>
-            )}
             <div className="overflow-x-auto">
-              <table className="w-full text-sm">
+              <table className="w-full text-xs sm:text-sm">
                 <thead>
-                  <tr className="bg-gradient-to-r from-[#0284c7] to-[#0369a1] text-white text-xs font-semibold text-left">
-                    {canEditEkskul && (
-                      <th className="px-3 py-3 w-11 text-center">
-                        <input
-                          type="checkbox"
-                          checked={
-                            pagedEkskuls.length > 0 &&
-                            pagedEkskuls.every((ex) => selectedEkskulIds.includes(ex._id))
-                          }
-                          onChange={() => {
-                            const pageIds = pagedEkskuls.map((ex) => ex._id);
-                            const allSel = pageIds.length > 0 && pageIds.every((id) => selectedEkskulIds.includes(id));
-                            if (allSel) {
-                              setSelectedEkskulIds((prev) => prev.filter((id) => !pageIds.includes(id)));
-                            } else {
-                              setSelectedEkskulIds((prev) => Array.from(new Set([...prev, ...pageIds])));
-                            }
-                          }}
-                          aria-label="Pilih semua data ekskul di halaman ini"
-                          className="rounded border-white/60 bg-white/90 text-[#0088ff]"
-                        />
-                      </th>
-                    )}
-                    <th className="px-4 py-3">Nama Murid</th>
-                    <th className="px-4 py-3">Ekstrakurikuler</th>
-                    <th className="px-4 py-3 w-20 text-center">Nilai</th>
-                    <th className="px-4 py-3">Keterangan</th>
+                  <tr className="bg-gradient-to-r from-[#0c4a36] to-[#065f46] text-white text-xs font-semibold text-left">
+                    <th className="px-3 py-3 w-12 text-center">No</th>
+                    <th className="px-4 py-3 min-w-[180px]">Nama Murid</th>
+                    <th className="px-2.5 py-3 min-w-[155px]">Ekskul 1</th>
+                    <th className="px-2 py-3 w-20 text-center">Nilai</th>
+                    <th className="px-2.5 py-3 min-w-[155px]">Ekskul 2</th>
+                    <th className="px-2 py-3 w-20 text-center">Nilai</th>
+                    <th className="px-2.5 py-3 min-w-[155px]">Ekskul 3</th>
+                    <th className="px-2 py-3 w-20 text-center">Nilai</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200/80">
-                  {pagedEkskuls.length === 0 ? (
+                  {pagedStudents.length === 0 ? (
                     <tr>
-                      <td colSpan={canEditEkskul ? 5 : 4} className="px-4 py-6 text-center text-slate-500">
-                        Belum ada data ekstrakurikuler pada kelas &amp; periode aktif ini.
+                      <td colSpan={8} className="px-4 py-6 text-center text-slate-500">
+                        Belum ada murid pada rombel ini.
                       </td>
                     </tr>
                   ) : (
-                    pagedEkskuls.map((ex) => {
-                      const st = students.find((s) => s._id === ex.student_id);
-                      const checked = selectedEkskulIds.includes(ex._id);
+                    pagedStudents.map((st, idx) => {
+                      const rowNum = (safePage - 1) * pageSize + idx + 1;
+                      const slots = ekskulSlots[st._id] || makeEmptySlots();
+
                       return (
-                        <tr
-                          key={ex._id}
-                          className={`transition-colors ${
-                            checked ? 'bg-sky-100/80' : 'odd:bg-white even:bg-slate-50/80 hover:bg-sky-50/75'
-                          }`}
-                        >
-                          {canEditEkskul && (
-                            <td className="px-3 py-2.5 text-center">
-                              <input
-                                type="checkbox"
-                                checked={checked}
-                                onChange={() =>
-                                  setSelectedEkskulIds((prev) =>
-                                    prev.includes(ex._id) ? prev.filter((x) => x !== ex._id) : [...prev, ex._id]
-                                  )
-                                }
-                                aria-label={`Pilih ekskul ${st?.nama || ''} ${ex.nama_ekskul}`}
-                                className="rounded border-slate-300 text-[#0088ff]"
-                              />
-                            </td>
-                          )}
-                          <td className="px-4 py-2.5 font-medium text-slate-900">{st?.nama || '-'}</td>
-                          <td className="px-4 py-2.5 text-slate-700">{ex.nama_ekskul}</td>
-                          <td className="px-4 py-2.5 text-center font-mono-tabular font-semibold text-slate-800">
-                            {ex.nilai || 'B'}
+                        <tr key={st._id} className="odd:bg-white even:bg-emerald-50/35 hover:bg-emerald-50/75 transition-colors">
+                          <td className="px-3 py-2.5 text-center font-mono-tabular text-slate-500">{rowNum}</td>
+                          <td className="px-4 py-2.5">
+                            <div className="font-medium text-slate-900">{st.nama}</div>
+                            <div className="text-[11px] text-slate-500 font-mono-tabular">NISN {st.nisn || '-'}</div>
                           </td>
-                          <td className="px-4 py-2.5 text-slate-600">
-                            {ex.keterangan?.trim() || ekskulPredicateLabelClient(ex.nilai)}
-                          </td>
+                          {[0, 1, 2].map((slotIdx) => {
+                            const slot = slots[slotIdx] || { nama_ekskul: '', nilai: 'B' as const };
+                            const otherSelected = new Set(
+                              slots
+                                .filter((_, i) => i !== slotIdx)
+                                .map((s) => s.nama_ekskul.trim().toLowerCase())
+                                .filter(Boolean)
+                            );
+
+                            return (
+                              <React.Fragment key={slotIdx}>
+                                <td className="px-2 py-2">
+                                  <select
+                                    disabled={!canEditEkskul}
+                                    value={slot.nama_ekskul}
+                                    onChange={(e) =>
+                                      updateStudentEkskulSlot(st._id, slotIdx, {
+                                        nama_ekskul: e.target.value,
+                                      })
+                                    }
+                                    className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-md bg-white disabled:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                                  >
+                                    <option value="">-- Tidak Ada --</option>
+                                    {ekskulMaster.map((ex) => {
+                                      const dup = otherSelected.has(ex.nama_ekskul.trim().toLowerCase());
+                                      return (
+                                        <option key={ex._id} value={ex.nama_ekskul} disabled={dup}>
+                                          {ex.nama_ekskul}
+                                        </option>
+                                      );
+                                    })}
+                                    {slot.nama_ekskul &&
+                                      !ekskulMaster.some((ex) => ex.nama_ekskul === slot.nama_ekskul) && (
+                                        <option value={slot.nama_ekskul}>{slot.nama_ekskul}</option>
+                                      )}
+                                  </select>
+                                </td>
+                                <td className="px-1.5 py-2 text-center">
+                                  <select
+                                    disabled={!canEditEkskul || !slot.nama_ekskul}
+                                    value={slot.nilai}
+                                    onChange={(e) =>
+                                      updateStudentEkskulSlot(st._id, slotIdx, {
+                                        nilai: e.target.value as 'A' | 'B' | 'C' | 'D',
+                                      })
+                                    }
+                                    className="w-16 px-2 py-1.5 text-xs font-mono-tabular font-semibold border border-slate-300 rounded-md bg-white disabled:bg-slate-100 disabled:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                                  >
+                                    <option value="A">A</option>
+                                    <option value="B">B</option>
+                                    <option value="C">C</option>
+                                    <option value="D">D</option>
+                                  </select>
+                                </td>
+                              </React.Fragment>
+                            );
+                          })}
                         </tr>
                       );
                     })
@@ -815,18 +1400,18 @@ export const HomeroomPage: React.FC<HomeroomPageProps> = ({ mode, user, onNotify
               </table>
             </div>
             <TablePagination
-              totalItems={ekskuls.length}
+              totalItems={students.length}
               currentPage={safePage}
               pageSize={pageSize}
               onPageChange={setCurrentPage}
               onPageSizeChange={setPageSize}
-              itemLabel="entri ekskul"
+              itemLabel="murid"
             />
           </div>
         </div>
       ) : (
         /* CATATAN WALI KELAS — 1 BUTTON GEMINI MASSAL + TERIMA/TOLAK DI TIAP MURID */
-        <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+        <div className="bg-white border border-emerald-200/80 rounded-xl overflow-hidden">
           <div className="px-5 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
               <h3 className="text-base font-semibold text-slate-900">Catatan Wali Kelas</h3>
@@ -839,7 +1424,7 @@ export const HomeroomPage: React.FC<HomeroomPageProps> = ({ mode, user, onNotify
                 type="button"
                 onClick={handleBulkSuggestNoteAi}
                 disabled={loadingBulkAi || students.length === 0}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold rounded-lg whitespace-nowrap disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#d97706] hover:bg-amber-700 text-white text-xs font-semibold rounded-lg whitespace-nowrap disabled:opacity-50"
               >
                 <Sparkles className="w-4 h-4" />
                 {loadingBulkAi ? 'Menyusun Saran Semua Murid...' : 'Saran Gemini 3.5 (Semua Murid)'}
@@ -848,7 +1433,7 @@ export const HomeroomPage: React.FC<HomeroomPageProps> = ({ mode, user, onNotify
                 type="button"
                 onClick={saveNotes}
                 disabled={saving}
-                className="inline-flex items-center gap-2 px-4 py-2 bg-[#0088ff] hover:bg-sky-600 text-white text-xs font-semibold rounded-lg whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-2 px-4 py-2 bg-[#0c4a36] hover:bg-[#065f46] text-white text-xs font-semibold rounded-lg whitespace-nowrap shrink-0"
               >
                 <Save className="w-4 h-4" />
                 {saving ? 'Menyimpan...' : 'Simpan Catatan'}
@@ -862,7 +1447,7 @@ export const HomeroomPage: React.FC<HomeroomPageProps> = ({ mode, user, onNotify
               const noteText = noteForm[st._id] || '';
               const sug = noteSuggestions[st._id];
               return (
-                <div key={st._id} className="p-4 flex flex-col lg:flex-row lg:items-start gap-3 odd:bg-white even:bg-sky-50/40">
+                <div key={st._id} className="p-4 flex flex-col lg:flex-row lg:items-start gap-3 odd:bg-white even:bg-emerald-50/30">
                   <div className="lg:w-60 shrink-0">
                     <div className="text-sm font-medium text-slate-900">
                       {rowNum}. {st.nama}
@@ -882,7 +1467,7 @@ export const HomeroomPage: React.FC<HomeroomPageProps> = ({ mode, user, onNotify
                           <button
                             type="button"
                             onClick={() => acceptNoteSuggestion(st._id)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#0088ff] hover:bg-sky-600 text-white text-xs font-semibold rounded-md"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#0c4a36] hover:bg-[#065f46] text-white text-xs font-semibold rounded-md"
                           >
                             <Check className="w-3.5 h-3.5" />
                             Terima Saran
@@ -907,7 +1492,7 @@ export const HomeroomPage: React.FC<HomeroomPageProps> = ({ mode, user, onNotify
                           setNoteForm((prev) => ({ ...prev, [st._id]: e.target.value.slice(0, 300) }))
                         }
                         placeholder="Tuliskan catatan wali kelas & motivasi (maks. 300 karakter)..."
-                        className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-sky-500"
+                        className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
                       />
                       <div className="flex justify-end mt-1">
                         <span

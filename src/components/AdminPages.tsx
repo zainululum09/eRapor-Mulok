@@ -407,7 +407,7 @@ const AdminDapodikSection: React.FC<{
                 value={urlInput}
                 onChange={(e) => setUrlInput(e.target.value)}
                 placeholder="Contoh: http://127.0.0.1:5774"
-                className="w-full pl-10 pr-3.5 py-2.5 text-sm font-mono-tabular border border-slate-200 rounded-xl bg-slate-50/40 focus:bg-white focus:outline-none focus:ring-2 focus:ring-sky-500/30 focus:border-sky-500 transition-colors"
+                className="w-full pl-10 pr-3.5 py-2.5 text-sm font-mono-tabular border border-slate-200 rounded-xl bg-slate-50/40 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600/30 focus:border-emerald-500 transition-colors"
               />
             </div>
           </div>
@@ -421,7 +421,7 @@ const AdminDapodikSection: React.FC<{
                 value={form.npsn}
                 onChange={(e) => setForm({ ...form, npsn: e.target.value })}
                 placeholder="Contoh: 20202525"
-                className="w-full pl-10 pr-3.5 py-2.5 text-sm font-mono-tabular border border-slate-200 rounded-xl bg-slate-50/40 focus:bg-white focus:outline-none focus:ring-2 focus:ring-sky-500/30 focus:border-sky-500 transition-colors"
+                className="w-full pl-10 pr-3.5 py-2.5 text-sm font-mono-tabular border border-slate-200 rounded-xl bg-slate-50/40 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600/30 focus:border-emerald-500 transition-colors"
               />
             </div>
           </div>
@@ -437,7 +437,7 @@ const AdminDapodikSection: React.FC<{
                 value={form.dapodik_token}
                 onChange={(e) => setForm({ ...form, dapodik_token: e.target.value })}
                 placeholder="Masukkan token WebService Dapodik lokal Anda..."
-                className="w-full pl-10 pr-10 py-2.5 text-sm font-mono-tabular border border-slate-200 rounded-xl bg-slate-50/40 focus:bg-white focus:outline-none focus:ring-2 focus:ring-sky-500/30 focus:border-sky-500 transition-colors"
+                className="w-full pl-10 pr-10 py-2.5 text-sm font-mono-tabular border border-slate-200 rounded-xl bg-slate-50/40 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600/30 focus:border-emerald-500 transition-colors"
               />
               <button
                 type="button"
@@ -458,7 +458,7 @@ const AdminDapodikSection: React.FC<{
                 type="checkbox"
                 checked={form.dapodik_use_simulator}
                 onChange={(e) => setForm({ ...form, dapodik_use_simulator: e.target.checked })}
-                className="rounded border-slate-300 text-[#0088ff]"
+                className="rounded border-slate-300 text-[#0c4a36]"
               />
               Gunakan Simulator Dapodik Lokal (untuk uji coba tanpa LAN Dapodik)
             </label>
@@ -550,7 +550,7 @@ const AdminDapodikSection: React.FC<{
                         : isDone
                         ? 'bg-emerald-50 text-emerald-600'
                         : isRunning
-                        ? 'bg-sky-50 text-[#0088ff]'
+                        ? 'bg-emerald-50 text-[#0c4a36]'
                         : 'bg-slate-100 text-slate-500'
                     }`}
                   >
@@ -574,7 +574,7 @@ const AdminDapodikSection: React.FC<{
                           : isDone
                           ? 'text-emerald-600 font-semibold'
                           : isRunning
-                          ? 'text-[#0088ff] font-semibold'
+                          ? 'text-[#0c4a36] font-semibold'
                           : 'text-slate-400'
                       }`}
                       title={st.detail || 'Menunggu antrean'}
@@ -584,7 +584,7 @@ const AdminDapodikSection: React.FC<{
                     {(isRunning || isDone) && (
                       <span
                         className={`font-mono-tabular shrink-0 font-semibold ${
-                          isDone ? 'text-emerald-600' : 'text-[#0088ff]'
+                          isDone ? 'text-emerald-600' : 'text-[#0c4a36]'
                         }`}
                       >
                         {pct}%
@@ -599,7 +599,7 @@ const AdminDapodikSection: React.FC<{
                           : isDone
                           ? 'bg-emerald-500'
                           : isRunning
-                          ? 'bg-[#0088ff]'
+                          ? 'bg-[#0c4a36]'
                           : 'bg-transparent'
                       }`}
                       style={{ width: `${pct}%` }}
@@ -615,7 +615,7 @@ const AdminDapodikSection: React.FC<{
                     onClick={() => void handleRunModules('sync', [mod.id])}
                     className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl border whitespace-nowrap transition-colors ${
                       isRunning
-                        ? 'border-sky-200 bg-sky-50 text-[#0088ff] cursor-wait'
+                        ? 'border-emerald-200 bg-emerald-50 text-[#0c4a36] cursor-wait'
                         : isError
                         ? 'border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-600 disabled:opacity-60'
                         : isDone
@@ -860,7 +860,7 @@ const AdminSekolahSection: React.FC<{ onNotify: (m: string, e?: boolean) => void
           <button
             type="submit"
             disabled={saving}
-            className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#0088ff] hover:bg-sky-600 text-white text-sm font-semibold rounded-lg"
+            className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#0c4a36] hover:bg-[#065f46] text-white text-sm font-semibold rounded-lg"
           >
             <Save className="w-4 h-4" />
             {saving ? 'Menyimpan...' : 'Simpan Data Sekolah'}
@@ -903,10 +903,6 @@ const AdminAkunSection: React.FC<{ onNotify: (m: string, e?: boolean) => void; i
   isProduction = false,
 }) => {
   const [users, setUsers] = useState<UserRecord[]>([]);
-  const [nama, setNama] = useState('');
-  const [gelar, setGelar] = useState('');
-  const [role, setRole] = useState<UserRole>('guru');
-  const [nip, setNip] = useState('');
   const [defaultPassword, setDefaultPassword] = useState('');
   const [savingDefaultPass, setSavingDefaultPass] = useState(false);
   const [generatingAccounts, setGeneratingAccounts] = useState(false);
@@ -917,7 +913,7 @@ const AdminAkunSection: React.FC<{ onNotify: (m: string, e?: boolean) => void; i
   const [pageSize, setPageSize] = useState(25);
 
   const [editingUser, setEditingUser] = useState<{
-    _id: string;
+    _id: string | null;
     nama_lengkap: string;
     gelar: string;
     nip: string;
@@ -980,11 +976,6 @@ const AdminAkunSection: React.FC<{ onNotify: (m: string, e?: boolean) => void; i
     setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   };
 
-  const previewUsername = nama
-    .toLowerCase()
-    .replace(/[^a-z0-9]/g, '')
-    .trim();
-
   const handleSaveDefaultPassword = async () => {
     const clean = defaultPassword.trim();
     if (clean.length < 6) {
@@ -1026,24 +1017,6 @@ const AdminAkunSection: React.FC<{ onNotify: (m: string, e?: boolean) => void; i
       onNotify(err instanceof Error ? err.message : 'Gagal generate akun dari data guru.', true);
     } finally {
       setGeneratingAccounts(false);
-    }
-  };
-
-  const handleCreate = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!nama.trim()) return;
-    try {
-      const created = await apiRequest<UserRecord>('/api/users', {
-        method: 'POST',
-        body: JSON.stringify({ nama_lengkap: nama, gelar, role, nip }),
-      });
-      setNama('');
-      setGelar('');
-      setNip('');
-      onNotify(`Akun ${created.username} berhasil dibuat dengan kata sandi default.`);
-      loadUsers();
-    } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Gagal membuat akun.', true);
     }
   };
 
@@ -1089,6 +1062,20 @@ const AdminAkunSection: React.FC<{ onNotify: (m: string, e?: boolean) => void; i
     }
   };
 
+  const openCreateModal = () => {
+    setEditingUser({
+      _id: null,
+      nama_lengkap: '',
+      gelar: '',
+      nip: '',
+      nuptk: '',
+      username: '',
+      role: 'guru',
+      is_active: true,
+      password: '',
+    });
+  };
+
   const openEditSelected = () => {
     if (selectedIds.length !== 1) return;
     const u = users.find((item) => item._id === selectedIds[0]);
@@ -1127,16 +1114,32 @@ const AdminAkunSection: React.FC<{ onNotify: (m: string, e?: boolean) => void; i
       if (editingUser.password.trim()) {
         payload.password = editingUser.password.trim();
       }
-      await apiRequest(`/api/users/${editingUser._id}`, {
-        method: 'PUT',
-        body: JSON.stringify(payload),
-      });
-      onNotify(`Data akun ${editingUser.nama_lengkap} berhasil diperbarui.`);
+
+      if (editingUser._id) {
+        await apiRequest(`/api/users/${editingUser._id}`, {
+          method: 'PUT',
+          body: JSON.stringify(payload),
+        });
+        onNotify(`Data akun ${editingUser.nama_lengkap} berhasil diperbarui.`);
+      } else {
+        const created = await apiRequest<UserRecord>('/api/users', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+        onNotify(`Akun baru "${created.username}" berhasil dibuat.`);
+      }
       setEditingUser(null);
       setSelectedIds([]);
       loadUsers();
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Gagal memperbarui akun pengguna.', true);
+      onNotify(
+        err instanceof Error
+          ? err.message
+          : editingUser._id
+          ? 'Gagal memperbarui akun pengguna.'
+          : 'Gagal membuat akun pengguna baru.',
+        true
+      );
     } finally {
       setSavingEdit(false);
     }
@@ -1182,7 +1185,7 @@ const AdminAkunSection: React.FC<{ onNotify: (m: string, e?: boolean) => void; i
               value={defaultPassword}
               onChange={(e) => setDefaultPassword(e.target.value)}
               placeholder={isProduction ? 'Minimal 6 karakter' : 'erapor123'}
-              className="w-44 px-3 py-2 text-sm font-mono-tabular border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-500"
+              className="w-44 px-3 py-2 text-sm font-mono-tabular border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
             />
           </div>
           <button
@@ -1191,14 +1194,14 @@ const AdminAkunSection: React.FC<{ onNotify: (m: string, e?: boolean) => void; i
             onClick={handleSaveDefaultPassword}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-white border border-slate-300 hover:bg-slate-50 text-slate-800 text-xs font-semibold rounded-lg whitespace-nowrap"
           >
-            <Save className="w-3.5 h-3.5 text-[#0088ff]" />
+            <Save className="w-3.5 h-3.5 text-[#0c4a36]" />
             {savingDefaultPass ? 'Menyimpan...' : 'Simpan Password Default'}
           </button>
           <button
             type="button"
             disabled={generatingAccounts}
             onClick={handleGenerateFromTeachers}
-            className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#0088ff] hover:bg-sky-600 disabled:bg-sky-300 text-white text-xs font-semibold rounded-lg whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#0c4a36] hover:bg-[#065f46] disabled:bg-emerald-300 text-white text-xs font-semibold rounded-lg whitespace-nowrap"
           >
             <UserCheck className="w-4 h-4" />
             {generatingAccounts ? 'Memproses...' : 'Generate Akun dari Data Guru'}
@@ -1206,86 +1209,23 @@ const AdminAkunSection: React.FC<{ onNotify: (m: string, e?: boolean) => void; i
         </div>
       </div>
 
-      <form onSubmit={handleCreate} className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
-        <div>
-          <h2 className="text-base font-bold text-slate-900">Buat Akun Guru / Pengguna Baru</h2>
-          <p className="text-xs text-slate-500 mt-0.5">
-            {isProduction
-              ? 'Username dibuat otomatis dari nama lengkap huruf kecil tanpa spasi.'
-              : 'Username dibuat otomatis dari nama lengkap huruf kecil tanpa spasi (contoh: AGAM ABDILAH SAPUTRA menjadi agamabdilahsaputra).'}
-          </p>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end">
-          <div className="lg:col-span-2">
-            <label className="block text-xs font-medium text-slate-600 mb-1">Nama Lengkap</label>
-            <input
-              type="text"
-              value={nama}
-              onChange={(e) => setNama(e.target.value)}
-              required
-              placeholder={isProduction ? 'Nama Lengkap Guru' : 'AGAM ABDILAH SAPUTRA'}
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">Gelar &amp; NIP</label>
-            <div className="flex gap-1.5">
-              <input
-                type="text"
-                value={gelar}
-                onChange={(e) => setGelar(e.target.value)}
-                placeholder="S.Pd"
-                className="w-20 px-2 py-2 text-sm border border-slate-300 rounded-lg"
-              />
-              <input
-                type="text"
-                value={nip}
-                onChange={(e) => setNip(e.target.value)}
-                placeholder="NIP"
-                className="flex-1 px-2 py-2 text-sm font-mono-tabular border border-slate-300 rounded-lg"
-              />
-            </div>
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">Pratinjau Username</label>
-            <div className="px-3 py-2 text-sm font-mono-tabular bg-slate-50 border border-slate-200 rounded-lg text-slate-700 truncate">
-              {previewUsername || '-'}
-            </div>
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">Peran</label>
-            <select
-              value={role}
-              onChange={(e) => setRole(e.target.value as UserRole)}
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
-            >
-              <option value="guru">Guru Pengampu</option>
-              <option value="wali_kelas">Wali Kelas</option>
-              <option value="koordinator_ekskul">Koordinator Ekskul</option>
-              <option value="kurikulum">Kurikulum / Panitia</option>
-              <option value="admin">Administrator Teknis</option>
-            </select>
-          </div>
-          <button
-            type="submit"
-            className="inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-[#0088ff] hover:bg-sky-600 text-white text-sm font-semibold rounded-lg whitespace-nowrap"
-          >
-            <UserPlus className="w-4 h-4" />
-            Buat Akun
-          </button>
-        </div>
-      </form>
-
       <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
         {/* Top Action Toolbar (No Aksi Column) */}
         <div className="px-5 py-3.5 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-slate-50/70">
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
+              onClick={openCreateModal}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold bg-[#0c4a36] hover:bg-[#065f46] text-white rounded-lg whitespace-nowrap transition-colors"
+            >
+              <UserPlus className="w-3.5 h-3.5" />
+              Tambah Akun
+            </button>
+            <button
+              type="button"
               disabled={selectedIds.length !== 1}
               onClick={openEditSelected}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-sky-600 hover:bg-sky-700 disabled:bg-slate-200 disabled:text-slate-400 text-white rounded-lg whitespace-nowrap transition-colors"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-[#059669] hover:bg-[#047857] disabled:bg-slate-200 disabled:text-slate-400 text-white rounded-lg whitespace-nowrap transition-colors"
               title="Pilih tepat 1 data untuk mengedit"
             >
               <Edit3 className="w-3.5 h-3.5" />
@@ -1319,7 +1259,7 @@ const AdminAkunSection: React.FC<{ onNotify: (m: string, e?: boolean) => void; i
               Hapus
             </button>
             {selectedIds.length > 0 && (
-              <span className="text-xs font-medium text-sky-700 ml-1">
+              <span className="text-xs font-medium text-emerald-700 ml-1">
                 {selectedIds.length} dipilih
               </span>
             )}
@@ -1340,14 +1280,14 @@ const AdminAkunSection: React.FC<{ onNotify: (m: string, e?: boolean) => void; i
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
-              <tr className="bg-gradient-to-r from-[#0284c7] to-[#0369a1] text-white text-xs font-semibold text-left">
+              <tr className="bg-gradient-to-r from-[#0c4a36] to-[#065f46] text-white text-xs font-semibold text-left">
                 <th className="px-3 py-3 w-11 text-center">
                   <input
                     type="checkbox"
                     checked={allPageSelected}
                     onChange={toggleSelectAllPage}
                     aria-label="Pilih semua akun di halaman ini"
-                    className="rounded border-white/60 bg-white/90 text-[#0088ff]"
+                    className="rounded border-white/60 bg-white/90 text-[#0c4a36]"
                   />
                 </th>
                 <th className="px-4 py-3">Nama Lengkap</th>
@@ -1369,7 +1309,7 @@ const AdminAkunSection: React.FC<{ onNotify: (m: string, e?: boolean) => void; i
                     <tr
                       key={u._id}
                       className={`transition-colors ${
-                        checked ? 'bg-sky-100/80' : 'odd:bg-white even:bg-slate-50/80 hover:bg-sky-50/75'
+                        checked ? 'bg-emerald-100/80' : 'odd:bg-white even:bg-slate-50/80 hover:bg-emerald-50/75'
                       }`}
                     >
                       <td className="px-3 py-2.5 text-center">
@@ -1378,7 +1318,7 @@ const AdminAkunSection: React.FC<{ onNotify: (m: string, e?: boolean) => void; i
                           checked={checked}
                           onChange={() => toggleRow(u._id)}
                           aria-label={`Pilih ${u.nama_lengkap}`}
-                          className="rounded border-slate-300 text-[#0088ff]"
+                          className="rounded border-slate-300 text-[#0c4a36]"
                         />
                       </td>
                       <td className="px-4 py-2.5">
@@ -1417,12 +1357,14 @@ const AdminAkunSection: React.FC<{ onNotify: (m: string, e?: boolean) => void; i
         />
       </div>
 
-      {/* MODAL EDIT AKUN GURU */}
+      {/* MODAL TAMBAH / EDIT AKUN GURU */}
       {editingUser && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
           <div className="bg-white rounded-xl border border-slate-200 shadow-xl w-full max-w-lg overflow-hidden">
-            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-sky-50/70">
-              <h3 className="text-base font-bold text-slate-900">Edit Data Akun Guru / Pengguna</h3>
+            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-emerald-50/70">
+              <h3 className="text-base font-bold text-slate-900">
+                {editingUser._id ? 'Edit Data Akun Guru / Pengguna' : 'Tambah Akun Guru / Pengguna Baru'}
+              </h3>
               <button
                 type="button"
                 onClick={() => setEditingUser(null)}
@@ -1440,6 +1382,7 @@ const AdminAkunSection: React.FC<{ onNotify: (m: string, e?: boolean) => void; i
                     required
                     value={editingUser.nama_lengkap}
                     onChange={(e) => setEditingUser({ ...editingUser, nama_lengkap: e.target.value })}
+                    placeholder="Contoh: AHMAD FAUZI"
                     className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
                   />
                 </div>
@@ -1457,12 +1400,19 @@ const AdminAkunSection: React.FC<{ onNotify: (m: string, e?: boolean) => void; i
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">Username</label>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">
+                    Username {!editingUser._id && '(Opsional)'}
+                  </label>
                   <input
                     type="text"
-                    required
+                    required={Boolean(editingUser._id)}
                     value={editingUser.username}
                     onChange={(e) => setEditingUser({ ...editingUser, username: e.target.value })}
+                    placeholder={
+                      !editingUser._id
+                        ? editingUser.nama_lengkap.toLowerCase().replace(/[^a-z0-9]/g, '') || 'Otomatis dari nama'
+                        : ''
+                    }
                     className="w-full px-3 py-2 text-sm font-mono-tabular border border-slate-300 rounded-lg"
                   />
                 </div>
@@ -1505,12 +1455,16 @@ const AdminAkunSection: React.FC<{ onNotify: (m: string, e?: boolean) => void; i
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">Kata Sandi Baru (Opsional)</label>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">
+                    {editingUser._id ? 'Kata Sandi Baru (Opsional)' : 'Kata Sandi (Opsional)'}
+                  </label>
                   <input
                     type="password"
                     value={editingUser.password}
                     onChange={(e) => setEditingUser({ ...editingUser, password: e.target.value })}
-                    placeholder="Kosongkan jika tidak diubah"
+                    placeholder={
+                      editingUser._id ? 'Kosongkan jika tidak diubah' : 'Kosongkan untuk sandi default'
+                    }
                     className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
                   />
                 </div>
@@ -1520,7 +1474,7 @@ const AdminAkunSection: React.FC<{ onNotify: (m: string, e?: boolean) => void; i
                       type="checkbox"
                       checked={editingUser.is_active}
                       onChange={(e) => setEditingUser({ ...editingUser, is_active: e.target.checked })}
-                      className="rounded border-slate-300 text-sky-600"
+                      className="rounded border-slate-300 text-emerald-600"
                     />
                     Akun Aktif
                   </label>
@@ -1538,10 +1492,10 @@ const AdminAkunSection: React.FC<{ onNotify: (m: string, e?: boolean) => void; i
                 <button
                   type="submit"
                   disabled={savingEdit}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-sky-600 hover:bg-sky-700 disabled:bg-sky-300 text-white text-xs font-semibold rounded-lg"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#059669] hover:bg-[#047857] disabled:bg-emerald-300 text-white text-xs font-semibold rounded-lg"
                 >
                   <Save className="w-3.5 h-3.5" />
-                  {savingEdit ? 'Menyimpan...' : 'Simpan Perubahan'}
+                  {savingEdit ? 'Menyimpan...' : editingUser._id ? 'Simpan Perubahan' : 'Buat Akun'}
                 </button>
               </div>
             </form>
@@ -1681,7 +1635,7 @@ const AdminAsetSection: React.FC<{ onNotify: (m: string, e?: boolean) => void; o
                 {item.emptyHint}
               </div>
             )}
-            <label className="inline-flex items-center gap-1.5 px-3 py-2 bg-[#0088ff] hover:bg-sky-600 text-white text-xs font-semibold rounded-md cursor-pointer">
+            <label className="inline-flex items-center gap-1.5 px-3 py-2 bg-[#0c4a36] hover:bg-[#065f46] text-white text-xs font-semibold rounded-md cursor-pointer">
               <Upload className="w-3.5 h-3.5" />
               Pilih File Gambar
               <input
@@ -1760,7 +1714,7 @@ const AdminBackupSection: React.FC<{ onNotify: (m: string, e?: boolean) => void 
       scope: 'semester' as const,
       title: 'Backup Semester Tahun Ajaran Aktif',
       desc: 'Mencadangkan data master beserta seluruh periode rapor (STS & ASAS) pada Tahun Ajaran dan Semester yang sedang aktif.',
-      btnClass: 'bg-[#0088ff] hover:bg-sky-600',
+      btnClass: 'bg-[#0c4a36] hover:bg-[#065f46]',
     },
     {
       scope: 'period' as const,
@@ -1774,7 +1728,7 @@ const AdminBackupSection: React.FC<{ onNotify: (m: string, e?: boolean) => void 
     <div className="space-y-6">
       <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-5">
         <div className="flex items-start gap-3">
-          <div className="p-2.5 rounded-lg bg-sky-50 text-[#0088ff] shrink-0">
+          <div className="p-2.5 rounded-lg bg-emerald-50 text-[#0c4a36] shrink-0">
             <HardDrive className="w-5 h-5" />
           </div>
           <div>
@@ -1787,7 +1741,7 @@ const AdminBackupSection: React.FC<{ onNotify: (m: string, e?: boolean) => void 
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           {backupOptions.map((opt) => (
-            <div key={opt.scope} className="border border-slate-200 rounded-xl p-5 flex flex-col justify-between gap-4 bg-sky-50/20">
+            <div key={opt.scope} className="border border-slate-200 rounded-xl p-5 flex flex-col justify-between gap-4 bg-emerald-50/20">
               <div>
                 <h3 className="text-sm font-bold text-slate-900">{opt.title}</h3>
                 <p className="text-xs text-slate-600 mt-1.5 leading-relaxed">{opt.desc}</p>
@@ -1829,7 +1783,7 @@ const AdminBackupSection: React.FC<{ onNotify: (m: string, e?: boolean) => void 
             type="file"
             accept=".json,application/json"
             onChange={(e) => setSelectedFile(e.target.files?.[0] || null)}
-            className="flex-1 text-xs text-slate-700 file:mr-3 file:py-2 file:px-3.5 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-sky-50 file:text-sky-700 hover:file:bg-sky-100 border border-slate-300 rounded-lg p-1.5"
+            className="flex-1 text-xs text-slate-700 file:mr-3 file:py-2 file:px-3.5 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-emerald-50 file:text-emerald-800 hover:file:bg-emerald-100 border border-slate-300 rounded-lg p-1.5"
           />
           <button
             type="button"

@@ -58,7 +58,7 @@ export const TablePagination: React.FC<TablePaginationProps> = ({
               onPageSizeChange(Number(e.target.value));
               onPageChange(1);
             }}
-            className="px-2 py-1 text-xs font-mono-tabular border border-slate-300 rounded-md bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-500"
+            className="px-2 py-1 text-xs font-mono-tabular border border-slate-300 rounded-md bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-600"
           >
             {pageSizeOptions.map((opt) => (
               <option key={opt} value={opt}>
@@ -93,8 +93,8 @@ export const TablePagination: React.FC<TablePaginationProps> = ({
                 onClick={() => onPageChange(num)}
                 className={`min-w-[30px] px-2 py-1.5 rounded-md font-mono-tabular font-semibold transition-colors ${
                   num === safePage
-                    ? 'bg-[#0088ff] text-white border border-[#0088ff]'
-                    : 'bg-white border border-slate-300 text-slate-700 hover:bg-slate-100'
+                    ? 'bg-[#0c4a36] text-white border border-[#0c4a36]'
+                    : 'bg-white border border-slate-300 text-slate-700 hover:bg-emerald-50'
                 }`}
               >
                 {num}

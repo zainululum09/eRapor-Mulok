@@ -14,6 +14,7 @@ export interface AuthUser {
   gelar?: string;
   ttd_path?: string;
   homeroomClassIds: string[];
+  hasMulokAssignment?: boolean;
 }
 
 export interface UserRecord {

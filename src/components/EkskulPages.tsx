@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Download, Edit3, Plus, Save, Sparkles, Trash2, Upload, Users, X } from 'lucide-react';
+import { Check, Download, Edit3, Plus, Save, Sparkles, Trash2, Upload, X } from 'lucide-react';
 import { apiRequest, downloadWithAuth, uploadWithAuth } from '../api';
 import {
   ClassRecord,
@@ -15,14 +15,13 @@ import { ekskulPredicateLabelClient, formatNamaGelar } from '../utils/terbilang'
 import { TablePagination } from './TablePagination';
 
 interface EkskulPagesProps {
-  section: 'ekskul-dashboard' | 'ekskul-daftar' | 'ekskul-pembina' | 'ekskul-deskripsi' | 'ekskul-nilai';
+  section: 'ekskul-dashboard' | 'ekskul-daftar' | 'ekskul-deskripsi' | 'ekskul-nilai';
   onNotify: (msg: string, isError?: boolean) => void;
 }
 
 export const EkskulPages: React.FC<EkskulPagesProps> = ({ section, onNotify }) => {
   if (section === 'ekskul-dashboard') return <EkskulDashboardSection onNotify={onNotify} />;
   if (section === 'ekskul-daftar') return <EkskulDaftarSection onNotify={onNotify} />;
-  if (section === 'ekskul-pembina') return <EkskulPembinaSection onNotify={onNotify} />;
   if (section === 'ekskul-deskripsi') return <EkskulDeskripsiSection onNotify={onNotify} />;
   return <EkskulNilaiSection onNotify={onNotify} />;
 };
@@ -121,7 +120,7 @@ const EkskulDashboardSection: React.FC<{ onNotify: (m: string, e?: boolean) => v
         </div>
         <div className="bg-white border border-slate-200 rounded-xl p-5">
           <div className="text-xs font-medium text-slate-500">Penilai Ekskul Aktif</div>
-          <div className="text-base font-bold text-sky-700 mt-2">
+          <div className="text-base font-bold text-emerald-700 mt-2">
             {data?.ekskulInputBy === 'pembina' ? 'Pembina / Koordinator Ekskul' : 'Wali Kelas'}
           </div>
           <div className="text-xs text-slate-500 mt-1">Dapat diubah di bawah ini</div>
@@ -144,7 +143,7 @@ const EkskulDashboardSection: React.FC<{ onNotify: (m: string, e?: boolean) => v
               onClick={() => handleChangeInputBy('walikelas')}
               className={`px-4 py-2 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap ${
                 data?.ekskulInputBy === 'walikelas'
-                  ? 'bg-[#0088ff] border-[#0088ff] text-white'
+                  ? 'bg-[#0c4a36] border-[#0c4a36] text-white'
                   : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
               }`}
             >
@@ -156,7 +155,7 @@ const EkskulDashboardSection: React.FC<{ onNotify: (m: string, e?: boolean) => v
               onClick={() => handleChangeInputBy('pembina')}
               className={`px-4 py-2 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap ${
                 data?.ekskulInputBy === 'pembina'
-                  ? 'bg-[#0088ff] border-[#0088ff] text-white'
+                  ? 'bg-[#0c4a36] border-[#0c4a36] text-white'
                   : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
               }`}
             >
@@ -177,7 +176,7 @@ const EkskulDashboardSection: React.FC<{ onNotify: (m: string, e?: boolean) => v
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
-              <tr className="bg-gradient-to-r from-[#0284c7] to-[#0369a1] text-white text-xs font-semibold text-left">
+              <tr className="bg-gradient-to-r from-[#0c4a36] to-[#065f46] text-white text-xs font-semibold text-left">
                 <th className="px-4 py-3">Ekstrakurikuler</th>
                 <th className="px-4 py-3">Pembina</th>
                 <th className="px-4 py-3 text-center">Peserta</th>
@@ -197,12 +196,12 @@ const EkskulDashboardSection: React.FC<{ onNotify: (m: string, e?: boolean) => v
                 data?.perEkskul.map((row) => {
                   const pct = row.jumlahPeserta > 0 ? Math.round((row.jumlahDinilai / row.jumlahPeserta) * 100) : 0;
                   return (
-                    <tr key={row._id} className="odd:bg-white even:bg-slate-50/80 hover:bg-sky-50/75 transition-colors">
+                    <tr key={row._id} className="odd:bg-white even:bg-slate-50/80 hover:bg-emerald-50/75 transition-colors">
                       <td className="px-4 py-3 font-semibold text-slate-900">{row.nama_ekskul}</td>
                       <td className="px-4 py-3 text-slate-700">{row.pembina || '-'}</td>
                       <td className="px-4 py-3 text-center font-mono-tabular text-slate-900">{row.jumlahPeserta}</td>
                       <td className="px-4 py-3 text-center font-mono-tabular">
-                        <span className={pct === 100 && row.jumlahPeserta > 0 ? 'text-sky-700 font-semibold' : 'text-slate-700'}>
+                        <span className={pct === 100 && row.jumlahPeserta > 0 ? 'text-emerald-700 font-semibold' : 'text-slate-700'}>
                           {row.jumlahDinilai} ({pct}%)
                         </span>
                       </td>
@@ -210,7 +209,7 @@ const EkskulDashboardSection: React.FC<{ onNotify: (m: string, e?: boolean) => v
                         {row.distribusi.A} / {row.distribusi.B} / {row.distribusi.C} / {row.distribusi.D}
                       </td>
                       <td className="px-4 py-3 text-center font-mono-tabular text-xs">
-                        <span className={row.templateCount >= 4 ? 'text-sky-700 font-semibold' : 'text-amber-700'}>
+                        <span className={row.templateCount >= 4 ? 'text-emerald-700 font-semibold' : 'text-amber-700'}>
                           {row.templateCount} / 4 predikat
                         </span>
                       </td>
@@ -226,9 +225,10 @@ const EkskulDashboardSection: React.FC<{ onNotify: (m: string, e?: boolean) => v
   );
 };
 
-/* 2. DAFTAR EKSKUL */
+/* 2. DAFTAR EKSKUL & PENETAPAN PEMBINA */
 const EkskulDaftarSection: React.FC<{ onNotify: (m: string, e?: boolean) => void }> = ({ onNotify }) => {
   const [list, setList] = useState<EkskulMaster[]>([]);
+  const [teachers, setTeachers] = useState<UserRecord[]>([]);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
@@ -236,18 +236,23 @@ const EkskulDaftarSection: React.FC<{ onNotify: (m: string, e?: boolean) => void
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [nama, setNama] = useState('');
+  const [pembinaId, setPembinaId] = useState('');
+  const [pembinaName, setPembinaName] = useState('');
   const [deskripsiUmum, setDeskripsiUmum] = useState('');
   const [savingModal, setSavingModal] = useState(false);
 
-  const loadList = () => {
-    apiRequest<EkskulMaster[]>('/api/ekskul-list').then((rows) => {
-      setList(rows);
-      setSelectedIds((prev) => prev.filter((id) => rows.some((r) => r._id === id)));
-    });
+  const loadList = async () => {
+    const [rows, uList] = await Promise.all([
+      apiRequest<EkskulMaster[]>('/api/ekskul-list'),
+      apiRequest<UserRecord[]>('/api/users').catch(() => [] as UserRecord[]),
+    ]);
+    setList(rows);
+    setTeachers(uList.filter((u) => u.is_active && u.role !== 'admin'));
+    setSelectedIds((prev) => prev.filter((id) => rows.some((r) => r._id === id)));
   };
 
   useEffect(() => {
-    loadList();
+    void loadList();
   }, []);
 
   const totalPages = Math.max(1, Math.ceil(list.length / pageSize));
@@ -273,6 +278,8 @@ const EkskulDaftarSection: React.FC<{ onNotify: (m: string, e?: boolean) => void
   const openAddModal = () => {
     setEditingId(null);
     setNama('');
+    setPembinaId('');
+    setPembinaName('');
     setDeskripsiUmum('');
     setModalOpen(true);
   };
@@ -281,10 +288,28 @@ const EkskulDaftarSection: React.FC<{ onNotify: (m: string, e?: boolean) => void
     if (selectedIds.length !== 1) return;
     const ex = list.find((item) => item._id === selectedIds[0]);
     if (!ex) return;
+    const curPembinaId =
+      typeof ex.pembina_id === 'object' && ex.pembina_id !== null
+        ? ex.pembina_id._id
+        : typeof ex.pembina_id === 'string'
+        ? ex.pembina_id
+        : '';
     setEditingId(ex._id);
     setNama(ex.nama_ekskul);
+    setPembinaId(curPembinaId);
+    setPembinaName(ex.pembina || '');
     setDeskripsiUmum(ex.deskripsi_umum || '');
     setModalOpen(true);
+  };
+
+  const handleSelectTeacher = (guruId: string) => {
+    setPembinaId(guruId);
+    if (guruId) {
+      const guru = teachers.find((t) => t._id === guruId);
+      if (guru) {
+        setPembinaName(formatNamaGelar(guru.nama_lengkap, guru.gelar));
+      }
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -292,22 +317,28 @@ const EkskulDaftarSection: React.FC<{ onNotify: (m: string, e?: boolean) => void
     if (!nama.trim()) return;
     setSavingModal(true);
     try {
+      const payload = {
+        nama_ekskul: nama.trim(),
+        pembina_id: pembinaId || null,
+        pembina: pembinaName.trim(),
+        deskripsi_umum: deskripsiUmum.trim(),
+      };
       if (editingId) {
         await apiRequest(`/api/ekskul-list/${editingId}`, {
           method: 'PUT',
-          body: JSON.stringify({ nama_ekskul: nama.trim(), deskripsi_umum: deskripsiUmum.trim() }),
+          body: JSON.stringify(payload),
         });
-        onNotify('Data ekstrakurikuler diperbarui.');
+        onNotify('Data ekstrakurikuler & pembina berhasil diperbarui.');
       } else {
         await apiRequest('/api/ekskul-list', {
           method: 'POST',
-          body: JSON.stringify({ nama_ekskul: nama.trim(), deskripsi_umum: deskripsiUmum.trim() }),
+          body: JSON.stringify(payload),
         });
-        onNotify('Ekstrakurikuler baru ditambahkan.');
+        onNotify('Ekstrakurikuler baru berhasil ditambahkan.');
       }
       setModalOpen(false);
       setSelectedIds([]);
-      loadList();
+      await loadList();
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Gagal menyimpan ekstrakurikuler.', true);
     } finally {
@@ -321,7 +352,7 @@ const EkskulDaftarSection: React.FC<{ onNotify: (m: string, e?: boolean) => void
       await Promise.all(selectedIds.map((id) => apiRequest(`/api/ekskul-list/${id}`, { method: 'DELETE' })));
       onNotify(`${selectedIds.length} ekstrakurikuler dinonaktifkan.`);
       setSelectedIds([]);
-      loadList();
+      await loadList();
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Gagal menghapus ekstrakurikuler.', true);
     }
@@ -331,9 +362,9 @@ const EkskulDaftarSection: React.FC<{ onNotify: (m: string, e?: boolean) => void
     <div className="space-y-5">
       <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
         <div className="px-5 py-4 border-b border-slate-200">
-          <h2 className="text-base font-bold text-slate-900">Daftar Ekstrakurikuler Aktif</h2>
+          <h2 className="text-base font-bold text-slate-900">Daftar Ekstrakurikuler &amp; Penetapan Pembina</h2>
           <p className="text-xs text-slate-500 mt-0.5">
-            Kelola daftar ekstrakurikuler sekolah. Centang tepat 1 baris untuk mengedit.
+            Kelola daftar ekstrakurikuler beserta pembinanya. Centang tepat 1 baris untuk mengedit atau menetapkan pembina.
           </p>
         </div>
 
@@ -342,7 +373,7 @@ const EkskulDaftarSection: React.FC<{ onNotify: (m: string, e?: boolean) => void
           <button
             type="button"
             onClick={openAddModal}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-[#0088ff] hover:bg-sky-600 text-white text-xs font-semibold rounded-lg whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-[#0c4a36] hover:bg-[#065f46] text-white text-xs font-semibold rounded-lg whitespace-nowrap"
           >
             <Plus className="w-3.5 h-3.5" />
             Tambah Ekskul
@@ -351,7 +382,7 @@ const EkskulDaftarSection: React.FC<{ onNotify: (m: string, e?: boolean) => void
             type="button"
             disabled={selectedIds.length !== 1}
             onClick={openEditModal}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-sky-600 hover:bg-sky-700 disabled:bg-slate-200 disabled:text-slate-400 text-white text-xs font-semibold rounded-lg whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#059669] hover:bg-[#047857] disabled:bg-slate-200 disabled:text-slate-400 text-white text-xs font-semibold rounded-lg whitespace-nowrap"
           >
             <Edit3 className="w-3.5 h-3.5" />
             Edit
@@ -366,21 +397,21 @@ const EkskulDaftarSection: React.FC<{ onNotify: (m: string, e?: boolean) => void
             Hapus
           </button>
           {selectedIds.length > 0 && (
-            <span className="text-xs font-medium text-sky-700 ml-1">{selectedIds.length} dipilih</span>
+            <span className="text-xs font-medium text-emerald-700 ml-1">{selectedIds.length} dipilih</span>
           )}
         </div>
 
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
-              <tr className="bg-gradient-to-r from-[#0284c7] to-[#0369a1] text-white text-xs font-semibold text-left">
+              <tr className="bg-gradient-to-r from-[#0c4a36] to-[#065f46] text-white text-xs font-semibold text-left">
                 <th className="px-3 py-3 w-11 text-center">
                   <input
                     type="checkbox"
                     checked={allPageSelected}
                     onChange={toggleSelectAllPage}
                     aria-label="Pilih semua ekskul di halaman ini"
-                    className="rounded border-white/60 bg-white/90 text-[#0088ff]"
+                    className="rounded border-white/60 bg-white/90 text-[#0c4a36]"
                   />
                 </th>
                 <th className="px-4 py-3">Nama Ekstrakurikuler</th>
@@ -398,11 +429,15 @@ const EkskulDaftarSection: React.FC<{ onNotify: (m: string, e?: boolean) => void
               ) : (
                 pagedList.map((ex) => {
                   const checked = selectedIds.includes(ex._id);
+                  const linkedGuru =
+                    typeof ex.pembina_id === 'object' && ex.pembina_id !== null
+                      ? formatNamaGelar(ex.pembina_id.nama_lengkap, ex.pembina_id.gelar)
+                      : '';
                   return (
                     <tr
                       key={ex._id}
                       className={`transition-colors ${
-                        checked ? 'bg-sky-100/80' : 'odd:bg-white even:bg-slate-50/80 hover:bg-sky-50/75'
+                        checked ? 'bg-emerald-100/80' : 'odd:bg-white even:bg-slate-50/80 hover:bg-emerald-50/75'
                       }`}
                     >
                       <td className="px-3 py-2.5 text-center">
@@ -411,11 +446,16 @@ const EkskulDaftarSection: React.FC<{ onNotify: (m: string, e?: boolean) => void
                           checked={checked}
                           onChange={() => toggleRow(ex._id)}
                           aria-label={`Pilih ${ex.nama_ekskul}`}
-                          className="rounded border-slate-300 text-[#0088ff]"
+                          className="rounded border-slate-300 text-[#0c4a36]"
                         />
                       </td>
                       <td className="px-4 py-2.5 font-semibold text-slate-900">{ex.nama_ekskul}</td>
-                      <td className="px-4 py-2.5 text-slate-700">{ex.pembina || '-'}</td>
+                      <td className="px-4 py-2.5 text-slate-700">
+                        <div>{ex.pembina || linkedGuru || '-'}</div>
+                        {linkedGuru && (
+                          <div className="text-[11px] text-emerald-700">Akun Sekolah</div>
+                        )}
+                      </td>
                       <td className="px-4 py-2.5 text-xs text-slate-600">{ex.deskripsi_umum || '-'}</td>
                     </tr>
                   );
@@ -435,13 +475,13 @@ const EkskulDaftarSection: React.FC<{ onNotify: (m: string, e?: boolean) => void
         />
       </div>
 
-      {/* Modal Tambah / Edit Ekskul */}
+      {/* Modal Tambah / Edit Ekskul + Penetapan Pembina */}
       {modalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
           <div className="bg-white rounded-xl border border-slate-200 shadow-xl w-full max-w-md overflow-hidden">
-            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-sky-50/70">
+            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-emerald-50/70">
               <h3 className="text-base font-bold text-slate-900">
-                {editingId ? 'Edit Ekstrakurikuler' : 'Tambah Ekstrakurikuler Baru'}
+                {editingId ? 'Edit Ekstrakurikuler & Pembina' : 'Tambah Ekstrakurikuler Baru'}
               </h3>
               <button
                 type="button"
@@ -460,6 +500,35 @@ const EkskulDaftarSection: React.FC<{ onNotify: (m: string, e?: boolean) => void
                   onChange={(e) => setNama(e.target.value)}
                   required
                   placeholder="Contoh: Pramuka, Tahfidz, Futsal"
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">
+                  Pilih Pembina (Akun Guru / Staf Sekolah)
+                </label>
+                <select
+                  value={pembinaId}
+                  onChange={(e) => handleSelectTeacher(e.target.value)}
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+                >
+                  <option value="">-- Pembina Luar / Input Manual --</option>
+                  {teachers.map((t) => (
+                    <option key={t._id} value={t._id}>
+                      {formatNamaGelar(t.nama_lengkap, t.gelar)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">
+                  Nama Tampil Pembina
+                </label>
+                <input
+                  type="text"
+                  value={pembinaName}
+                  onChange={(e) => setPembinaName(e.target.value)}
+                  placeholder="Otomatis terisi dari akun guru atau ketik manual..."
                   className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
                 />
               </div>
@@ -486,7 +555,7 @@ const EkskulDaftarSection: React.FC<{ onNotify: (m: string, e?: boolean) => void
                 <button
                   type="submit"
                   disabled={savingModal}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#0088ff] hover:bg-sky-600 disabled:bg-sky-300 text-white text-xs font-semibold rounded-lg"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#0c4a36] hover:bg-[#065f46] disabled:bg-emerald-300 text-white text-xs font-semibold rounded-lg"
                 >
                   <Save className="w-3.5 h-3.5" />
                   {savingModal ? 'Menyimpan...' : 'Simpan'}
@@ -496,136 +565,6 @@ const EkskulDaftarSection: React.FC<{ onNotify: (m: string, e?: boolean) => void
           </div>
         </div>
       )}
-    </div>
-  );
-};
-
-/* 3. PEMBINA EKSKUL */
-const EkskulPembinaSection: React.FC<{ onNotify: (m: string, e?: boolean) => void }> = ({ onNotify }) => {
-  const [list, setList] = useState<EkskulMaster[]>([]);
-  const [teachers, setTeachers] = useState<UserRecord[]>([]);
-  const [currentPage, setCurrentPage] = useState(1);
-  const [pageSize, setPageSize] = useState(25);
-
-  const loadAll = async () => {
-    const [eList, uList] = await Promise.all([
-      apiRequest<EkskulMaster[]>('/api/ekskul-list'),
-      apiRequest<UserRecord[]>('/api/users'),
-    ]);
-    setList(eList);
-    setTeachers(uList.filter((u) => u.is_active && u.role !== 'admin'));
-  };
-
-  useEffect(() => {
-    loadAll();
-  }, []);
-
-  const totalPages = Math.max(1, Math.ceil(list.length / pageSize));
-  const safePage = Math.min(currentPage, totalPages);
-  const pagedList = useMemo(
-    () => list.slice((safePage - 1) * pageSize, safePage * pageSize),
-    [list, safePage, pageSize]
-  );
-
-  const handleAssignPembina = async (ekskulId: string, guruId: string) => {
-    const guru = teachers.find((t) => t._id === guruId);
-    const pembinaName = guru ? formatNamaGelar(guru.nama_lengkap, guru.gelar) : '';
-    try {
-      await apiRequest(`/api/ekskul-list/${ekskulId}`, {
-        method: 'PUT',
-        body: JSON.stringify({
-          pembina_id: guruId || null,
-          pembina: pembinaName,
-        }),
-      });
-      onNotify('Pembina ekstrakurikuler berhasil ditetapkan.');
-      loadAll();
-    } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Gagal menetapkan pembina.', true);
-    }
-  };
-
-  const handleManualPembina = async (ekskulId: string, name: string) => {
-    await apiRequest(`/api/ekskul-list/${ekskulId}`, {
-      method: 'PUT',
-      body: JSON.stringify({ pembina: name }),
-    });
-    onNotify('Nama pembina berhasil diperbarui.');
-    loadAll();
-  };
-
-  return (
-    <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-      <div className="px-6 py-4 border-b border-slate-200">
-        <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-          <Users className="w-4 h-4 text-sky-600" />
-          Penetapan Pembina Ekstrakurikuler
-        </h2>
-        <p className="text-xs text-slate-500 mt-1">
-          Pilih Pembina dari daftar guru/pegawai sekolah atau tuliskan nama pembina luar secara langsung.
-        </p>
-      </div>
-      <div className="overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="bg-gradient-to-r from-[#0284c7] to-[#0369a1] text-white text-xs font-semibold text-left">
-              <th className="px-4 py-3">Ekstrakurikuler</th>
-              <th className="px-4 py-3 min-w-[260px]">Pilih Pembina (Akun Guru/Staf)</th>
-              <th className="px-4 py-3 min-w-[240px]">Nama Tampil Pembina</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-200/80">
-            {pagedList.map((ex) => {
-              const currentPembinaId =
-                typeof ex.pembina_id === 'object' && ex.pembina_id !== null
-                  ? ex.pembina_id._id
-                  : typeof ex.pembina_id === 'string'
-                  ? ex.pembina_id
-                  : '';
-              return (
-                <tr key={ex._id} className="odd:bg-white even:bg-slate-50/80 hover:bg-sky-50/75 transition-colors">
-                  <td className="px-4 py-3 font-semibold text-slate-900">{ex.nama_ekskul}</td>
-                  <td className="px-4 py-2.5">
-                    <select
-                      value={currentPembinaId}
-                      onChange={(e) => handleAssignPembina(ex._id, e.target.value)}
-                      className="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-md bg-white"
-                    >
-                      <option value="">-- Pilih Guru / Pembina Luar --</option>
-                      {teachers.map((t) => (
-                        <option key={t._id} value={t._id}>
-                          {formatNamaGelar(t.nama_lengkap, t.gelar)}
-                        </option>
-                      ))}
-                    </select>
-                  </td>
-                  <td className="px-4 py-2.5">
-                    <input
-                      type="text"
-                      defaultValue={ex.pembina || ''}
-                      onBlur={(e) => {
-                        if (e.target.value !== (ex.pembina || '')) {
-                          handleManualPembina(ex._id, e.target.value);
-                        }
-                      }}
-                      placeholder="Nama Pembina..."
-                      className="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-md bg-white"
-                    />
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-      <TablePagination
-        totalItems={list.length}
-        currentPage={safePage}
-        pageSize={pageSize}
-        onPageChange={setCurrentPage}
-        onPageSizeChange={setPageSize}
-        itemLabel="ekskul"
-      />
     </div>
   );
 };
@@ -812,7 +751,7 @@ const EkskulDeskripsiSection: React.FC<{ onNotify: (m: string, e?: boolean) => v
                     <button
                       type="button"
                       onClick={() => handleAcceptSuggestion(nilai)}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 bg-[#0088ff] hover:bg-sky-600 text-white text-xs font-semibold rounded-md"
+                      className="inline-flex items-center gap-1 px-3 py-1.5 bg-[#0c4a36] hover:bg-[#065f46] text-white text-xs font-semibold rounded-md"
                     >
                       <Check className="w-3.5 h-3.5" />
                       Terima Saran
@@ -848,7 +787,7 @@ const EkskulDeskripsiSection: React.FC<{ onNotify: (m: string, e?: boolean) => v
                   value={draftText}
                   onChange={(e) => setDrafts((prev) => ({ ...prev, [nilai]: e.target.value.slice(0, 120) }))}
                   placeholder={`Tuliskan deskripsi capaian predikat ${nilai} (maks. 120 karakter)...`}
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-500"
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
                 />
               </div>
 
@@ -857,7 +796,7 @@ const EkskulDeskripsiSection: React.FC<{ onNotify: (m: string, e?: boolean) => v
                   type="button"
                   disabled={isSaving}
                   onClick={() => handleSave(nilai)}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#0088ff] hover:bg-sky-600 disabled:bg-sky-300 text-white text-xs font-semibold rounded-lg"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#0c4a36] hover:bg-[#065f46] disabled:bg-emerald-300 text-white text-xs font-semibold rounded-lg"
                 >
                   <Save className="w-3.5 h-3.5" />
                   {isSaving ? 'Menyimpan...' : `Simpan Deskripsi ${nilai}`}
@@ -1127,7 +1066,7 @@ const EkskulNilaiSection: React.FC<{ onNotify: (m: string, e?: boolean) => void 
             type="button"
             disabled={saving || students.length === 0}
             onClick={handleSave}
-            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-[#0088ff] hover:bg-sky-600 disabled:bg-slate-300 text-white text-xs font-semibold rounded-lg whitespace-nowrap"
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-[#0c4a36] hover:bg-[#065f46] disabled:bg-slate-300 text-white text-xs font-semibold rounded-lg whitespace-nowrap"
           >
             <Save className="w-4 h-4" />
             {saving ? 'Menyimpan...' : 'Simpan Nilai Ekskul'}
@@ -1142,7 +1081,7 @@ const EkskulNilaiSection: React.FC<{ onNotify: (m: string, e?: boolean) => void 
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="bg-gradient-to-r from-[#0284c7] to-[#0369a1] text-white text-xs font-semibold text-left">
+                <tr className="bg-gradient-to-r from-[#0c4a36] to-[#065f46] text-white text-xs font-semibold text-left">
                   <th className="px-4 py-3 w-16 text-center">Ikut</th>
                   <th className="px-4 py-3 min-w-[200px]">Nama Murid</th>
                   <th className="px-4 py-3 w-28">Predikat</th>
@@ -1159,7 +1098,7 @@ const EkskulNilaiSection: React.FC<{ onNotify: (m: string, e?: boolean) => void 
                   const kelasNama =
                     typeof st.kelas_id === 'object' && st.kelas_id !== null ? st.kelas_id.nama_kelas : '';
                   return (
-                    <tr key={st._id} className="odd:bg-white even:bg-slate-50/80 hover:bg-sky-50/75 transition-colors">
+                    <tr key={st._id} className="odd:bg-white even:bg-slate-50/80 hover:bg-emerald-50/75 transition-colors">
                       <td className="px-4 py-3 text-center">
                         <input
                           type="checkbox"
@@ -1170,7 +1109,7 @@ const EkskulNilaiSection: React.FC<{ onNotify: (m: string, e?: boolean) => void 
                               [st._id]: { ...row, ikut: e.target.checked },
                             }))
                           }
-                          className="rounded border-slate-300 text-[#0088ff]"
+                          className="rounded border-slate-300 text-[#0c4a36]"
                         />
                       </td>
                       <td className="px-4 py-3">

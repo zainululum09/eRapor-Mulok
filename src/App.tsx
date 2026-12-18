@@ -6,6 +6,8 @@ import {
   Building2,
   Calendar,
   CalendarCheck,
+  ChevronDown,
+  ChevronRight,
   ClipboardCheck,
   Database,
   FileSpreadsheet,
@@ -26,7 +28,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { apiRequest, setAuthToken } from './api';
+import { apiRequest, getAuthToken, setAuthToken } from './api';
 import { AuthUser, PeriodRecord } from './types';
 import { formatNamaGelar, roleLabel } from './utils/terbilang';
 import { LoginView } from './components/LoginView';
@@ -40,6 +42,7 @@ import { EkskulPages } from './components/EkskulPages';
 import { ProfilePage } from './components/ProfilePage';
 
 const DEFAULT_SCHOOL_LOGO = '/assets/aistudio/Logo_SMP_19759808.png';
+const ACTIVE_PAGE_STORAGE_KEY = 'erapor_active_page';
 
 interface NavItem {
   id: string;
@@ -49,9 +52,33 @@ interface NavItem {
   visible: boolean;
 }
 
+const SECTION_ICONS: Record<string, React.FC<{ className?: string }>> = {
+  Pengajaran: ClipboardCheck,
+  'Perwalian Kelas': Users,
+  'Koordinator Ekskul': Award,
+  Kurikulum: BookOpen,
+  'Menu Admin': Shield,
+  Akun: UserCheck,
+};
+
 export default function App() {
   const [user, setUser] = useState<AuthUser | null>(null);
-  const [activePage, setActivePage] = useState('beranda');
+  const [authRestoring, setAuthRestoring] = useState<boolean>(() => Boolean(getAuthToken()));
+  const [activePage, setActivePage] = useState<string>(() => {
+    try {
+      return window.localStorage.getItem(ACTIVE_PAGE_STORAGE_KEY) || 'beranda';
+    } catch {
+      return 'beranda';
+    }
+  });
+  const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({
+    Pengajaran: true,
+    'Perwalian Kelas': true,
+    'Koordinator Ekskul': true,
+    Kurikulum: false,
+    'Menu Admin': false,
+    Akun: false,
+  });
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [toast, setToast] = useState<{ msg: string; isError: boolean } | null>(null);
   const [schoolHeader, setSchoolHeader] = useState<{
@@ -83,10 +110,56 @@ export default function App() {
       .catch(() => {});
   }, []);
 
+  // Pulihkan sesi login dari token localStorage saat halaman di-reload
+  useEffect(() => {
+    const token = getAuthToken();
+    if (!token) {
+      setAuthRestoring(false);
+      return;
+    }
+    let cancelled = false;
+    apiRequest<{ user: AuthUser }>('/api/auth/me')
+      .then((res) => {
+        if (cancelled) return;
+        setUser(res.user);
+        try {
+          const savedPage = window.localStorage.getItem(ACTIVE_PAGE_STORAGE_KEY);
+          if (savedPage) setActivePage(savedPage);
+        } catch {
+          // ignore
+        }
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setAuthToken(null);
+        setUser(null);
+        try {
+          window.localStorage.removeItem(ACTIVE_PAGE_STORAGE_KEY);
+        } catch {
+          // ignore
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setAuthRestoring(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   useEffect(() => {
     if (!user) return;
     refreshGlobalHeader();
   }, [user, activePage, refreshGlobalHeader]);
+
+  useEffect(() => {
+    if (!user) return;
+    try {
+      window.localStorage.setItem(ACTIVE_PAGE_STORAGE_KEY, activePage);
+    } catch {
+      // ignore
+    }
+  }, [user, activePage]);
 
   const isStsActive = activePeriod?.type === 'STS';
   const isAsasActive = activePeriod?.type === 'ASAS';
@@ -99,9 +172,15 @@ export default function App() {
   // Alihkan otomatis bila pengguna berada di menu yang tidak aktif pada periode berjalan
   useEffect(() => {
     if (!user || !activePeriod) return;
+    const isKurikulum = user.role === 'kurikulum' || user.role === 'admin';
+    const hasMulokTeaching = Boolean(user.hasMulokAssignment);
     if (isStsActive && (activePage === 'nilai-mulok' || activePage.startsWith('ekskul-') || activePage === 'ekskul-wali')) {
       setActivePage('beranda');
+    } else if (activePage === 'ekskul-pembina') {
+      setActivePage('ekskul-daftar');
     } else if (isAsasActive && activePage === 'nilai-sts') {
+      setActivePage('beranda');
+    } else if (isAsasActive && activePage === 'nilai-mulok' && !isKurikulum && !hasMulokTeaching) {
       setActivePage('beranda');
     }
   }, [user, activePeriod, isStsActive, isAsasActive, activePage]);
@@ -110,6 +189,11 @@ export default function App() {
     setAuthToken(null);
     setUser(null);
     setActivePage('beranda');
+    try {
+      window.localStorage.removeItem(ACTIVE_PAGE_STORAGE_KEY);
+    } catch {
+      // ignore
+    }
   };
 
   const navItems: NavItem[] = useMemo(() => {
@@ -118,12 +202,19 @@ export default function App() {
     const isKurikulum = user.role === 'kurikulum' || isAdmin;
     const isKoordinatorEkskul = (user.role === 'koordinator_ekskul' || isAdmin) && isAsasActive;
     const isTeacher = user.role !== 'koordinator_ekskul';
+    const hasMulokTeaching = Boolean(user.hasMulokAssignment);
     const isWali = user.role === 'wali_kelas' || user.homeroomClassIds.length > 0 || isKurikulum;
 
     return [
       { id: 'beranda', label: 'Beranda', section: 'Utama', icon: Home, visible: true },
       { id: 'nilai-sts', label: 'Input Nilai STS', section: 'Pengajaran', icon: ClipboardCheck, visible: isTeacher && !isAsasActive },
-      { id: 'nilai-mulok', label: 'Input Nilai Mulok', section: 'Pengajaran', icon: BookOpen, visible: isTeacher && !isStsActive },
+      {
+        id: 'nilai-mulok',
+        label: 'Input Nilai Mulok',
+        section: 'Pengajaran',
+        icon: BookOpen,
+        visible: isTeacher && !isStsActive && (!isAsasActive || isKurikulum || hasMulokTeaching),
+      },
 
       // Menu Perwalian Kelas (ekskul hanya aktif pada periode ASAS)
       { id: 'kehadiran', label: 'Kehadiran Murid', section: 'Perwalian Kelas', icon: CalendarCheck, visible: isWali },
@@ -141,11 +232,10 @@ export default function App() {
       // Menu Koordinator Ekskul (hanya aktif saat periode ASAS aktif)
       { id: 'ekskul-dashboard', label: 'Dashboard Ekskul', section: 'Koordinator Ekskul', icon: BarChart3, visible: isKoordinatorEkskul },
       { id: 'ekskul-daftar', label: 'Daftar Ekskul', section: 'Koordinator Ekskul', icon: Award, visible: isKoordinatorEkskul },
-      { id: 'ekskul-pembina', label: 'Pembina Ekskul', section: 'Koordinator Ekskul', icon: UserCheck, visible: isKoordinatorEkskul },
       { id: 'ekskul-deskripsi', label: 'Deskripsi Nilai Ekskul', section: 'Koordinator Ekskul', icon: Sparkles, visible: isKoordinatorEkskul },
       { id: 'ekskul-nilai', label: 'Input Nilai Ekskul', section: 'Koordinator Ekskul', icon: ListChecks, visible: isKoordinatorEkskul },
 
-      // Menu Kurikulum (alur berurutan: Kelas -> Siswa -> Guru -> Mapel -> Pembelajaran -> Mapping -> Pengaturan Rapor)
+      // Menu Kurikulum
       { id: 'kelas', label: 'Data Kelas', section: 'Kurikulum', icon: Users, visible: isKurikulum },
       { id: 'siswa', label: 'Data Siswa', section: 'Kurikulum', icon: GraduationCap, visible: isKurikulum },
       { id: 'guru', label: 'Data Guru', section: 'Kurikulum', icon: UserCheck, visible: isKurikulum },
@@ -155,7 +245,7 @@ export default function App() {
       { id: 'predikat-kolom', label: 'Predikat & Kolom Rapor', section: 'Kurikulum', icon: SlidersHorizontal, visible: isKurikulum },
       { id: 'tanggal', label: 'Tanggal Rapor', section: 'Kurikulum', icon: Calendar, visible: isKurikulum },
 
-      // Menu Admin Teknis (alur berurutan: Identitas -> Logo/TTD -> WS Dapodik -> Akun -> Backup)
+      // Menu Admin Teknis
       { id: 'admin-sekolah', label: 'Data Sekolah', section: 'Menu Admin', icon: Building2, visible: isAdmin },
       { id: 'admin-aset', label: 'Data Logo & TTD Kepsek', section: 'Menu Admin', icon: Image, visible: isAdmin },
       { id: 'admin-dapodik', label: 'Koneksi WS & Tarik Data', section: 'Menu Admin', icon: Database, visible: isAdmin },
@@ -165,6 +255,25 @@ export default function App() {
       { id: 'profil', label: 'Profil & Tanda Tangan', section: 'Akun', icon: UserCheck, visible: true },
     ].filter((item) => item.visible);
   }, [user, isStsActive, isAsasActive]);
+
+  const currentNav = navItems.find((n) => n.id === activePage) || navItems[0];
+
+  // Otomatis buka group parent jika sub-menu aktif berada di dalamnya
+  useEffect(() => {
+    if (!currentNav || currentNav.section === 'Utama') return;
+    setExpandedGroups((prev) => (prev[currentNav.section] ? prev : { ...prev, [currentNav.section]: true }));
+  }, [currentNav?.section]);
+
+  if (authRestoring) {
+    return (
+      <div className="min-h-screen bg-[#f3f7f5] flex items-center justify-center p-6">
+        <div className="bg-white border border-emerald-200 rounded-2xl px-8 py-7 shadow-sm flex flex-col items-center gap-3">
+          <div className="w-10 h-10 rounded-full border-4 border-emerald-100 border-t-[#0c4a36] animate-spin" />
+          <div className="text-sm font-semibold text-[#0c4a36]">Memulihkan sesi pengguna...</div>
+        </div>
+      </div>
+    );
+  }
 
   if (!user) {
     return (
@@ -177,8 +286,11 @@ export default function App() {
     );
   }
 
-  const currentNav = navItems.find((n) => n.id === activePage) || navItems[0];
   const sections = Array.from(new Set(navItems.map((i) => i.section)));
+
+  const toggleGroup = (sec: string) => {
+    setExpandedGroups((prev) => ({ ...prev, [sec]: !prev[sec] }));
+  };
 
   const renderPage = () => {
     switch (activePage) {
@@ -200,7 +312,6 @@ export default function App() {
         return <PrintReportPage user={user} onNotify={notify} />;
       case 'ekskul-dashboard':
       case 'ekskul-daftar':
-      case 'ekskul-pembina':
       case 'ekskul-deskripsi':
       case 'ekskul-nilai':
         return (
@@ -209,7 +320,6 @@ export default function App() {
               activePage as
                 | 'ekskul-dashboard'
                 | 'ekskul-daftar'
-                | 'ekskul-pembina'
                 | 'ekskul-deskripsi'
                 | 'ekskul-nilai'
             }
@@ -254,8 +364,8 @@ export default function App() {
   const logoSrc = schoolHeader.logo_path ? `/uploads/${schoolHeader.logo_path}` : DEFAULT_SCHOOL_LOGO;
 
   const SidebarContent = (
-    <div className="flex flex-col h-full bg-white border-r border-sky-100 text-slate-800">
-      <div className="px-5 py-4 bg-gradient-to-r from-[#0088ff] to-indigo-600 text-white flex items-center gap-3">
+    <div className="flex flex-col h-full bg-gradient-to-b from-[#0c4a36] via-[#064e3b] to-[#052e21] border-r border-emerald-950/50 text-emerald-50">
+      <div className="px-5 py-4 border-b border-emerald-800/70 bg-[#083828]/80 flex items-center gap-3">
         <img
           src={logoSrc}
           alt="Logo Sekolah"
@@ -264,20 +374,17 @@ export default function App() {
         />
         <div className="min-w-0">
           <div className="text-sm font-bold truncate text-white">{appTitle}</div>
-          <div className="text-xs text-sky-100 truncate">{schoolHeader.nama_sekolah}</div>
+          <div className="text-xs text-amber-300 font-medium truncate">{schoolHeader.nama_sekolah}</div>
         </div>
       </div>
 
-      <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-5">
-        {sections.map((sec) => (
-          <div key={sec}>
-            <div className="px-3 mb-1.5 text-[11px] font-semibold tracking-wide text-sky-600/80">
-              {sec}
-            </div>
-            <div className="space-y-0.5">
-              {navItems
-                .filter((i) => i.section === sec)
-                .map((item) => {
+      <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1.5">
+        {sections.map((sec) => {
+          const groupItems = navItems.filter((i) => i.section === sec);
+          if (sec === 'Utama') {
+            return (
+              <div key={sec} className="space-y-1 pb-2 mb-2 border-b border-emerald-800/60">
+                {groupItems.map((item) => {
                   const Icon = item.icon;
                   const active = activePage === item.id;
                   return (
@@ -288,33 +395,90 @@ export default function App() {
                         setActivePage(item.id);
                         setMobileMenuOpen(false);
                       }}
-                      className={`w-full flex items-center gap-2.5 px-3 py-2 text-sm rounded-lg transition-colors text-left whitespace-nowrap ${
+                      className={`w-full flex items-center gap-2.5 px-3 py-2.5 text-sm rounded-lg transition-colors text-left whitespace-nowrap ${
                         active
-                          ? 'bg-gradient-to-r from-[#0088ff] to-blue-600 text-white font-semibold shadow-sm'
-                          : 'text-slate-600 hover:bg-sky-50/80 hover:text-sky-800'
+                          ? 'bg-gradient-to-r from-[#059669] to-[#10b981] text-white font-semibold shadow-sm'
+                          : 'text-emerald-100/90 hover:bg-emerald-800/50 hover:text-white'
                       }`}
                     >
-                      <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-white' : 'text-sky-500/80'}`} />
+                      <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-white' : 'text-amber-300'}`} />
                       <span className="truncate">{item.label}</span>
                     </button>
                   );
                 })}
+              </div>
+            );
+          }
+
+          const isExpanded = Boolean(expandedGroups[sec]);
+          const hasActiveChild = groupItems.some((item) => item.id === activePage);
+          const SectionIcon = SECTION_ICONS[sec] || Layers;
+
+          return (
+            <div key={sec} className="pt-0.5">
+              <button
+                type="button"
+                onClick={() => toggleGroup(sec)}
+                aria-expanded={isExpanded}
+                className={`w-full flex items-center justify-between gap-2 px-3 py-2 text-xs font-semibold tracking-wide rounded-lg transition-colors ${
+                  hasActiveChild
+                    ? 'bg-emerald-800/70 text-amber-300'
+                    : 'text-emerald-200/90 hover:bg-emerald-800/45 hover:text-white'
+                }`}
+              >
+                <span className="flex items-center gap-2 min-w-0">
+                  <SectionIcon className={`w-3.5 h-3.5 shrink-0 ${hasActiveChild ? 'text-amber-300' : 'text-emerald-300'}`} />
+                  <span className="truncate">{sec}</span>
+                </span>
+                {isExpanded ? (
+                  <ChevronDown className="w-3.5 h-3.5 shrink-0 opacity-80" />
+                ) : (
+                  <ChevronRight className="w-3.5 h-3.5 shrink-0 opacity-80" />
+                )}
+              </button>
+
+              {isExpanded && (
+                <div className="mt-1 ml-3 pl-2.5 border-l border-emerald-700/70 space-y-0.5">
+                  {groupItems.map((item) => {
+                    const Icon = item.icon;
+                    const active = activePage === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => {
+                          setActivePage(item.id);
+                          setMobileMenuOpen(false);
+                        }}
+                        className={`w-full flex items-center gap-2.5 px-3 py-2 text-[13px] rounded-lg transition-colors text-left whitespace-nowrap ${
+                          active
+                            ? 'bg-gradient-to-r from-[#059669] to-[#10b981] text-white font-semibold shadow-sm'
+                            : 'text-emerald-100/85 hover:bg-emerald-800/50 hover:text-white'
+                        }`}
+                      >
+                        <Icon className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-white' : 'text-emerald-300/90'}`} />
+                        <span className="truncate">{item.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
-          </div>
-        ))}
+          );
+        })}
       </nav>
 
-      <div className="p-4 border-t border-sky-100 bg-sky-50/50">
-        <div className="text-xs font-semibold text-slate-900 truncate">
+      <div className="p-4 border-t border-emerald-800/70 bg-[#052e21]/90">
+        <div className="text-xs font-semibold text-white truncate">
           {formatNamaGelar(user.nama_lengkap, user.gelar)}
         </div>
-        <div className="text-[11px] text-sky-700 truncate mt-0.5">{roleLabel(user.role)}</div>
+        <div className="text-[11px] text-amber-300 font-medium truncate mt-0.5">{roleLabel(user.role)}</div>
         <button
           type="button"
           onClick={handleLogout}
-          className="mt-3 w-full inline-flex items-center justify-center gap-2 px-3 py-2 bg-rose-50 hover:bg-rose-100 border border-rose-200 text-xs font-semibold text-rose-700 rounded-lg transition-colors whitespace-nowrap"
+          className="mt-3 w-full inline-flex items-center justify-center gap-2 px-3 py-2 bg-[#dc2626] hover:bg-red-700 text-xs font-semibold text-white rounded-lg transition-colors shadow-xs whitespace-nowrap"
         >
-          <LogOut className="w-3.5 h-3.5 text-rose-600" />
+          <LogOut className="w-3.5 h-3.5 text-white" />
           Keluar
         </button>
       </div>
@@ -322,32 +486,32 @@ export default function App() {
   );
 
   return (
-    <div className="min-h-screen flex bg-slate-50">
+    <div className="min-h-screen flex bg-[#f3f7f5]">
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:block w-[264px] shrink-0 sticky top-0 h-screen">{SidebarContent}</aside>
+      <aside className="hidden lg:block w-[268px] shrink-0 sticky top-0 h-screen">{SidebarContent}</aside>
 
       {/* Mobile Drawer */}
       {mobileMenuOpen && (
         <div className="fixed inset-0 z-50 lg:hidden flex">
-          <div className="fixed inset-0 bg-slate-900/40" onClick={() => setMobileMenuOpen(false)} />
+          <div className="fixed inset-0 bg-slate-900/50" onClick={() => setMobileMenuOpen(false)} />
           <div className="relative w-72 max-w-[85vw] h-full z-10">{SidebarContent}</div>
         </div>
       )}
 
       {/* Main Content */}
       <div className="flex-1 min-w-0 flex flex-col">
-        <header className="bg-white border-b border-slate-200 px-4 sm:px-6 py-3.5 flex items-center justify-between gap-4 sticky top-0 z-30">
+        <header className="bg-white border-b-2 border-[#0c4a36]/15 px-4 sm:px-6 py-3.5 flex items-center justify-between gap-4 sticky top-0 z-30 shadow-2xs">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
-              className="lg:hidden p-2 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50"
+              className="lg:hidden p-2 rounded-lg border border-emerald-200 text-[#0c4a36] hover:bg-emerald-50"
               aria-label="Buka Menu"
             >
               {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
             </button>
             <div className="min-w-0">
-              <div className="text-xs font-medium text-sky-600 truncate">
+              <div className="text-xs font-semibold text-[#059669] truncate">
                 {currentNav.section} / {currentNav.label}
               </div>
               <h1 className="text-base sm:text-lg font-bold text-slate-900 truncate">{currentNav.label}</h1>
@@ -356,22 +520,22 @@ export default function App() {
 
           <div className="hidden sm:flex items-center gap-4 text-xs text-slate-600 shrink-0">
             {activePeriod && (
-              <span>
-                Tahun Ajaran <strong className="font-mono-tabular text-slate-900">{activePeriod.tahun_ajaran}</strong> ·{' '}
-                {activePeriod.semester} ({activePeriod.type})
+              <span className="px-3 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200/80 text-emerald-900">
+                Tahun Ajaran <strong className="font-mono-tabular text-[#0c4a36]">{activePeriod.tahun_ajaran}</strong> ·{' '}
+                {activePeriod.semester} (<strong className="text-amber-700">{activePeriod.type}</strong>)
               </span>
             )}
           </div>
         </header>
 
-        <main className="flex-1 p-4 sm:p-6 max-w-[1400px] w-full mx-auto">
+        <main className="flex-1 p-4 sm:p-6 max-w-[1440px] w-full mx-auto">
           {toast && (
             <div
               role="status"
               className={`mb-5 px-4 py-3 rounded-lg border text-sm flex items-center justify-between gap-3 ${
                 toast.isError
                   ? 'bg-red-50 border-red-200 text-red-800'
-                  : 'bg-sky-50 border-sky-200 text-sky-800'
+                  : 'bg-emerald-50 border-emerald-200 text-emerald-900'
               }`}
             >
               <span>{toast.msg}</span>

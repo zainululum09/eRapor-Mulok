@@ -427,18 +427,34 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
       .finally(() => setLoading(false));
   };
 
-  const handleDownloadTemplate = async () => {
+  const handleDownloadTemplate = async (singleClassOnly: boolean) => {
     if (!selectedPeriodId || !selectedSubjectId) return;
+    if (singleClassOnly && !selectedClassId) return;
     try {
       const subjName = availableSubjects.find((s) => s._id === selectedSubjectId)?.nama_mapel || 'Mapel';
-      const safeName = subjName.replace(/[^a-zA-Z0-9_-]/g, '_');
-      await downloadWithAuth(
-        `/api/grades/excel-template?period_id=${encodeURIComponent(selectedPeriodId)}&subject_id=${encodeURIComponent(
-          selectedSubjectId
-        )}&mode=${encodeURIComponent(mode)}`,
-        `Template_Nilai_${safeName}.xlsx`
+      const clsName = availableClasses.find((c) => c._id === selectedClassId)?.nama_kelas || 'Kelas';
+      const safeSubj = subjName.replace(/[^a-zA-Z0-9_-]/g, '_');
+      const safeCls = clsName.replace(/[^a-zA-Z0-9_-]/g, '_');
+
+      const query = new URLSearchParams({
+        period_id: selectedPeriodId,
+        subject_id: selectedSubjectId,
+        mode,
+      });
+      if (singleClassOnly && selectedClassId) {
+        query.set('kelas_id', selectedClassId);
+      }
+
+      const filename = singleClassOnly
+        ? `Template_Nilai_${safeSubj}_${safeCls}.xlsx`
+        : `Template_Nilai_Massal_${safeSubj}.xlsx`;
+
+      await downloadWithAuth(`/api/grades/excel-template?${query.toString()}`, filename);
+      onNotify(
+        singleClassOnly
+          ? `Template Excel kelas ${clsName} berhasil diunduh (lengkap dengan Petunjuk Pengisian & dropdown).`
+          : 'Template Excel massal berhasil diunduh (1 file berisi sheet seluruh kelas yang Anda ampu).'
       );
-      onNotify('Template Excel berhasil diunduh (1 file berisi sheet sesuai kelas yang diampu).');
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Gagal mengunduh template Excel.', true);
     }
@@ -558,19 +574,29 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={handleDownloadTemplate}
-              disabled={!selectedSubjectId || !selectedPeriodId}
-              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 text-white text-xs font-semibold rounded-lg transition-colors whitespace-nowrap"
-              title="1 file Excel berisi sheet untuk seluruh kelas yang Anda ampu pada mapel ini"
+              onClick={() => handleDownloadTemplate(true)}
+              disabled={!selectedSubjectId || !selectedPeriodId || !selectedClassId}
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 disabled:bg-slate-100 disabled:border-slate-200 disabled:text-slate-400 text-[#0c4a36] text-xs font-semibold rounded-lg transition-colors whitespace-nowrap"
+              title="Unduh template Excel hanya untuk kelas yang sedang ditampilkan saat ini"
             >
               <Download className="w-3.5 h-3.5" />
-              Template Excel
+              Template Kelas Ini
+            </button>
+            <button
+              type="button"
+              onClick={() => handleDownloadTemplate(false)}
+              disabled={!selectedSubjectId || !selectedPeriodId}
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 bg-[#059669] hover:bg-[#047857] disabled:bg-slate-300 text-white text-xs font-semibold rounded-lg transition-colors whitespace-nowrap"
+              title="Unduh 1 file Excel berisi sheet untuk seluruh kelas yang Anda ampu pada mapel ini"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Template Massal
             </button>
             <button
               type="button"
               onClick={() => excelInputRef.current?.click()}
               disabled={importingExcel || !selectedSubjectId || !selectedPeriodId}
-              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 bg-teal-600 hover:bg-teal-700 disabled:bg-slate-300 text-white text-xs font-semibold rounded-lg transition-colors whitespace-nowrap"
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 bg-[#d97706] hover:bg-amber-700 disabled:bg-slate-300 text-white text-xs font-semibold rounded-lg transition-colors whitespace-nowrap"
             >
               <Upload className="w-3.5 h-3.5" />
               {importingExcel ? 'Mengimpor...' : 'Import Excel'}
@@ -586,7 +612,7 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
               type="button"
               onClick={handleSave}
               disabled={saving || students.length === 0 || !selectedSubjectId || !isWeightValid}
-              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-[#0088ff] hover:bg-sky-600 disabled:bg-slate-300 text-white text-xs font-semibold rounded-lg transition-colors whitespace-nowrap"
+              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-[#0c4a36] hover:bg-[#065f46] disabled:bg-slate-300 text-white text-xs font-semibold rounded-lg transition-colors whitespace-nowrap"
             >
               {savedFlag ? <Check className="w-4 h-4" /> : <Save className="w-4 h-4" />}
               {saving ? 'Menyimpan...' : savedFlag ? 'Tersimpan' : 'Simpan Semua Nilai'}
@@ -602,9 +628,9 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
             <span aria-hidden="true">·</span>
             <span>Jumlah Murid: <strong className="font-mono-tabular text-slate-900">{students.length}</strong></span>
             <span aria-hidden="true">·</span>
-            <span className="inline-flex items-center gap-1 text-emerald-700">
+            <span className="inline-flex items-center gap-1 text-[#059669]">
               <FileSpreadsheet className="w-3.5 h-3.5" />
-              Template Excel otomatis multi-sheet sesuai nama kelas yang Anda ampu.
+              Template Excel menyertakan sheet Petunjuk Pengisian &amp; dropdown pilihan nilai huruf/level.
             </span>
           </div>
         )}
@@ -612,11 +638,11 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
 
       {/* Bobot Persentase Sub-Mapel untuk STS */}
       {hasWeightedSts && activeSubject && (
-        <div className="bg-white border border-sky-200 rounded-xl p-5 space-y-4">
+        <div className="bg-white border border-emerald-200 rounded-xl p-5 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <Percent className="w-4 h-4 text-[#0088ff]" />
+                <Percent className="w-4 h-4 text-[#0c4a36]" />
                 Bobot Persentase Sub-Mapel untuk Nilai Akhir STS
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">
@@ -702,13 +728,13 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
-                  <tr className="bg-gradient-to-r from-[#0284c7] to-[#0369a1] text-white text-xs font-semibold text-left">
+                  <tr className="bg-gradient-to-r from-[#0c4a36] to-[#065f46] text-white text-xs font-semibold text-left">
                     <th className="px-4 py-3 w-12 text-center">No</th>
                     <th className="px-4 py-3 min-w-[200px]">Nama Murid &amp; NISN</th>
                     {activeSubject.sub_mapel.map((sm) => (
                       <th key={String(sm._id)} className="px-3 py-3 w-36 text-center">
                         <div>{sm.nama_sub}</div>
-                        <div className="text-[11px] font-normal text-sky-100 font-mono-tabular">
+                        <div className="text-[11px] font-normal text-amber-200 font-mono-tabular">
                           Bobot {subWeights[String(sm._id)] || 0}%
                         </div>
                       </th>
@@ -728,7 +754,7 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
                     const isBelowKkm = finalScore !== null && finalScore < effectiveKkm;
 
                     return (
-                      <tr key={st._id} className="odd:bg-white even:bg-slate-50/80 hover:bg-sky-50/75 transition-colors">
+                      <tr key={st._id} className="odd:bg-white even:bg-emerald-50/30 hover:bg-emerald-50/75 transition-colors">
                         <td className="px-4 py-3 text-center font-mono-tabular text-slate-500">{rowNum}</td>
                         <td className="px-4 py-3">
                           <div className="font-medium text-slate-900">{st.nama}</div>
@@ -787,7 +813,7 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
-                  <tr className="bg-gradient-to-r from-[#0284c7] to-[#0369a1] text-white text-xs font-semibold text-left">
+                  <tr className="bg-gradient-to-r from-[#0c4a36] to-[#065f46] text-white text-xs font-semibold text-left">
                     <th className="px-4 py-3 w-12 text-center">No</th>
                     <th className="px-4 py-3 min-w-[210px]">Nama Murid &amp; NISN</th>
                     <th className="px-4 py-3 w-36">
@@ -833,7 +859,7 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
                       Number(cell.nilai_angka) < effectiveKkm;
 
                     return (
-                      <tr key={st._id} className="odd:bg-white even:bg-slate-50/80 hover:bg-sky-50/75 transition-colors align-middle">
+                      <tr key={st._id} className="odd:bg-white even:bg-emerald-50/30 hover:bg-emerald-50/75 transition-colors align-middle">
                         <td className="px-4 py-3 text-center font-mono-tabular text-slate-500">{rowNum}</td>
                         <td className="px-4 py-3">
                           <div className="font-medium text-slate-900">{st.nama}</div>

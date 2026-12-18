@@ -227,7 +227,7 @@ const DataGuruSection: React.FC<{ onNotify: (m: string, e?: boolean) => void }> 
             <button
               type="button"
               onClick={openAddModal}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-[#0088ff] hover:bg-sky-600 text-white text-xs font-semibold rounded-lg whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-[#0c4a36] hover:bg-[#065f46] text-white text-xs font-semibold rounded-lg whitespace-nowrap"
             >
               <UserPlus className="w-3.5 h-3.5" />
               Tambah Guru
@@ -236,7 +236,7 @@ const DataGuruSection: React.FC<{ onNotify: (m: string, e?: boolean) => void }> 
               type="button"
               disabled={selectedIds.length !== 1}
               onClick={openEditModal}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-sky-600 hover:bg-sky-700 disabled:bg-slate-200 disabled:text-slate-400 text-white text-xs font-semibold rounded-lg whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#059669] hover:bg-[#047857] disabled:bg-slate-200 disabled:text-slate-400 text-white text-xs font-semibold rounded-lg whitespace-nowrap"
               title="Centang tepat 1 guru untuk mengedit"
             >
               <Edit3 className="w-3.5 h-3.5" />
@@ -252,7 +252,7 @@ const DataGuruSection: React.FC<{ onNotify: (m: string, e?: boolean) => void }> 
               Nonaktifkan
             </button>
             {selectedIds.length > 0 && (
-              <span className="text-xs font-medium text-sky-700 ml-1">{selectedIds.length} dipilih</span>
+              <span className="text-xs font-medium text-emerald-700 ml-1">{selectedIds.length} dipilih</span>
             )}
           </div>
 
@@ -271,14 +271,14 @@ const DataGuruSection: React.FC<{ onNotify: (m: string, e?: boolean) => void }> 
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
-              <tr className="bg-gradient-to-r from-[#0284c7] to-[#0369a1] text-white text-xs font-semibold text-left">
+              <tr className="bg-gradient-to-r from-[#0c4a36] to-[#065f46] text-white text-xs font-semibold text-left">
                 <th className="px-3 py-3 w-11 text-center">
                   <input
                     type="checkbox"
                     checked={allPageSelected}
                     onChange={toggleSelectAllPage}
                     aria-label="Pilih semua guru di halaman ini"
-                    className="rounded border-white/60 bg-white/90 text-[#0088ff]"
+                    className="rounded border-white/60 bg-white/90 text-[#0c4a36]"
                   />
                 </th>
                 <th className="px-4 py-3">Nama Lengkap</th>
@@ -302,7 +302,7 @@ const DataGuruSection: React.FC<{ onNotify: (m: string, e?: boolean) => void }> 
                     <tr
                       key={u._id}
                       className={`transition-colors ${
-                        checked ? 'bg-sky-100/80' : 'odd:bg-white even:bg-slate-50/80 hover:bg-sky-50/75'
+                        checked ? 'bg-emerald-100/80' : 'odd:bg-white even:bg-slate-50/80 hover:bg-emerald-50/75'
                       }`}
                     >
                       <td className="px-3 py-2.5 text-center">
@@ -311,7 +311,7 @@ const DataGuruSection: React.FC<{ onNotify: (m: string, e?: boolean) => void }> 
                           checked={checked}
                           onChange={() => toggleRow(u._id)}
                           aria-label={`Pilih ${u.nama_lengkap}`}
-                          className="rounded border-slate-300 text-[#0088ff]"
+                          className="rounded border-slate-300 text-[#0c4a36]"
                         />
                       </td>
                       <td className="px-4 py-2.5">
@@ -346,7 +346,7 @@ const DataGuruSection: React.FC<{ onNotify: (m: string, e?: boolean) => void }> 
       {modalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
           <div className="bg-white rounded-xl border border-slate-200 shadow-xl w-full max-w-lg overflow-hidden">
-            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-sky-50/70">
+            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-emerald-50/70">
               <h3 className="text-base font-bold text-slate-900">
                 {editingId ? 'Edit Data Guru' : 'Tambah Guru Non-Dapodik'}
               </h3>
@@ -428,7 +428,7 @@ const DataGuruSection: React.FC<{ onNotify: (m: string, e?: boolean) => void }> 
                 <button
                   type="submit"
                   disabled={savingModal}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#0088ff] hover:bg-sky-600 disabled:bg-sky-300 text-white text-xs font-semibold rounded-lg"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#0c4a36] hover:bg-[#065f46] disabled:bg-emerald-300 text-white text-xs font-semibold rounded-lg"
                 >
                   <Save className="w-3.5 h-3.5" />
                   {savingModal ? 'Menyimpan...' : 'Simpan'}
@@ -603,7 +603,7 @@ const DataSiswaSection: React.FC<{ onNotify: (m: string, e?: boolean) => void }>
             <button
               type="button"
               onClick={openAddModal}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-[#0088ff] hover:bg-sky-600 text-white text-xs font-semibold rounded-lg whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-[#0c4a36] hover:bg-[#065f46] text-white text-xs font-semibold rounded-lg whitespace-nowrap"
             >
               <Plus className="w-3.5 h-3.5" />
               Tambah Murid
@@ -612,7 +612,7 @@ const DataSiswaSection: React.FC<{ onNotify: (m: string, e?: boolean) => void }>
               type="button"
               disabled={selectedIds.length !== 1}
               onClick={openEditModal}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-sky-600 hover:bg-sky-700 disabled:bg-slate-200 disabled:text-slate-400 text-white text-xs font-semibold rounded-lg whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#059669] hover:bg-[#047857] disabled:bg-slate-200 disabled:text-slate-400 text-white text-xs font-semibold rounded-lg whitespace-nowrap"
               title="Centang tepat 1 murid untuk mengedit"
             >
               <Edit3 className="w-3.5 h-3.5" />
@@ -628,7 +628,7 @@ const DataSiswaSection: React.FC<{ onNotify: (m: string, e?: boolean) => void }>
               Nonaktifkan
             </button>
             {selectedIds.length > 0 && (
-              <span className="text-xs font-medium text-sky-700 ml-1">{selectedIds.length} dipilih</span>
+              <span className="text-xs font-medium text-emerald-700 ml-1">{selectedIds.length} dipilih</span>
             )}
           </div>
 
@@ -667,14 +667,14 @@ const DataSiswaSection: React.FC<{ onNotify: (m: string, e?: boolean) => void }>
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
-              <tr className="bg-gradient-to-r from-[#0284c7] to-[#0369a1] text-white text-xs font-semibold text-left">
+              <tr className="bg-gradient-to-r from-[#0c4a36] to-[#065f46] text-white text-xs font-semibold text-left">
                 <th className="px-3 py-3 w-11 text-center">
                   <input
                     type="checkbox"
                     checked={allPageSelected}
                     onChange={toggleSelectAllPage}
                     aria-label="Pilih semua murid di halaman ini"
-                    className="rounded border-white/60 bg-white/90 text-[#0088ff]"
+                    className="rounded border-white/60 bg-white/90 text-[#0c4a36]"
                   />
                 </th>
                 <th className="px-3 py-3 w-12 text-center">No</th>
@@ -700,7 +700,7 @@ const DataSiswaSection: React.FC<{ onNotify: (m: string, e?: boolean) => void }>
                     <tr
                       key={st._id}
                       className={`transition-colors ${
-                        checked ? 'bg-sky-100/80' : 'odd:bg-white even:bg-slate-50/80 hover:bg-sky-50/75'
+                        checked ? 'bg-emerald-100/80' : 'odd:bg-white even:bg-slate-50/80 hover:bg-emerald-50/75'
                       }`}
                     >
                       <td className="px-3 py-2.5 text-center">
@@ -709,7 +709,7 @@ const DataSiswaSection: React.FC<{ onNotify: (m: string, e?: boolean) => void }>
                           checked={checked}
                           onChange={() => toggleRow(st._id)}
                           aria-label={`Pilih ${st.nama}`}
-                          className="rounded border-slate-300 text-[#0088ff]"
+                          className="rounded border-slate-300 text-[#0c4a36]"
                         />
                       </td>
                       <td className="px-3 py-2.5 text-center font-mono-tabular text-slate-500">{rowNum}</td>
@@ -740,7 +740,7 @@ const DataSiswaSection: React.FC<{ onNotify: (m: string, e?: boolean) => void }>
       {modalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
           <div className="bg-white rounded-xl border border-slate-200 shadow-xl w-full max-w-lg overflow-hidden">
-            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-sky-50/70">
+            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-emerald-50/70">
               <h3 className="text-base font-bold text-slate-900">
                 {editingId ? 'Edit Data Murid' : 'Tambah Data Murid Baru'}
               </h3>
@@ -828,7 +828,7 @@ const DataSiswaSection: React.FC<{ onNotify: (m: string, e?: boolean) => void }>
                 <button
                   type="submit"
                   disabled={savingModal}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#0088ff] hover:bg-sky-600 disabled:bg-sky-300 text-white text-xs font-semibold rounded-lg"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#0c4a36] hover:bg-[#065f46] disabled:bg-emerald-300 text-white text-xs font-semibold rounded-lg"
                 >
                   <Save className="w-3.5 h-3.5" />
                   {savingModal ? 'Menyimpan...' : 'Simpan'}
@@ -1093,7 +1093,7 @@ const DataKelasSection: React.FC<{ onNotify: (m: string, e?: boolean) => void }>
           <button
             type="button"
             onClick={openAddModal}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-[#0088ff] hover:bg-sky-600 text-white text-xs font-semibold rounded-lg whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-[#0c4a36] hover:bg-[#065f46] text-white text-xs font-semibold rounded-lg whitespace-nowrap"
           >
             <Plus className="w-3.5 h-3.5" />
             Tambah Kelas
@@ -1102,7 +1102,7 @@ const DataKelasSection: React.FC<{ onNotify: (m: string, e?: boolean) => void }>
             type="button"
             disabled={selectedIds.length !== 1}
             onClick={openEditModal}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-sky-600 hover:bg-sky-700 disabled:bg-slate-200 disabled:text-slate-400 text-white text-xs font-semibold rounded-lg whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#059669] hover:bg-[#047857] disabled:bg-slate-200 disabled:text-slate-400 text-white text-xs font-semibold rounded-lg whitespace-nowrap"
           >
             <Edit3 className="w-3.5 h-3.5" />
             Edit
@@ -1117,7 +1117,7 @@ const DataKelasSection: React.FC<{ onNotify: (m: string, e?: boolean) => void }>
             Hapus
           </button>
           {selectedIds.length > 0 && (
-            <span className="text-xs font-medium text-sky-700 ml-1">{selectedIds.length} dipilih</span>
+            <span className="text-xs font-medium text-emerald-700 ml-1">{selectedIds.length} dipilih</span>
           )}
         </div>
 
@@ -1136,14 +1136,14 @@ const DataKelasSection: React.FC<{ onNotify: (m: string, e?: boolean) => void }>
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
           <thead>
-            <tr className="bg-gradient-to-r from-[#0284c7] to-[#0369a1] text-white text-xs font-semibold text-left">
+            <tr className="bg-gradient-to-r from-[#0c4a36] to-[#065f46] text-white text-xs font-semibold text-left">
               <th className="px-3 py-3 w-11 text-center">
                 <input
                   type="checkbox"
                   checked={allPageSelected}
                   onChange={toggleSelectAllPage}
                   aria-label="Pilih semua kelas di halaman ini"
-                  className="rounded border-white/60 bg-white/90 text-[#0088ff]"
+                  className="rounded border-white/60 bg-white/90 text-[#0c4a36]"
                 />
               </th>
               <th className="px-4 py-3">Nama Kelas</th>
@@ -1167,7 +1167,7 @@ const DataKelasSection: React.FC<{ onNotify: (m: string, e?: boolean) => void }>
                   <tr
                     key={cls._id}
                     className={`transition-colors ${
-                      checked ? 'bg-sky-100/80' : 'odd:bg-white even:bg-slate-50/80 hover:bg-sky-50/75'
+                      checked ? 'bg-emerald-100/80' : 'odd:bg-white even:bg-slate-50/80 hover:bg-emerald-50/75'
                     }`}
                   >
                     <td className="px-3 py-2.5 text-center">
@@ -1176,7 +1176,7 @@ const DataKelasSection: React.FC<{ onNotify: (m: string, e?: boolean) => void }>
                         checked={checked}
                         onChange={() => toggleRow(cls._id)}
                         aria-label={`Pilih ${cls.nama_kelas}`}
-                        className="rounded border-slate-300 text-[#0088ff]"
+                        className="rounded border-slate-300 text-[#0c4a36]"
                       />
                     </td>
                     <td className="px-4 py-2.5 font-semibold text-slate-900">{cls.nama_kelas}</td>
@@ -1193,7 +1193,7 @@ const DataKelasSection: React.FC<{ onNotify: (m: string, e?: boolean) => void }>
                       <button
                         type="button"
                         onClick={() => openMembersModal(cls)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold rounded-md whitespace-nowrap transition-colors"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#059669] hover:bg-[#047857] text-white text-xs font-semibold rounded-md whitespace-nowrap transition-colors"
                       >
                         <Users className="w-3.5 h-3.5" />
                         Lihat Anggota
@@ -1220,7 +1220,7 @@ const DataKelasSection: React.FC<{ onNotify: (m: string, e?: boolean) => void }>
       {modalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
           <div className="bg-white rounded-xl border border-slate-200 shadow-xl w-full max-w-md overflow-hidden">
-            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-sky-50/70">
+            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-emerald-50/70">
               <h3 className="text-base font-bold text-slate-900">
                 {editingId ? 'Edit Data Kelas' : 'Tambah Kelas Baru'}
               </h3>
@@ -1283,7 +1283,7 @@ const DataKelasSection: React.FC<{ onNotify: (m: string, e?: boolean) => void }>
                 <button
                   type="submit"
                   disabled={savingModal}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#0088ff] hover:bg-sky-600 disabled:bg-sky-300 text-white text-xs font-semibold rounded-lg"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#0c4a36] hover:bg-[#065f46] disabled:bg-emerald-300 text-white text-xs font-semibold rounded-lg"
                 >
                   <Save className="w-3.5 h-3.5" />
                   {savingModal ? 'Menyimpan...' : 'Simpan'}
@@ -1303,7 +1303,7 @@ const DataKelasSection: React.FC<{ onNotify: (m: string, e?: boolean) => void }>
             aria-modal="true"
             className="relative z-10 w-full max-w-4xl bg-white border border-slate-200 rounded-xl shadow-xl flex flex-col max-h-[90vh] overflow-hidden"
           >
-            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-4 bg-sky-50/70">
+            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-4 bg-emerald-50/70">
               <div>
                 <h3 className="text-base font-bold text-slate-900">
                   Anggota Kelas {membersClass.nama_kelas} (Tingkat {membersClass.tingkat})
@@ -1339,7 +1339,7 @@ const DataKelasSection: React.FC<{ onNotify: (m: string, e?: boolean) => void }>
                     }}
                     className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors ${
                       membersTab === 'members'
-                        ? 'bg-[#0088ff] text-white'
+                        ? 'bg-[#0c4a36] text-white'
                         : 'text-slate-600 hover:bg-slate-100'
                     }`}
                   >
@@ -1385,7 +1385,7 @@ const DataKelasSection: React.FC<{ onNotify: (m: string, e?: boolean) => void }>
                 )}
 
                 {selectedMemberIds.length > 0 && (
-                  <span className="text-xs font-medium text-sky-700">{selectedMemberIds.length} dipilih</span>
+                  <span className="text-xs font-medium text-emerald-700">{selectedMemberIds.length} dipilih</span>
                 )}
               </div>
 
@@ -1408,14 +1408,14 @@ const DataKelasSection: React.FC<{ onNotify: (m: string, e?: boolean) => void }>
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm">
                     <thead>
-                      <tr className="bg-gradient-to-r from-[#0284c7] to-[#0369a1] text-white text-xs font-semibold text-left">
+                      <tr className="bg-gradient-to-r from-[#0c4a36] to-[#065f46] text-white text-xs font-semibold text-left">
                         <th className="px-3 py-3 w-11 text-center">
                           <input
                             type="checkbox"
                             checked={allModalPageSelected}
                             onChange={toggleModalSelectAllPage}
                             aria-label="Pilih semua murid di halaman ini"
-                            className="rounded border-white/60 bg-white/90 text-[#0088ff]"
+                            className="rounded border-white/60 bg-white/90 text-[#0c4a36]"
                           />
                         </th>
                         <th className="px-3 py-3 w-12 text-center">No</th>
@@ -1442,7 +1442,7 @@ const DataKelasSection: React.FC<{ onNotify: (m: string, e?: boolean) => void }>
                             <tr
                               key={st._id}
                               className={`transition-colors ${
-                                checked ? 'bg-sky-100/80' : 'odd:bg-white even:bg-slate-50/80 hover:bg-sky-50/75'
+                                checked ? 'bg-emerald-100/80' : 'odd:bg-white even:bg-slate-50/80 hover:bg-emerald-50/75'
                               }`}
                             >
                               <td className="px-3 py-2.5 text-center">
@@ -1451,7 +1451,7 @@ const DataKelasSection: React.FC<{ onNotify: (m: string, e?: boolean) => void }>
                                   checked={checked}
                                   onChange={() => toggleModalRow(st._id)}
                                   aria-label={`Pilih ${st.nama}`}
-                                  className="rounded border-slate-300 text-[#0088ff]"
+                                  className="rounded border-slate-300 text-[#0c4a36]"
                                 />
                               </td>
                               <td className="px-3 py-2.5 text-center font-mono-tabular text-slate-500">{rowNum}</td>
@@ -1686,7 +1686,7 @@ const DataPembelajaranSection: React.FC<{ onNotify: (m: string, e?: boolean) => 
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
-              <tr className="bg-gradient-to-r from-[#0284c7] to-[#0369a1] text-white text-xs font-semibold text-left">
+              <tr className="bg-gradient-to-r from-[#0c4a36] to-[#065f46] text-white text-xs font-semibold text-left">
                 <th className="px-3 py-3 w-12 text-center">No</th>
                 <th className="px-4 py-3 min-w-[220px]">Nama Guru</th>
                 <th className="px-4 py-3 w-40">NIP / NUPTK</th>
@@ -1717,7 +1717,7 @@ const DataPembelajaranSection: React.FC<{ onNotify: (m: string, e?: boolean) => 
                   return (
                     <tr
                       key={guru._id}
-                      className="align-top odd:bg-white even:bg-slate-50/80 hover:bg-sky-50/75 transition-colors"
+                      className="align-top odd:bg-white even:bg-slate-50/80 hover:bg-emerald-50/75 transition-colors"
                     >
                       <td className="px-3 py-3 text-center font-mono-tabular text-slate-500">{rowNum}</td>
                       <td className="px-4 py-3">
@@ -1745,7 +1745,7 @@ const DataPembelajaranSection: React.FC<{ onNotify: (m: string, e?: boolean) => 
                         <button
                           type="button"
                           onClick={() => openAssignmentModal(guru)}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#0088ff] hover:bg-sky-600 text-white text-xs font-semibold rounded-md whitespace-nowrap transition-colors"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#0c4a36] hover:bg-[#065f46] text-white text-xs font-semibold rounded-md whitespace-nowrap transition-colors"
                         >
                           <Edit3 className="w-3.5 h-3.5" />
                           Penugasan
@@ -1778,7 +1778,7 @@ const DataPembelajaranSection: React.FC<{ onNotify: (m: string, e?: boolean) => 
             aria-modal="true"
             className="relative z-10 w-full max-w-2xl bg-white border border-slate-200 rounded-xl shadow-xl flex flex-col max-h-[90vh]"
           >
-            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-4 bg-sky-50/70 rounded-t-xl">
+            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-4 bg-emerald-50/70 rounded-t-xl">
               <div>
                 <h3 className="text-base font-bold text-slate-900">
                   Penugasan Pembelajaran · {formatNamaGelar(modalTeacher.nama_lengkap, modalTeacher.gelar)}
@@ -1875,7 +1875,7 @@ const DataPembelajaranSection: React.FC<{ onNotify: (m: string, e?: boolean) => 
                     <button
                       type="button"
                       onClick={toggleSelectAllClassesInModal}
-                      className="text-xs font-medium text-[#0088ff] hover:underline"
+                      className="text-xs font-medium text-[#0c4a36] hover:underline"
                     >
                       {selectedClassIds.length === classes.length ? 'Batal Pilih Semua' : 'Pilih Semua Kelas'}
                     </button>
@@ -1888,7 +1888,7 @@ const DataPembelajaranSection: React.FC<{ onNotify: (m: string, e?: boolean) => 
                           key={c._id}
                           className={`flex items-center gap-2 px-3 py-2 text-xs border rounded-md cursor-pointer transition-colors ${
                             checked
-                              ? 'bg-sky-50 border-sky-400 text-sky-900 font-semibold'
+                              ? 'bg-emerald-50 border-emerald-400 text-emerald-900 font-semibold'
                               : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
                           }`}
                         >
@@ -1896,7 +1896,7 @@ const DataPembelajaranSection: React.FC<{ onNotify: (m: string, e?: boolean) => 
                             type="checkbox"
                             checked={checked}
                             onChange={() => toggleClassCheckbox(c._id)}
-                            className="rounded border-slate-300 text-[#0088ff]"
+                            className="rounded border-slate-300 text-[#0c4a36]"
                           />
                           <span>{c.nama_kelas}</span>
                         </label>
@@ -1909,7 +1909,7 @@ const DataPembelajaranSection: React.FC<{ onNotify: (m: string, e?: boolean) => 
                   <button
                     type="button"
                     onClick={handleAddDraftAssignment}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 bg-white border border-sky-600 text-sky-700 hover:bg-sky-50 text-xs font-semibold rounded-lg"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 bg-white border border-emerald-600 text-emerald-700 hover:bg-emerald-50 text-xs font-semibold rounded-lg"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     Tambah Penugasan
@@ -1930,7 +1930,7 @@ const DataPembelajaranSection: React.FC<{ onNotify: (m: string, e?: boolean) => 
                 type="button"
                 disabled={savingModal}
                 onClick={handleSaveModal}
-                className="inline-flex items-center gap-1.5 px-5 py-2 bg-[#0088ff] hover:bg-sky-600 disabled:bg-sky-300 text-white text-xs font-semibold rounded-lg"
+                className="inline-flex items-center gap-1.5 px-5 py-2 bg-[#0c4a36] hover:bg-[#065f46] disabled:bg-emerald-300 text-white text-xs font-semibold rounded-lg"
               >
                 <Save className="w-3.5 h-3.5" />
                 {savingModal ? 'Menyimpan...' : 'Simpan'}
@@ -2098,7 +2098,7 @@ const MataPelajaranSection: React.FC<{ onNotify: (m: string, e?: boolean) => voi
             <button
               type="button"
               onClick={openAddModal}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-[#0088ff] hover:bg-sky-600 text-white text-xs font-semibold rounded-lg whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-[#0c4a36] hover:bg-[#065f46] text-white text-xs font-semibold rounded-lg whitespace-nowrap"
             >
               <Plus className="w-3.5 h-3.5" />
               Tambah Mata Pelajaran
@@ -2107,7 +2107,7 @@ const MataPelajaranSection: React.FC<{ onNotify: (m: string, e?: boolean) => voi
               type="button"
               disabled={selectedIds.length !== 1}
               onClick={openEditModal}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-sky-600 hover:bg-sky-700 disabled:bg-slate-200 disabled:text-slate-400 text-white text-xs font-semibold rounded-lg whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#059669] hover:bg-[#047857] disabled:bg-slate-200 disabled:text-slate-400 text-white text-xs font-semibold rounded-lg whitespace-nowrap"
               title="Centang tepat 1 mata pelajaran untuk mengedit"
             >
               <Edit3 className="w-3.5 h-3.5" />
@@ -2123,7 +2123,7 @@ const MataPelajaranSection: React.FC<{ onNotify: (m: string, e?: boolean) => voi
               Hapus
             </button>
             {selectedIds.length > 0 && (
-              <span className="text-xs font-medium text-sky-700 ml-1">{selectedIds.length} dipilih</span>
+              <span className="text-xs font-medium text-emerald-700 ml-1">{selectedIds.length} dipilih</span>
             )}
           </div>
 
@@ -2142,14 +2142,14 @@ const MataPelajaranSection: React.FC<{ onNotify: (m: string, e?: boolean) => voi
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
-              <tr className="bg-gradient-to-r from-[#0284c7] to-[#0369a1] text-white text-xs font-semibold text-left">
+              <tr className="bg-gradient-to-r from-[#0c4a36] to-[#065f46] text-white text-xs font-semibold text-left">
                 <th className="px-3 py-3 w-11 text-center">
                   <input
                     type="checkbox"
                     checked={allPageSelected}
                     onChange={toggleSelectAllPage}
                     aria-label="Pilih semua mata pelajaran di halaman ini"
-                    className="rounded border-white/60 bg-white/90 text-[#0088ff]"
+                    className="rounded border-white/60 bg-white/90 text-[#0c4a36]"
                   />
                 </th>
                 <th className="px-4 py-3">Mata Pelajaran</th>
@@ -2173,7 +2173,7 @@ const MataPelajaranSection: React.FC<{ onNotify: (m: string, e?: boolean) => voi
                     <tr
                       key={s._id}
                       className={`transition-colors ${
-                        checked ? 'bg-sky-100/80' : 'odd:bg-white even:bg-slate-50/80 hover:bg-sky-50/75'
+                        checked ? 'bg-emerald-100/80' : 'odd:bg-white even:bg-slate-50/80 hover:bg-emerald-50/75'
                       }`}
                     >
                       <td className="px-3 py-2.5 text-center">
@@ -2182,7 +2182,7 @@ const MataPelajaranSection: React.FC<{ onNotify: (m: string, e?: boolean) => voi
                           checked={checked}
                           onChange={() => toggleRow(s._id)}
                           aria-label={`Pilih ${s.nama_mapel}`}
-                          className="rounded border-slate-300 text-[#0088ff]"
+                          className="rounded border-slate-300 text-[#0c4a36]"
                         />
                       </td>
                       <td className="px-4 py-2.5 font-medium text-slate-900">
@@ -2224,7 +2224,7 @@ const MataPelajaranSection: React.FC<{ onNotify: (m: string, e?: boolean) => voi
             aria-modal="true"
             className="relative z-10 w-full max-w-2xl bg-white border border-slate-200 rounded-xl shadow-xl flex flex-col max-h-[90vh]"
           >
-            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-sky-50/70 rounded-t-xl">
+            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-emerald-50/70 rounded-t-xl">
               <h3 className="text-base font-bold text-slate-900">
                 {editingSubjId ? 'Edit Mata Pelajaran & Sub-Mapel' : 'Tambah Mata Pelajaran Reguler / Mulok'}
               </h3>
@@ -2310,7 +2310,7 @@ const MataPelajaranSection: React.FC<{ onNotify: (m: string, e?: boolean) => voi
                   <button
                     type="button"
                     onClick={handleAddSubRow}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-sky-700 border border-sky-200 hover:bg-sky-50 rounded-md"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-emerald-700 border border-emerald-200 hover:bg-emerald-50 rounded-md"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     Tambah Sub-Mapel
@@ -2379,7 +2379,7 @@ const MataPelajaranSection: React.FC<{ onNotify: (m: string, e?: boolean) => voi
                 <button
                   type="submit"
                   disabled={savingModal}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#0088ff] hover:bg-sky-600 disabled:bg-sky-300 text-white text-xs font-semibold rounded-lg"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#0c4a36] hover:bg-[#065f46] disabled:bg-emerald-300 text-white text-xs font-semibold rounded-lg"
                 >
                   <Save className="w-3.5 h-3.5" />
                   {savingModal ? 'Menyimpan...' : editingSubjId ? 'Simpan Perubahan' : 'Simpan Mata Pelajaran'}
@@ -2476,7 +2476,7 @@ const MappingRaporSection: React.FC<{ onNotify: (m: string, e?: boolean) => void
           type="button"
           disabled={saving}
           onClick={handleSaveMapping}
-          className="inline-flex items-center gap-2 px-4 py-2 bg-[#0088ff] hover:bg-sky-600 disabled:bg-sky-300 text-white text-xs font-semibold rounded-lg whitespace-nowrap shrink-0"
+          className="inline-flex items-center gap-2 px-4 py-2 bg-[#0c4a36] hover:bg-[#065f46] disabled:bg-emerald-300 text-white text-xs font-semibold rounded-lg whitespace-nowrap shrink-0"
         >
           <Save className="w-4 h-4" />
           {saving ? 'Menyimpan...' : 'Simpan Mapping Rapor'}
@@ -2486,7 +2486,7 @@ const MappingRaporSection: React.FC<{ onNotify: (m: string, e?: boolean) => void
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
           <thead>
-            <tr className="bg-gradient-to-r from-[#0284c7] to-[#0369a1] text-white text-xs font-semibold text-left">
+            <tr className="bg-gradient-to-r from-[#0c4a36] to-[#065f46] text-white text-xs font-semibold text-left">
               <th className="px-3 py-3 w-12 text-center">Seret</th>
               <th className="px-4 py-3 w-24">Urutan</th>
               <th className="px-4 py-3">Mata Pelajaran</th>
@@ -2508,13 +2508,13 @@ const MappingRaporSection: React.FC<{ onNotify: (m: string, e?: boolean) => void
                   onDragEnd={handleDragEnd}
                   className={`transition-colors cursor-grab active:cursor-grabbing ${
                     isDragging
-                      ? 'opacity-50 bg-sky-100'
+                      ? 'opacity-50 bg-emerald-100'
                       : isDragOver
-                      ? 'bg-sky-100/80 outline outline-2 -outline-offset-2 outline-[#0088ff]'
-                      : 'odd:bg-white even:bg-slate-50/80 hover:bg-sky-50/75'
+                      ? 'bg-emerald-100/80 outline outline-2 -outline-offset-2 outline-[#0c4a36]'
+                      : 'odd:bg-white even:bg-slate-50/80 hover:bg-emerald-50/75'
                   }`}
                 >
-                  <td className="px-3 py-2.5 text-center text-slate-400 hover:text-[#0088ff]">
+                  <td className="px-3 py-2.5 text-center text-slate-400 hover:text-[#0c4a36]">
                     <GripVertical className="w-4 h-4 mx-auto" />
                   </td>
                   <td className="px-4 py-2.5">
@@ -2774,7 +2774,7 @@ const TanggalRaporSection: React.FC<{
         <div className="flex justify-end">
           <button
             type="submit"
-            className="inline-flex items-center gap-2 px-4 py-2 bg-[#0088ff] hover:bg-sky-600 text-white text-sm font-semibold rounded-lg"
+            className="inline-flex items-center gap-2 px-4 py-2 bg-[#0c4a36] hover:bg-[#065f46] text-white text-sm font-semibold rounded-lg"
           >
             <Save className="w-4 h-4" />
             Simpan Pengaturan Cetak
@@ -2795,7 +2795,7 @@ const TanggalRaporSection: React.FC<{
           <button
             type="button"
             onClick={openAddPeriodModal}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-[#0088ff] hover:bg-sky-600 text-white text-xs font-semibold rounded-lg whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-[#0c4a36] hover:bg-[#065f46] text-white text-xs font-semibold rounded-lg whitespace-nowrap"
           >
             <Plus className="w-3.5 h-3.5" />
             Tambah Periode
@@ -2804,7 +2804,7 @@ const TanggalRaporSection: React.FC<{
             type="button"
             disabled={selectedIds.length !== 1}
             onClick={openEditPeriodModal}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-sky-600 hover:bg-sky-700 disabled:bg-slate-200 disabled:text-slate-400 text-white text-xs font-semibold rounded-lg whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#059669] hover:bg-[#047857] disabled:bg-slate-200 disabled:text-slate-400 text-white text-xs font-semibold rounded-lg whitespace-nowrap"
           >
             <Edit3 className="w-3.5 h-3.5" />
             Edit
@@ -2819,21 +2819,21 @@ const TanggalRaporSection: React.FC<{
             Aktifkan Periode
           </button>
           {selectedIds.length > 0 && (
-            <span className="text-xs font-medium text-sky-700 ml-1">{selectedIds.length} dipilih</span>
+            <span className="text-xs font-medium text-emerald-700 ml-1">{selectedIds.length} dipilih</span>
           )}
         </div>
 
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
-              <tr className="bg-gradient-to-r from-[#0284c7] to-[#0369a1] text-white text-xs font-semibold text-left">
+              <tr className="bg-gradient-to-r from-[#0c4a36] to-[#065f46] text-white text-xs font-semibold text-left">
                 <th className="px-3 py-3 w-11 text-center">
                   <input
                     type="checkbox"
                     checked={allPageSelected}
                     onChange={toggleSelectAllPage}
                     aria-label="Pilih semua periode di halaman ini"
-                    className="rounded border-white/60 bg-white/90 text-[#0088ff]"
+                    className="rounded border-white/60 bg-white/90 text-[#0c4a36]"
                   />
                 </th>
                 <th className="px-4 py-3">Tahun Ajaran</th>
@@ -2850,7 +2850,7 @@ const TanggalRaporSection: React.FC<{
                   <tr
                     key={p._id}
                     className={`transition-colors ${
-                      checked ? 'bg-sky-100/80' : 'odd:bg-white even:bg-slate-50/80 hover:bg-sky-50/75'
+                      checked ? 'bg-emerald-100/80' : 'odd:bg-white even:bg-slate-50/80 hover:bg-emerald-50/75'
                     }`}
                   >
                     <td className="px-3 py-2.5 text-center">
@@ -2859,7 +2859,7 @@ const TanggalRaporSection: React.FC<{
                         checked={checked}
                         onChange={() => toggleRow(p._id)}
                         aria-label={`Pilih periode ${p.tahun_ajaran} ${p.semester} ${p.type}`}
-                        className="rounded border-slate-300 text-[#0088ff]"
+                        className="rounded border-slate-300 text-[#0c4a36]"
                       />
                     </td>
                     <td className="px-4 py-2.5 font-mono-tabular font-medium text-slate-900">{p.tahun_ajaran}</td>
@@ -2868,7 +2868,7 @@ const TanggalRaporSection: React.FC<{
                     <td className="px-4 py-2.5 text-slate-600">{p.titimangsa || '-'}</td>
                     <td className="px-4 py-2.5 text-xs font-medium">
                       {p.is_active ? (
-                        <span className="text-sky-700 font-semibold">Periode Aktif</span>
+                        <span className="text-emerald-700 font-semibold">Periode Aktif</span>
                       ) : (
                         <span className="text-slate-500">Arsip / Non-aktif</span>
                       )}
@@ -2894,7 +2894,7 @@ const TanggalRaporSection: React.FC<{
       {periodModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
           <div className="bg-white rounded-xl border border-slate-200 shadow-xl w-full max-w-md overflow-hidden">
-            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-sky-50/70">
+            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-emerald-50/70">
               <h3 className="text-base font-bold text-slate-900">
                 {editingPeriodId ? 'Edit Periode Tahun Ajaran' : 'Tambah Periode Tahun Ajaran'}
               </h3>
@@ -2962,7 +2962,7 @@ const TanggalRaporSection: React.FC<{
                 </button>
                 <button
                   type="submit"
-                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#0088ff] hover:bg-sky-600 text-white text-xs font-semibold rounded-lg"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#0c4a36] hover:bg-[#065f46] text-white text-xs font-semibold rounded-lg"
                 >
                   <Save className="w-3.5 h-3.5" />
                   Simpan
@@ -3144,7 +3144,7 @@ const PredikatKolomSection: React.FC<{ onNotify: (m: string, e?: boolean) => voi
             <button
               type="submit"
               disabled={savingRanges}
-              className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#0088ff] hover:bg-sky-600 disabled:bg-sky-300 text-white text-xs font-semibold rounded-lg whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#0c4a36] hover:bg-[#065f46] disabled:bg-emerald-300 text-white text-xs font-semibold rounded-lg whitespace-nowrap"
             >
               <Save className="w-3.5 h-3.5" />
               {savingRanges ? 'Menyimpan...' : 'Simpan Range Predikat'}
@@ -3155,7 +3155,7 @@ const PredikatKolomSection: React.FC<{ onNotify: (m: string, e?: boolean) => voi
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
-              <tr className="bg-gradient-to-r from-[#0284c7] to-[#0369a1] text-white text-xs font-semibold text-left">
+              <tr className="bg-gradient-to-r from-[#0c4a36] to-[#065f46] text-white text-xs font-semibold text-left">
                 <th className="px-3 py-3 w-11 text-center">
                   <input
                     type="checkbox"
@@ -3166,7 +3166,7 @@ const PredikatKolomSection: React.FC<{ onNotify: (m: string, e?: boolean) => voi
                       )
                     }
                     aria-label="Pilih semua baris predikat"
-                    className="rounded border-white/60 bg-white/90 text-[#0088ff]"
+                    className="rounded border-white/60 bg-white/90 text-[#0c4a36]"
                   />
                 </th>
                 <th className="px-4 py-3 w-14 text-center">No</th>
@@ -3179,7 +3179,7 @@ const PredikatKolomSection: React.FC<{ onNotify: (m: string, e?: boolean) => voi
               {ranges.map((row, idx) => {
                 const checked = selectedRangeIndices.includes(idx);
                 return (
-                  <tr key={idx} className={checked ? 'bg-sky-100/80' : 'odd:bg-white even:bg-slate-50/80 hover:bg-sky-50/75 transition-colors'}>
+                  <tr key={idx} className={checked ? 'bg-emerald-100/80' : 'odd:bg-white even:bg-slate-50/80 hover:bg-emerald-50/75 transition-colors'}>
                     <td className="px-3 py-2.5 text-center">
                       <input
                         type="checkbox"
@@ -3190,7 +3190,7 @@ const PredikatKolomSection: React.FC<{ onNotify: (m: string, e?: boolean) => voi
                           )
                         }
                         aria-label={`Pilih predikat ${row.label}`}
-                        className="rounded border-slate-300 text-[#0088ff]"
+                        className="rounded border-slate-300 text-[#0c4a36]"
                       />
                     </td>
                     <td className="px-4 py-2.5 text-center font-mono-tabular text-slate-500">{idx + 1}</td>
@@ -3203,7 +3203,7 @@ const PredikatKolomSection: React.FC<{ onNotify: (m: string, e?: boolean) => voi
                           setRanges((prev) => prev.map((item, i) => (i === idx ? { ...item, label: val } : item)));
                         }}
                         required
-                        className="w-full px-3 py-1.5 text-sm border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-sky-500"
+                        className="w-full px-3 py-1.5 text-sm border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
                       />
                     </td>
                     <td className="px-4 py-2">
@@ -3216,7 +3216,7 @@ const PredikatKolomSection: React.FC<{ onNotify: (m: string, e?: boolean) => voi
                           const val = Math.max(0, Math.min(100, Number(e.target.value || 0)));
                           setRanges((prev) => prev.map((item, i) => (i === idx ? { ...item, min: val } : item)));
                         }}
-                        className="w-full px-3 py-1.5 text-sm text-center font-mono-tabular border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-sky-500"
+                        className="w-full px-3 py-1.5 text-sm text-center font-mono-tabular border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
                       />
                     </td>
                     <td className="px-4 py-2">
@@ -3229,7 +3229,7 @@ const PredikatKolomSection: React.FC<{ onNotify: (m: string, e?: boolean) => voi
                           const val = Math.max(0, Math.min(100, Number(e.target.value || 0)));
                           setRanges((prev) => prev.map((item, i) => (i === idx ? { ...item, max: val } : item)));
                         }}
-                        className="w-full px-3 py-1.5 text-sm text-center font-mono-tabular border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-sky-500"
+                        className="w-full px-3 py-1.5 text-sm text-center font-mono-tabular border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
                       />
                     </td>
                   </tr>
@@ -3254,7 +3254,7 @@ const PredikatKolomSection: React.FC<{ onNotify: (m: string, e?: boolean) => voi
               className="w-20 px-2.5 py-1 text-center font-mono-tabular border border-slate-300 rounded-md bg-white"
             />
             <span className="text-slate-500">→</span>
-            <span className="font-semibold text-sky-700">{simulatedCapaian}</span>
+            <span className="font-semibold text-emerald-700">{simulatedCapaian}</span>
           </div>
         </div>
       </form>
@@ -3283,7 +3283,7 @@ const PredikatKolomSection: React.FC<{ onNotify: (m: string, e?: boolean) => voi
             <button
               type="submit"
               disabled={savingCols || !isColWidthValid}
-              className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#0088ff] hover:bg-sky-600 disabled:bg-sky-300 text-white text-xs font-semibold rounded-lg whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#0c4a36] hover:bg-[#065f46] disabled:bg-emerald-300 text-white text-xs font-semibold rounded-lg whitespace-nowrap"
             >
               <Save className="w-3.5 h-3.5" />
               {savingCols ? 'Menyimpan...' : 'Simpan Lebar Kolom'}
@@ -3297,9 +3297,9 @@ const PredikatKolomSection: React.FC<{ onNotify: (m: string, e?: boolean) => voi
             <div className="text-lg font-bold font-mono-tabular text-slate-700">{colNoPct}%</div>
           </div>
 
-          <div className={`p-3.5 rounded-lg border ${colMapelPct >= 15 ? 'bg-sky-50/60 border-sky-200' : 'bg-rose-50 border-rose-200'}`}>
+          <div className={`p-3.5 rounded-lg border ${colMapelPct >= 15 ? 'bg-emerald-50/60 border-emerald-200' : 'bg-rose-50 border-rose-200'}`}>
             <label className="block text-xs font-medium text-slate-600 mb-1">Kolom Mata Pelajaran (Otomatis)</label>
-            <div className={`text-lg font-bold font-mono-tabular ${colMapelPct >= 15 ? 'text-sky-800' : 'text-rose-700'}`}>
+            <div className={`text-lg font-bold font-mono-tabular ${colMapelPct >= 15 ? 'text-emerald-800' : 'text-rose-700'}`}>
               {colMapelPct}%
             </div>
             <div className="text-[11px] text-slate-500 mt-0.5">Minimal 15%</div>
@@ -3357,7 +3357,7 @@ const PredikatKolomSection: React.FC<{ onNotify: (m: string, e?: boolean) => voi
             </div>
             <div
               style={{ width: `${Math.max(5, colMapelPct)}%` }}
-              className="py-2 bg-sky-100 text-sky-900 border-r border-slate-300 truncate px-2"
+              className="py-2 bg-emerald-100 text-emerald-900 border-r border-slate-300 truncate px-2"
             >
               Mata Pelajaran ({colMapelPct}%)
             </div>

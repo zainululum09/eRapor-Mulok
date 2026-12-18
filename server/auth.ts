@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
 import type { Request, Response, NextFunction } from 'express';
-import { User, ClassModel, UserRole } from './models.js';
+import { User, ClassModel, TeacherSubject, UserRole } from './models.js';
 
 const RUNTIME_JWT_FALLBACK = crypto.randomBytes(32).toString('hex');
 
@@ -24,8 +24,10 @@ export interface AuthenticatedRequest extends Request {
     nama_lengkap: string;
     gelar: string;
     nip: string;
+    nuptk: string;
     ttd_path: string;
     homeroomClassIds: string[];
+    hasMulokAssignment: boolean;
   };
 }
 
@@ -50,7 +52,15 @@ export async function requireAuth(req: AuthenticatedRequest, res: Response, next
       return;
     }
 
-    const homeroomClasses = await ClassModel.find({ wali_kelas_id: user._id, is_active: true }).select('_id');
+    const [homeroomClasses, teacherAssigns] = await Promise.all([
+      ClassModel.find({ wali_kelas_id: user._id, is_active: true }).select('_id'),
+      TeacherSubject.find({ guru_id: user._id }).populate('mapel_id', 'is_mulok kelompok'),
+    ]);
+
+    const hasMulokAssignment = teacherAssigns.some((a) => {
+      const m = a.mapel_id as unknown as { is_mulok?: boolean; kelompok?: string } | null;
+      return Boolean(m && (m.is_mulok || m.kelompok === 'Mulok'));
+    });
 
     req.user = {
       id: String(user._id),
@@ -59,8 +69,10 @@ export async function requireAuth(req: AuthenticatedRequest, res: Response, next
       nama_lengkap: user.nama_lengkap,
       gelar: user.gelar || '',
       nip: user.nip || '',
+      nuptk: user.nuptk || '',
       ttd_path: user.ttd_path || '',
       homeroomClassIds: homeroomClasses.map((c) => String(c._id)),
+      hasMulokAssignment,
     };
     next();
   } catch {

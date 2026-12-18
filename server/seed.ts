@@ -33,6 +33,22 @@ export async function seedInitialData(): Promise<void> {
         },
       }
     );
+    await Setting.updateMany(
+      {
+        pdf_margin_top: 15,
+        pdf_margin_right: 15,
+        pdf_margin_bottom: 15,
+        pdf_margin_left: 15,
+      },
+      {
+        $set: {
+          pdf_margin_top: 8,
+          pdf_margin_right: 8,
+          pdf_margin_bottom: 8,
+          pdf_margin_left: 8,
+        },
+      }
+    );
     return;
   }
 
@@ -58,6 +74,10 @@ export async function seedInitialData(): Promise<void> {
     titimangsa: '20 Oktober 2025',
     temp_cleanup_minutes: 30,
     ekskul_input_by: 'walikelas',
+    pdf_margin_top: 8,
+    pdf_margin_right: 8,
+    pdf_margin_bottom: 8,
+    pdf_margin_left: 8,
   });
 
   const adminUser = await User.create({

@@ -125,7 +125,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ user, onUserUpdate, on
         <button
           type="submit"
           disabled={savingPass}
-          className="inline-flex items-center gap-2 px-4 py-2 bg-[#0088ff] hover:bg-sky-600 text-white text-sm font-semibold rounded-lg"
+          className="inline-flex items-center gap-2 px-4 py-2 bg-[#0c4a36] hover:bg-[#065f46] text-white text-sm font-semibold rounded-lg"
         >
           <KeyRound className="w-4 h-4" />
           {savingPass ? 'Menyimpan...' : 'Perbarui Kata Sandi'}

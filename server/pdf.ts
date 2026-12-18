@@ -12,6 +12,7 @@ import {
   Student,
   Subject,
   SubSubjectWeight,
+  TeacherSubject,
   ISubSubject,
 } from './models.js';
 import {
@@ -132,7 +133,7 @@ interface ReportRenderOptions {
   margins?: PdfMargins;
 }
 
-function normalizeMarginValue(val: unknown, fallback = 15): number {
+function normalizeMarginValue(val: unknown, fallback = 8): number {
   const num = Number(val);
   if (!Number.isFinite(num)) return fallback;
   return Math.max(0, Math.min(40, Math.round(num)));
@@ -150,10 +151,10 @@ export async function buildReportHtml(options: ReportRenderOptions): Promise<{
   ]);
 
   const resolvedMargins = {
-    top: normalizeMarginValue(options.margins?.top ?? settings?.pdf_margin_top, 15),
-    right: normalizeMarginValue(options.margins?.right ?? settings?.pdf_margin_right, 15),
-    bottom: normalizeMarginValue(options.margins?.bottom ?? settings?.pdf_margin_bottom, 15),
-    left: normalizeMarginValue(options.margins?.left ?? settings?.pdf_margin_left, 15),
+    top: normalizeMarginValue(options.margins?.top ?? settings?.pdf_margin_top, 8),
+    right: normalizeMarginValue(options.margins?.right ?? settings?.pdf_margin_right, 8),
+    bottom: normalizeMarginValue(options.margins?.bottom ?? settings?.pdf_margin_bottom, 8),
+    left: normalizeMarginValue(options.margins?.left ?? settings?.pdf_margin_left, 8),
   };
 
   if (!period) throw new Error('Periode rapor tidak ditemukan.');
@@ -171,13 +172,22 @@ export async function buildReportHtml(options: ReportRenderOptions): Promise<{
   const subjects = await Subject.find({ is_active: true }).sort({ urutan: 1, nama_mapel: 1 });
   const studentIds = students.map((s) => s._id);
 
-  const [grades, attendances, ekskuls, notes, subWeights] = await Promise.all([
+  const [grades, attendances, ekskuls, notes, subWeights, classAssignments] = await Promise.all([
     Grade.find({ period_id: period._id, student_id: { $in: studentIds } }),
     Attendance.find({ period_id: period._id, student_id: { $in: studentIds } }),
     Extracurricular.find({ period_id: period._id, student_id: { $in: studentIds } }),
     HomeroomNote.find({ period_id: period._id, student_id: { $in: studentIds } }),
     SubSubjectWeight.find({ period_id: period._id, kelas_id: kelas._id }),
+    TeacherSubject.find({ kelas_id: kelas._id }).select('mapel_id'),
   ]);
+
+  const assignedSubjectIds = new Set(classAssignments.map((a) => String(a.mapel_id)));
+  const hasStudentGradeForSubject = (studentGrades: typeof grades, subjectId: unknown) =>
+    studentGrades.some(
+      (g) =>
+        String(g.subject_id) === String(subjectId) &&
+        ((g.nilai_angka !== null && g.nilai_angka !== undefined) || Boolean(g.nilai_huruf && g.nilai_huruf.trim()))
+    );
 
   const logoUri = imageToDataUri(settings?.logo_path) || defaultPublicLogoDataUri();
   const kopUri = imageToDataUri(settings?.kop_path);
@@ -304,7 +314,11 @@ export async function buildReportHtml(options: ReportRenderOptions): Promise<{
       let gradeRowsHtml = '';
       let ungroupedNum = 1;
       for (const grp of groups) {
-        const grpSubjects = subjects.filter((sub) => (sub.kelompok || '') === grp.key);
+        const grpSubjects = subjects.filter(
+          (sub) =>
+            (sub.kelompok || '') === grp.key &&
+            (assignedSubjectIds.has(String(sub._id)) || hasStudentGradeForSubject(sGrades, sub._id))
+        );
         if (grpSubjects.length === 0) continue;
         if (grp.title) {
           gradeRowsHtml += `
@@ -435,7 +449,11 @@ export async function buildReportHtml(options: ReportRenderOptions): Promise<{
       `;
     } else {
       // RAPOR MULOK (ASAS) — 1 HALAMAN
-      const mulokSubjects = subjects.filter((s) => s.is_mulok || s.kelompok === 'Mulok');
+      const mulokSubjects = subjects.filter(
+        (s) =>
+          (s.is_mulok || s.kelompok === 'Mulok') &&
+          (assignedSubjectIds.has(String(s._id)) || hasStudentGradeForSubject(sGrades, s._id))
+      );
       let mulokRowsHtml = '';
       let rowNum = 1;
 
@@ -460,7 +478,7 @@ export async function buildReportHtml(options: ReportRenderOptions): Promise<{
               <tr>
                 <td></td>
                 <td style="padding-left: 18px;">${String.fromCharCode(97 + sIdx)}. ${escapeHtml(sub.nama_sub)}</td>
-                <td class="center num">${sub.kkm}</td>
+                <td class="center"></td>
                 <td class="center num"><strong>${escapeHtml(String(nilaiVal))}</strong></td>
                 <td class="center">${escapeHtml(pred)}</td>
               </tr>
@@ -784,6 +802,254 @@ export async function generateClassPerStudentPdfFiles(options: {
       });
     }
     return results;
+  } finally {
+    await browser.close();
+  }
+}
+
+export interface LegerPdfPayload {
+  title: string;
+  subtitle: string;
+  schoolName: string;
+  schoolAddr: string;
+  kelasName: string;
+  waliName: string;
+  waliNipLine: string;
+  kepsekName: string;
+  kepsekNipLine: string;
+  tempatCetak: string;
+  titimangsa: string;
+  mode: 'mulok' | 'sts' | 'gabungan';
+  mulokWeightPct?: number;
+  nasionalWeightPct?: number;
+  mulokColumns: Array<{ key: string; label: string; kkm?: number }>;
+  nasionalColumns: Array<{ key: string; label: string }>;
+  rows: Array<{
+    no: number;
+    nis?: string;
+    nisn?: string;
+    nisNisn?: string;
+    nama: string;
+    mulokValues: Record<string, string | number>;
+    nasionalValues: Record<string, string | number>;
+    rataMulok: number | null;
+    rataNasional: number | null;
+    jumlah: number;
+    rataRata: number | null;
+    rank: number;
+  }>;
+}
+
+export async function generateLegerPdfFile(payload: LegerPdfPayload): Promise<{
+  fileId: string;
+  filename: string;
+  filePath: string;
+}> {
+  ensureDirectories();
+  const isGabungan = payload.mode === 'gabungan' && payload.nasionalColumns.length > 0;
+  const mulokPct = payload.mulokWeightPct ?? 50;
+  const nasPct = payload.nasionalWeightPct ?? 50;
+
+  const totalCols =
+    4 +
+    payload.mulokColumns.length +
+    (isGabungan ? 1 + payload.nasionalColumns.length + 1 : 0) +
+    3;
+
+  const groupHeaderHtml = isGabungan
+    ? `
+      <tr>
+        <th rowspan="2" class="hdr-base" style="width:26px;">No</th>
+        <th rowspan="2" class="hdr-base" style="width:68px;">NIS</th>
+        <th rowspan="2" class="hdr-base" style="width:74px;">NISN</th>
+        <th rowspan="2" class="hdr-base" style="min-width:140px;">Nama Murid</th>
+        <th colspan="${payload.mulokColumns.length + 1}" class="hdr-mulok">Muatan Lokal (Bobot ${mulokPct}%)</th>
+        <th colspan="${payload.nasionalColumns.length + 1}" class="hdr-nasional">Muatan Nasional eRapor Resmi (Bobot ${nasPct}%)</th>
+        <th colspan="3" class="hdr-rekap">Rekapitulasi Gabungan</th>
+      </tr>
+      <tr>
+        ${payload.mulokColumns
+          .map((c) => `<th class="hdr-mulok-sub">${escapeHtml(c.label)}${c.kkm !== undefined ? `<br/><span class="kkm-sub">KKM ${c.kkm}</span>` : ''}</th>`)
+          .join('')}
+        <th class="hdr-mulok-sub">Rata Mulok</th>
+        ${payload.nasionalColumns.map((c) => `<th class="hdr-nasional-sub">${escapeHtml(c.label)}</th>`).join('')}
+        <th class="hdr-nasional-sub">Rata Nas.</th>
+        <th class="hdr-rekap-sub">Jumlah</th>
+        <th class="hdr-rekap-sub">Rata-rata</th>
+        <th class="hdr-rekap-sub">Rank</th>
+      </tr>
+    `
+    : `
+      <tr>
+        <th class="hdr-base" style="width:26px;">No</th>
+        <th class="hdr-base" style="width:70px;">NIS</th>
+        <th class="hdr-base" style="width:76px;">NISN</th>
+        <th class="hdr-base" style="min-width:150px;">Nama Murid</th>
+        ${payload.mulokColumns
+          .map((c) => `<th class="hdr-mulok">${escapeHtml(c.label)}${c.kkm !== undefined ? `<br/><span class="kkm-sub">KKM ${c.kkm}</span>` : ''}</th>`)
+          .join('')}
+        <th class="hdr-rekap" style="width:56px;">Jumlah</th>
+        <th class="hdr-rekap" style="width:60px;">Rata-rata</th>
+        <th class="hdr-rekap" style="width:42px;">Rank</th>
+      </tr>
+    `;
+
+  const bodyRowsHtml =
+    payload.rows.length === 0
+      ? `<tr><td colspan="${totalCols}" class="center">Belum ada data murid pada kelas ini.</td></tr>`
+      : payload.rows
+          .map((row) => {
+            const mulokCells = payload.mulokColumns
+              .map((c) => `<td class="center num">${escapeHtml(String(row.mulokValues[c.key] ?? '-'))}</td>`)
+              .join('');
+            const gabCells = isGabungan
+              ? `
+                <td class="center num bold">${row.rataMulok !== null ? row.rataMulok.toFixed(2) : '-'}</td>
+                ${payload.nasionalColumns
+                  .map((c) => `<td class="center num">${escapeHtml(String(row.nasionalValues[c.key] ?? '-'))}</td>`)
+                  .join('')}
+                <td class="center num bold">${row.rataNasional !== null ? row.rataNasional.toFixed(2) : '-'}</td>
+              `
+              : '';
+            const nisText = row.nis || (row.nisNisn ? row.nisNisn.split('/')[0]?.trim() : '') || '-';
+            const nisnText = row.nisn || (row.nisNisn ? row.nisNisn.split('/')[1]?.trim() : '') || '-';
+            return `
+              <tr>
+                <td class="center num">${row.no}</td>
+                <td class="center num" style="font-size:8pt;">${escapeHtml(nisText)}</td>
+                <td class="center num" style="font-size:8pt;">${escapeHtml(nisnText)}</td>
+                <td class="left bold">${escapeHtml(row.nama)}</td>
+                ${mulokCells}
+                ${gabCells}
+                <td class="center num bold">${row.jumlah}</td>
+                <td class="center num bold">${row.rataRata !== null ? row.rataRata.toFixed(2) : '-'}</td>
+                <td class="center num bold rank-cell">${row.rank}</td>
+              </tr>
+            `;
+          })
+          .join('');
+
+  const html = `<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <title>${escapeHtml(payload.title)}</title>
+  <style>
+    @page { size: A4 landscape; margin: 8mm; }
+    * { box-sizing: border-box; }
+    body {
+      font-family: Tahoma, Geneva, Verdana, sans-serif;
+      font-size: 8.5pt;
+      color: #0f172a;
+      margin: 0;
+      padding: 0;
+      background: #ffffff;
+    }
+    .header-box {
+      text-align: center;
+      margin-bottom: 10px;
+      border-bottom: 2px solid #0c4a36;
+      padding-bottom: 6px;
+    }
+    .school-name { font-size: 12pt; font-weight: 700; color: #0c4a36; text-transform: uppercase; }
+    .school-addr { font-size: 8pt; color: #475569; margin-top: 1px; }
+    .leger-title { font-size: 11pt; font-weight: 700; color: #0f172a; margin-top: 5px; }
+    .leger-sub { font-size: 9pt; font-weight: 600; color: #334155; margin-top: 2px; }
+    table.leger { width: 100%; border-collapse: collapse; margin-top: 6px; font-size: 8pt; }
+    table.leger th, table.leger td { border: 1px solid #334155; padding: 4px 5px; }
+    table.leger th {
+      font-weight: 700;
+      text-align: center;
+      vertical-align: middle;
+      color: #ffffff;
+    }
+    .hdr-base { background-color: #0c4a36; color: #ffffff; }
+    .hdr-mulok { background-color: #065f46; color: #ffffff; }
+    .hdr-mulok-sub { background-color: #047857; color: #ffffff; }
+    .hdr-nasional { background-color: #1e3a8a; color: #ffffff; }
+    .hdr-nasional-sub { background-color: #1d4ed8; color: #ffffff; }
+    .hdr-rekap { background-color: #b45309; color: #ffffff; }
+    .hdr-rekap-sub { background-color: #d97706; color: #ffffff; }
+    .kkm-sub { font-size: 7pt; font-weight: 400; color: #e2e8f0; }
+    table.leger tbody tr:nth-child(even) td { background-color: #f8fafc; }
+    .center { text-align: center; }
+    .left { text-align: left; }
+    .num { font-variant-numeric: tabular-nums; }
+    .bold { font-weight: 700; }
+    .rank-cell { background-color: #fef3c7 !important; color: #92400e; }
+    .ttd-grid {
+      margin-top: 14px;
+      width: 100%;
+      display: flex;
+      justify-content: space-between;
+      font-size: 8.5pt;
+    }
+    .ttd-col { width: 32%; }
+    .ttd-space { height: 48px; }
+    .ttd-name { font-weight: 700; text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <div class="header-box">
+    <div class="school-name">${escapeHtml(payload.schoolName)}</div>
+    <div class="school-addr">${escapeHtml(payload.schoolAddr)}</div>
+    <div class="leger-title">${escapeHtml(payload.title)}</div>
+    <div class="leger-sub">${escapeHtml(payload.subtitle)}</div>
+  </div>
+  <table class="leger">
+    <thead>${groupHeaderHtml}</thead>
+    <tbody>${bodyRowsHtml}</tbody>
+  </table>
+  <div class="ttd-grid">
+    <div class="ttd-col">
+      <div>Mengetahui,</div>
+      <div>Kepala Sekolah</div>
+      <div class="ttd-space"></div>
+      <div class="ttd-name">${escapeHtml(payload.kepsekName)}</div>
+      <div>${escapeHtml(payload.kepsekNipLine)}</div>
+    </div>
+    <div class="ttd-col" style="text-align:right;">
+      <div>${escapeHtml(payload.tempatCetak)}, ${escapeHtml(payload.titimangsa)}</div>
+      <div>Wali Kelas ${escapeHtml(payload.kelasName)},</div>
+      <div class="ttd-space"></div>
+      <div class="ttd-name">${escapeHtml(payload.waliName)}</div>
+      <div>${escapeHtml(payload.waliNipLine)}</div>
+    </div>
+  </div>
+</body>
+</html>`;
+
+  const executablePath = findChromeExecutable();
+  if (!executablePath) {
+    throw new Error(
+      'Executable Chromium/Chrome tidak ditemukan. Set PUPPETEER_EXECUTABLE_PATH di .env atau instal Chromium.'
+    );
+  }
+
+  const browser = await puppeteer.launch({
+    executablePath,
+    headless: true,
+    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--disable-gpu'],
+  });
+
+  try {
+    const page = await browser.newPage();
+    await page.setContent(html, { waitUntil: 'load' });
+    const fileId = `rapor_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.pdf`;
+    const filePath = path.resolve(TEMP_PDF_DIR, fileId);
+    await page.pdf({
+      path: filePath,
+      format: 'A4',
+      landscape: true,
+      printBackground: true,
+      margin: { top: '8mm', right: '8mm', bottom: '8mm', left: '8mm' },
+    });
+    const safeClass = payload.kelasName.replace(/[^a-zA-Z0-9_-]/g, '_');
+    return {
+      fileId,
+      filename: `Leger_Nilai_${safeClass}.pdf`,
+      filePath,
+    };
   } finally {
     await browser.close();
   }

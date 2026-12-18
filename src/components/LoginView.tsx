@@ -10,11 +10,11 @@ interface LoginViewProps {
 }
 
 const DEMO_ACCOUNTS = [
-  { label: 'Admin Teknis', username: 'administrator', desc: 'Web Service Dapodik, Tarik Data & Akun', accent: 'border-slate-200 hover:border-sky-400 hover:bg-sky-50/40' },
-  { label: 'Kurikulum', username: 'sitirahmawati', desc: 'Pembelajaran, Mapel, Mapping & Tanggal Rapor', accent: 'border-slate-200 hover:border-sky-400 hover:bg-sky-50/40' },
-  { label: 'Koordinator Ekskul', username: 'koordinatorekskul', desc: 'Ekskul, Pembina & Deskripsi Nilai AI', accent: 'border-slate-200 hover:border-sky-400 hover:bg-sky-50/40' },
-  { label: 'Wali Kelas 7A', username: 'agamabdilahsaputra', desc: 'Kehadiran, Catatan, Rekap & Cetak Rapor', accent: 'border-slate-200 hover:border-sky-400 hover:bg-sky-50/40' },
-  { label: 'Guru Pengampu', username: 'nurulhidayah', desc: 'Input Nilai STS & Mulok (PKKA / IQRO)', accent: 'border-slate-200 hover:border-sky-400 hover:bg-sky-50/40' },
+  { label: 'Admin Teknis', username: 'administrator', desc: 'Web Service Dapodik, Tarik Data & Akun', accent: 'border-emerald-200/80 hover:border-emerald-500 hover:bg-emerald-50/70' },
+  { label: 'Kurikulum', username: 'sitirahmawati', desc: 'Pembelajaran, Mapel, Mapping & Tanggal Rapor', accent: 'border-emerald-200/80 hover:border-emerald-500 hover:bg-emerald-50/70' },
+  { label: 'Koordinator Ekskul', username: 'koordinatorekskul', desc: 'Ekskul, Pembina & Deskripsi Nilai AI', accent: 'border-emerald-200/80 hover:border-emerald-500 hover:bg-emerald-50/70' },
+  { label: 'Wali Kelas 7A', username: 'agamabdilahsaputra', desc: 'Kehadiran, Catatan, Rekap & Cetak Rapor', accent: 'border-emerald-200/80 hover:border-emerald-500 hover:bg-emerald-50/70' },
+  { label: 'Guru Pengampu', username: 'nurulhidayah', desc: 'Input Nilai STS & Mulok (PKKA / IQRO)', accent: 'border-emerald-200/80 hover:border-emerald-500 hover:bg-emerald-50/70' },
 ];
 
 export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
@@ -78,12 +78,12 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
   const logoSrc = schoolInfo.logo_path ? `/uploads/${schoolInfo.logo_path}` : DEFAULT_SCHOOL_LOGO;
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col justify-center py-8 px-4 sm:px-6 lg:px-8">
-      <div className="max-w-5xl w-full mx-auto bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden grid grid-cols-1 lg:grid-cols-12">
-        {/* Left School Gradient Panel */}
-        <div className="lg:col-span-5 relative min-h-[340px] lg:min-h-[580px] bg-gradient-to-br from-sky-500 via-[#0088ff] to-indigo-700 text-white flex flex-col justify-between overflow-hidden">
-          <div className="pointer-events-none absolute -top-20 -right-16 w-64 h-64 rounded-full bg-cyan-300/25 blur-3xl" />
-          <div className="pointer-events-none absolute -bottom-24 -left-16 w-72 h-72 rounded-full bg-indigo-950/35 blur-3xl" />
+    <div className="min-h-screen bg-[#f3f7f5] flex flex-col justify-center py-8 px-4 sm:px-6 lg:px-8">
+      <div className="max-w-5xl w-full mx-auto bg-white border border-emerald-200/80 rounded-2xl shadow-md overflow-hidden grid grid-cols-1 lg:grid-cols-12">
+        {/* Left School Emerald-Gold Gradient Panel */}
+        <div className="lg:col-span-5 relative min-h-[340px] lg:min-h-[580px] bg-gradient-to-br from-[#0c4a36] via-[#065f46] to-[#052e21] text-white flex flex-col justify-between overflow-hidden">
+          <div className="pointer-events-none absolute -top-20 -right-16 w-64 h-64 rounded-full bg-amber-400/20 blur-3xl" />
+          <div className="pointer-events-none absolute -bottom-24 -left-16 w-72 h-72 rounded-full bg-emerald-400/15 blur-3xl" />
 
           {/* Top Identity */}
           <div className="relative z-10 p-6 sm:p-8 flex items-center gap-3.5">
@@ -95,7 +95,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
             />
             <div>
               <div className="text-base font-bold tracking-tight text-white">{schoolInfo.nama_sekolah}</div>
-              <div className="text-xs text-sky-100 font-mono-tabular">
+              <div className="text-xs text-amber-300 font-semibold font-mono-tabular">
                 NPSN {schoolInfo.npsn || '20231072'}
               </div>
             </div>
@@ -103,16 +103,16 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
 
           {/* Center-Bottom Headline */}
           <div className="relative z-10 p-6 sm:p-8 space-y-3">
-            <div className="text-xs font-semibold uppercase tracking-wider text-sky-100">
+            <div className="inline-block text-xs font-semibold uppercase tracking-wider text-amber-300">
               Sistem Penilaian Akademik Sekolah
             </div>
             <h1 className="text-2xl sm:text-3xl font-bold leading-snug text-balance text-white">
               {loginAppTitle}
             </h1>
-            <p className="text-xs sm:text-sm text-sky-50/90 leading-relaxed">
-              Pengelolaan nilai Tengah Semester, Muatan Lokal, perwalian kelas, dan cetak rapor PDF yang terintegrasi dengan data Dapodik.
+            <p className="text-xs sm:text-sm text-emerald-50/90 leading-relaxed">
+              Pengelolaan nilai Tengah Semester, Muatan Lokal, perwalian kelas, leger nilai, dan cetak rapor PDF yang terintegrasi dengan data Dapodik.
             </p>
-            <div className="pt-3 border-t border-white/20 text-xs text-sky-100/90">
+            <div className="pt-3 border-t border-amber-400/30 text-xs text-emerald-100/90">
               {schoolInfo.alamat}
             </div>
           </div>
@@ -125,11 +125,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
             <p className="text-sm text-slate-500 mt-1">
               {schoolInfo.isProduction
                 ? 'Silakan masukkan username dan kata sandi akun Anda.'
-                : (
-                  <>
-                    Gunakan username huruf kecil tanpa spasi.
-                  </>
-                )}
+                : 'Gunakan username huruf kecil tanpa spasi.'}
             </p>
           </div>
 
@@ -153,7 +149,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
                   onChange={(e) => setUsername(e.target.value)}
                   placeholder={schoolInfo.isProduction ? 'Masukkan username' : 'Contoh: agamabdilahsaputra'}
                   required
-                  className="w-full pl-10 pr-4 py-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-500 focus:border-sky-500"
+                  className="w-full pl-10 pr-4 py-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:border-emerald-600"
                 />
               </div>
             </div>
@@ -171,7 +167,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Masukkan kata sandi"
                   required
-                  className="w-full pl-10 pr-4 py-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-500 focus:border-sky-500"
+                  className="w-full pl-10 pr-4 py-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:border-emerald-600"
                 />
               </div>
             </div>
@@ -179,7 +175,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
             <button
               type="submit"
               disabled={loading}
-              className="w-full flex items-center justify-center gap-2 py-2.5 px-4 bg-[#0088ff] hover:bg-sky-600 disabled:bg-sky-300 text-white text-sm font-semibold rounded-lg transition-colors whitespace-nowrap"
+              className="w-full flex items-center justify-center gap-2 py-2.5 px-4 bg-[#0c4a36] hover:bg-[#065f46] disabled:bg-emerald-300 text-white text-sm font-semibold rounded-lg transition-colors whitespace-nowrap shadow-xs"
             >
               <LogIn className="w-4 h-4" />
               {loading ? 'Memeriksa akun...' : 'Masuk'}
@@ -198,10 +194,10 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
                     key={acc.username}
                     type="button"
                     onClick={() => fillDemo(acc.username)}
-                    className={`text-left p-3 rounded-lg border bg-sky-50/40 transition-colors ${acc.accent}`}
+                    className={`text-left p-3 rounded-lg border bg-emerald-50/40 transition-colors ${acc.accent}`}
                   >
                     <div className="text-xs font-semibold text-slate-900">{acc.label}</div>
-                    <div className="text-xs font-mono-tabular text-[#0088ff] mt-0.5">{acc.username}</div>
+                    <div className="text-xs font-mono-tabular text-[#0c4a36] font-semibold mt-0.5">{acc.username}</div>
                     <div className="text-xs text-slate-500 mt-0.5 truncate">{acc.desc}</div>
                   </button>
                 ))}

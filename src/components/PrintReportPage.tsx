@@ -30,7 +30,7 @@ export const PrintReportPage: React.FC<PrintReportPageProps> = ({ user, onNotify
 
   const [previewHtml, setPreviewHtml] = useState('');
   const [loadingPreview, setLoadingPreview] = useState(false);
-  const [margins, setMargins] = useState({ top: 15, right: 15, bottom: 15, left: 15 });
+  const [margins, setMargins] = useState({ top: 8, right: 8, bottom: 8, left: 8 });
   const [savingMargins, setSavingMargins] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
@@ -51,10 +51,10 @@ export const PrintReportPage: React.FC<PrintReportPageProps> = ({ user, onNotify
       }
       setClasses(cList);
       setMargins({
-        top: s.pdf_margin_top ?? 15,
-        right: s.pdf_margin_right ?? 15,
-        bottom: s.pdf_margin_bottom ?? 15,
-        left: s.pdf_margin_left ?? 15,
+        top: s.pdf_margin_top ?? 8,
+        right: s.pdf_margin_right ?? 8,
+        bottom: s.pdf_margin_bottom ?? 8,
+        left: s.pdf_margin_left ?? 8,
       });
     });
   }, []);
@@ -292,7 +292,7 @@ export const PrintReportPage: React.FC<PrintReportPageProps> = ({ user, onNotify
               type="button"
               onClick={handlePreview}
               disabled={loadingPreview || !selectedClassId}
-              className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-sky-50 border border-sky-200 hover:bg-sky-100 text-sky-700 text-sm font-semibold rounded-lg whitespace-nowrap"
+              className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 text-[#0c4a36] text-sm font-semibold rounded-lg whitespace-nowrap"
             >
               <Eye className="w-4 h-4" />
               {loadingPreview ? 'Memuat...' : 'Pratinjau'}
@@ -300,7 +300,7 @@ export const PrintReportPage: React.FC<PrintReportPageProps> = ({ user, onNotify
           </div>
         </div>
 
-        {/* Pengaturan Margin PDF (Default 15 mm semua sisi) */}
+        {/* Pengaturan Margin PDF (Default 8 mm semua sisi) */}
         <div className="mt-4 pt-4 border-t border-slate-100 flex flex-col lg:flex-row lg:items-end justify-between gap-3">
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 flex-1 max-w-xl">
             {(
@@ -322,7 +322,7 @@ export const PrintReportPage: React.FC<PrintReportPageProps> = ({ user, onNotify
                     const val = Math.max(0, Math.min(40, Number(e.target.value || 0)));
                     setMargins((prev) => ({ ...prev, [m.key]: val }));
                   }}
-                  className="w-full px-2.5 py-1.5 text-sm font-mono-tabular border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-500"
+                  className="w-full px-2.5 py-1.5 text-sm font-mono-tabular border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
                 />
               </div>
             ))}
@@ -331,7 +331,7 @@ export const PrintReportPage: React.FC<PrintReportPageProps> = ({ user, onNotify
             type="button"
             onClick={handleSaveDefaultMargins}
             disabled={savingMargins}
-            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 bg-indigo-50 border border-indigo-200 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold rounded-lg whitespace-nowrap shrink-0"
+            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 bg-amber-50 border border-amber-200 hover:bg-amber-100 text-amber-800 text-xs font-semibold rounded-lg whitespace-nowrap shrink-0"
           >
             <Save className="w-3.5 h-3.5" />
             {savingMargins ? 'Menyimpan...' : 'Simpan Default Margin'}
@@ -339,8 +339,8 @@ export const PrintReportPage: React.FC<PrintReportPageProps> = ({ user, onNotify
         </div>
       </div>
 
-      {/* Main Print Card Matching Screenshot Layout */}
-      <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+      {/* Main Print Card */}
+      <div className="bg-white border border-emerald-200/80 rounded-xl p-5 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h2 className="text-base font-bold text-slate-900">
@@ -351,13 +351,12 @@ export const PrintReportPage: React.FC<PrintReportPageProps> = ({ user, onNotify
             </p>
           </div>
 
-          {/* Right-aligned button pair matching screenshot */}
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={handleGenerateClassFiles}
               disabled={generatingClassFiles || !selectedClassId || students.length === 0}
-              className="px-3.5 py-2 text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 disabled:bg-indigo-300 text-white rounded-lg transition-colors whitespace-nowrap"
+              className="px-3.5 py-2 text-xs font-semibold bg-[#059669] hover:bg-[#047857] disabled:bg-emerald-300 text-white rounded-lg transition-colors whitespace-nowrap"
             >
               {generatingClassFiles ? 'Meng-generate PDF...' : 'Generate Rapor Kelas ini'}
             </button>
@@ -366,7 +365,7 @@ export const PrintReportPage: React.FC<PrintReportPageProps> = ({ user, onNotify
               type="button"
               onClick={handleCetakLangsungKelas}
               disabled={printingClassPdf || !selectedClassId || students.length === 0}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#0088ff] hover:bg-sky-600 disabled:bg-sky-300 text-white text-xs font-semibold rounded-lg transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#0c4a36] hover:bg-[#065f46] disabled:bg-emerald-300 text-white text-xs font-semibold rounded-lg transition-colors whitespace-nowrap"
             >
               <Printer className="w-3.5 h-3.5" />
               {printingClassPdf ? 'Membuat PDF Kelas...' : 'Cetak Langsung Rapor'}
@@ -377,7 +376,7 @@ export const PrintReportPage: React.FC<PrintReportPageProps> = ({ user, onNotify
         <div className="overflow-x-auto border border-slate-200 rounded-lg">
           <table className="w-full text-sm">
             <thead>
-              <tr className="bg-gradient-to-r from-[#0284c7] to-[#0369a1] text-white text-xs font-semibold">
+              <tr className="bg-gradient-to-r from-[#0c4a36] to-[#065f46] text-white text-xs font-semibold">
                 <th className="px-3 py-3 w-12 text-center border-r border-white/20">No</th>
                 <th className="px-4 py-3 text-left border-r border-white/20 min-w-[200px]">Nama Murid</th>
                 <th className="px-4 py-3 text-center border-r border-white/20 w-32">NISN</th>
@@ -407,7 +406,7 @@ export const PrintReportPage: React.FC<PrintReportPageProps> = ({ user, onNotify
                       : currentClass?.nama_kelas || '-';
 
                   return (
-                    <tr key={st._id} className="odd:bg-white even:bg-slate-50/80 hover:bg-sky-50/75 transition-colors">
+                    <tr key={st._id} className="odd:bg-white even:bg-emerald-50/35 hover:bg-emerald-50/75 transition-colors">
                       <td className="px-3 py-2.5 text-center font-mono-tabular text-slate-600">{rowNum}</td>
                       <td className="px-4 py-2.5 font-medium text-slate-900">{st.nama}</td>
                       <td className="px-4 py-2.5 text-center font-mono-tabular text-slate-700">
@@ -422,7 +421,7 @@ export const PrintReportPage: React.FC<PrintReportPageProps> = ({ user, onNotify
                           <button
                             type="button"
                             onClick={() => handleDownloadExistingFile(fileEntry)}
-                            className="inline-flex items-center gap-1 text-xs font-mono-tabular text-[#0088ff] hover:underline"
+                            className="inline-flex items-center gap-1 text-xs font-mono-tabular text-[#0c4a36] font-semibold hover:underline"
                           >
                             <FileText className="w-3.5 h-3.5 shrink-0" />
                             <span>{fileEntry.filename}</span>
@@ -436,7 +435,7 @@ export const PrintReportPage: React.FC<PrintReportPageProps> = ({ user, onNotify
                           type="button"
                           disabled={isDownloading}
                           onClick={() => handleDownloadStudent(st)}
-                          className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:bg-emerald-300 text-white text-xs font-semibold rounded-md whitespace-nowrap"
+                          className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 bg-[#059669] hover:bg-[#047857] disabled:bg-emerald-300 text-white text-xs font-semibold rounded-md whitespace-nowrap"
                         >
                           <Download className="w-3.5 h-3.5" />
                           {isDownloading ? 'Membuat...' : 'Download'}
@@ -466,7 +465,7 @@ export const PrintReportPage: React.FC<PrintReportPageProps> = ({ user, onNotify
         <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
           <div className="px-5 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
             <div className="flex items-center gap-2 text-sm font-semibold text-slate-800">
-              <FileText className="w-4 h-4 text-[#0088ff]" />
+              <FileText className="w-4 h-4 text-[#0c4a36]" />
               Pratinjau Cetak Rapor ({templateType})
             </div>
             <button
