@@ -1,9 +1,16 @@
 import fs from 'fs';
 import path from 'path';
 import bcrypt from 'bcryptjs';
+import mongoose from 'mongoose';
 import multer from 'multer';
-import { GoogleGenAI } from '@google/genai';
 import { Router, type Request, type Response } from 'express';
+import {
+  GEMINI_TEXT_MODEL,
+  extractInteractionText,
+  getGeminiHttpError,
+  parseGeminiJson,
+  runGeminiWithRetry,
+} from './ai.js';
 import * as XLSX from 'xlsx';
 import {
   Attendance,
@@ -1659,13 +1666,6 @@ export function createApiRouter(): Router {
     requireRoles('koordinator_ekskul', 'admin', 'kurikulum'),
     async (req: Request, res: Response) => {
       try {
-        const apiKey = process.env.GEMINI_API_KEY?.trim();
-        if (!apiKey) {
-          res.status(503).json({
-            error: 'GEMINI_API_KEY belum dikonfigurasi pada Secrets server. Atur kunci API terlebih dahulu.',
-          });
-          return;
-        }
         const namaEkskul = typeof req.body?.nama_ekskul === 'string' ? req.body.nama_ekskul.trim() : '';
         const nilai = typeof req.body?.nilai === 'string' ? req.body.nilai.trim() : 'B';
         const konteks = typeof req.body?.konteks === 'string' ? req.body.konteks.trim() : '';
@@ -1673,11 +1673,6 @@ export function createApiRouter(): Router {
           res.status(400).json({ error: 'Nama ekstrakurikuler wajib diisi.' });
           return;
         }
-
-        const ai = new GoogleGenAI({
-          apiKey,
-          httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
-        });
 
         const predikatMap: Record<string, string> = {
           A: 'Sangat Baik',
@@ -1693,25 +1688,27 @@ Predikat Nilai: ${nilai} (${labelPredikat})
 ${konteks ? `Catatan tambahan pembina: ${konteks}` : ''}
 Fokus pada sikap, keaktifan latihan, dan capaian keterampilan murid pada kegiatan tersebut.`;
 
-        const interaction = await ai.interactions.create({
-          model: 'gemini-3.5-flash-lite',
-          input: prompt,
-          system_instruction:
-            'Anda adalah koordinator ekstrakurikuler sekolah Indonesia. Setiap jawaban HARUS tidak lebih dari 120 karakter termasuk spasi.',
-          store: false,
+        const suggestion = await runGeminiWithRetry('ekskul-single', async (ai) => {
+          const interaction = await ai.interactions.create({
+            model: GEMINI_TEXT_MODEL,
+            input: prompt,
+            system_instruction:
+              'Anda adalah koordinator ekstrakurikuler sekolah Indonesia. Setiap jawaban HARUS tidak lebih dari 120 karakter termasuk spasi.',
+            generation_config: { thinking_level: 'minimal' },
+            store: false,
+          });
+          const raw = extractInteractionText(interaction).replace(/^["']|["']$/g, '').trim();
+          const cleaned = trimTextMax(raw, 120);
+          if (!cleaned) {
+            throw new Error('Gemini tidak mengembalikan teks saran.');
+          }
+          return cleaned;
         });
 
-        const rawSuggestion = (interaction.output_text || '').trim().replace(/^["']|["']$/g, '');
-        const suggestion = trimTextMax(rawSuggestion, 120);
-        if (!suggestion) {
-          res.status(502).json({ error: 'Gemini tidak mengembalikan teks saran. Silakan coba lagi.' });
-          return;
-        }
         res.json({ suggestion });
       } catch (err) {
-        res.status(500).json({
-          error: err instanceof Error ? err.message : 'Gagal membuat saran deskripsi dengan Gemini.',
-        });
+        const { status, message } = getGeminiHttpError(err, 'Gagal membuat saran deskripsi dengan Gemini.');
+        res.status(status).json({ error: message });
       }
     }
   );
@@ -1722,24 +1719,12 @@ Fokus pada sikap, keaktifan latihan, dan capaian keterampilan murid pada kegiata
     requireRoles('koordinator_ekskul', 'admin', 'kurikulum'),
     async (req: Request, res: Response) => {
       try {
-        const apiKey = process.env.GEMINI_API_KEY?.trim();
-        if (!apiKey) {
-          res.status(503).json({
-            error: 'GEMINI_API_KEY belum dikonfigurasi pada Secrets server. Atur kunci API terlebih dahulu.',
-          });
-          return;
-        }
         const namaEkskul = typeof req.body?.nama_ekskul === 'string' ? req.body.nama_ekskul.trim() : '';
         const konteks = typeof req.body?.konteks === 'string' ? req.body.konteks.trim() : '';
         if (!namaEkskul) {
           res.status(400).json({ error: 'Nama ekstrakurikuler wajib diisi.' });
           return;
         }
-
-        const ai = new GoogleGenAI({
-          apiKey,
-          httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
-        });
 
         const prompt = `Buatlah saran deskripsi nilai rapor ekstrakurikuler sekolah di Indonesia untuk keempat predikat nilai sekaligus (A = Sangat Baik, B = Baik, C = Cukup, D = Perlu Bimbingan).
 Ekstrakurikuler: ${namaEkskul}
@@ -1749,40 +1734,47 @@ Aturan WAJIB:
 - MASING-MASING deskripsi (A, B, C, dan D) HARUS tidak lebih dari 120 karakter termasuk spasi.
 - Tanpa tanda kutip pembuka/penutup.`;
 
-        const interaction = await ai.interactions.create({
-          model: 'gemini-3.5-flash-lite',
-          input: prompt,
-          system_instruction:
-            'Anda adalah koordinator ekstrakurikuler sekolah Indonesia. Kembalikan JSON object berisi key A, B, C, D dengan panjang masing-masing string maksimal 120 karakter.',
-          store: false,
-          response_format: {
-            type: 'text',
-            mime_type: 'application/json',
-            schema: {
-              type: 'object',
-              properties: {
-                A: { type: 'string' },
-                B: { type: 'string' },
-                C: { type: 'string' },
-                D: { type: 'string' },
+        const suggestions = await runGeminiWithRetry('ekskul-bulk', async (ai) => {
+          const interaction = await ai.interactions.create({
+            model: GEMINI_TEXT_MODEL,
+            input: prompt,
+            system_instruction:
+              'Anda adalah koordinator ekstrakurikuler sekolah Indonesia. Kembalikan JSON object berisi key A, B, C, D dengan panjang masing-masing string maksimal 120 karakter.',
+            generation_config: { thinking_level: 'minimal' },
+            store: false,
+            response_format: {
+              type: 'text',
+              mime_type: 'application/json',
+              schema: {
+                type: 'object',
+                properties: {
+                  A: { type: 'string' },
+                  B: { type: 'string' },
+                  C: { type: 'string' },
+                  D: { type: 'string' },
+                },
+                required: ['A', 'B', 'C', 'D'],
               },
-              required: ['A', 'B', 'C', 'D'],
             },
-          },
+          });
+
+          const rawText = extractInteractionText(interaction);
+          const parsed = parseGeminiJson<Record<string, unknown>>(rawText, 'object');
+          return {
+            A: trimTextMax(String(parsed.A || '').trim(), 120),
+            B: trimTextMax(String(parsed.B || '').trim(), 120),
+            C: trimTextMax(String(parsed.C || '').trim(), 120),
+            D: trimTextMax(String(parsed.D || '').trim(), 120),
+          };
         });
 
-        const parsed = JSON.parse((interaction.output_text || '{}').trim()) as Record<string, string>;
-        const suggestions: Record<'A' | 'B' | 'C' | 'D', string> = {
-          A: trimTextMax((parsed.A || '').trim(), 120),
-          B: trimTextMax((parsed.B || '').trim(), 120),
-          C: trimTextMax((parsed.C || '').trim(), 120),
-          D: trimTextMax((parsed.D || '').trim(), 120),
-        };
         res.json({ suggestions });
       } catch (err) {
-        res.status(500).json({
-          error: err instanceof Error ? err.message : 'Gagal membuat saran massal deskripsi ekskul dengan Gemini.',
-        });
+        const { status, message } = getGeminiHttpError(
+          err,
+          'Gagal membuat saran massal deskripsi ekskul dengan Gemini.'
+        );
+        res.status(status).json({ error: message });
       }
     }
   );
@@ -2128,19 +2120,20 @@ Aturan WAJIB:
 
   router.post('/homeroom/ai-note-suggest', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
     try {
-      const apiKey = process.env.GEMINI_API_KEY?.trim();
-      if (!apiKey) {
-        res.status(503).json({
-          error: 'GEMINI_API_KEY belum dikonfigurasi pada Secrets server. Atur kunci API terlebih dahulu.',
-        });
-        return;
-      }
       const { period_id, kelas_id, student_id } = req.body || {};
       if (!period_id || !kelas_id || !student_id) {
         res.status(400).json({ error: 'Data murid, kelas, dan periode wajib diisi.' });
         return;
       }
-      if (!canManageHomeroomClass(req.user, kelas_id)) {
+      if (
+        !mongoose.Types.ObjectId.isValid(String(period_id)) ||
+        !mongoose.Types.ObjectId.isValid(String(kelas_id)) ||
+        !mongoose.Types.ObjectId.isValid(String(student_id))
+      ) {
+        res.status(400).json({ error: 'ID murid, kelas, atau periode tidak valid.' });
+        return;
+      }
+      if (!canManageHomeroomClass(req.user, String(kelas_id))) {
         res.status(403).json({ error: 'Akses ditolak untuk kelas ini.' });
         return;
       }
@@ -2173,54 +2166,51 @@ Aturan WAJIB:
 
       const attSummary = `Sakit ${att?.sakit ?? 0} hari, Izin ${att?.izin ?? 0} hari, Tanpa Keterangan ${att?.tanpa_keterangan ?? 0} hari`;
 
-      const ai = new GoogleGenAI({
-        apiKey,
-        httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
-      });
-
       const prompt = `Buatkan satu catatan wali kelas rapor yang hangat, konstruktif, dan memotivasi untuk murid bernama ${student.nama}.
 Data Akademik: ${nilaiSummary || 'Belum ada nilai masuk'}
 Data Ekstrakurikuler: ${ekskulSummary}
 Data Kehadiran: ${attSummary}
 Aturan WAJIB: Gabungkan apresiasi capaian akademik/ekskul, perhatian terhadap kehadiran (jika ada ketidakhadiran), serta berikan saran atau motivasi belajar yang membangun. Panjang tulisan WAJIB maksimal 300 karakter termasuk spasi, tanpa tanda kutip dan tanpa format poin.`;
 
-      const interaction = await ai.interactions.create({
-        model: 'gemini-3.5-flash-lite',
-        input: prompt,
-        system_instruction:
-          'Anda adalah wali kelas sekolah Indonesia yang menulis catatan rapor personal, santun, dan memotivasi. Jawaban WAJIB paling banyak 300 karakter.',
-        store: false,
+      const suggestion = await runGeminiWithRetry('homeroom-single', async (ai) => {
+        const interaction = await ai.interactions.create({
+          model: GEMINI_TEXT_MODEL,
+          input: prompt,
+          system_instruction:
+            'Anda adalah wali kelas sekolah Indonesia yang menulis catatan rapor personal, santun, dan memotivasi. Jawaban WAJIB paling banyak 300 karakter.',
+          generation_config: { thinking_level: 'minimal' },
+          store: false,
+        });
+        const raw = extractInteractionText(interaction).replace(/^["']|["']$/g, '').trim();
+        const cleaned = trimTextMax(raw, 300);
+        if (!cleaned) {
+          throw new Error('Gemini tidak mengembalikan saran catatan.');
+        }
+        return cleaned;
       });
 
-      const rawSuggestion = (interaction.output_text || '').trim().replace(/^["']|["']$/g, '');
-      const suggestion = trimTextMax(rawSuggestion, 300);
-      if (!suggestion) {
-        res.status(502).json({ error: 'Gemini tidak mengembalikan saran catatan. Silakan coba lagi.' });
-        return;
-      }
       res.json({ suggestion });
     } catch (err) {
-      res.status(500).json({
-        error: err instanceof Error ? err.message : 'Gagal menyusun saran catatan wali kelas.',
-      });
+      const { status, message } = getGeminiHttpError(err, 'Gagal menyusun saran catatan wali kelas.');
+      res.status(status).json({ error: message });
     }
   });
 
   router.post('/homeroom/ai-note-suggest-bulk', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
     try {
-      const apiKey = process.env.GEMINI_API_KEY?.trim();
-      if (!apiKey) {
-        res.status(503).json({
-          error: 'GEMINI_API_KEY belum dikonfigurasi pada Secrets server. Atur kunci API terlebih dahulu.',
-        });
-        return;
-      }
       const { period_id, kelas_id } = req.body || {};
       if (!period_id || !kelas_id) {
         res.status(400).json({ error: 'Data kelas dan periode wajib diisi.' });
         return;
       }
-      if (!canManageHomeroomClass(req.user, kelas_id)) {
+      if (
+        !mongoose.Types.ObjectId.isValid(String(period_id)) ||
+        !mongoose.Types.ObjectId.isValid(String(kelas_id))
+      ) {
+        res.status(400).json({ error: 'ID kelas atau periode tidak valid.' });
+        return;
+      }
+      if (!canManageHomeroomClass(req.user, String(kelas_id))) {
         res.status(403).json({ error: 'Akses ditolak untuk kelas ini.' });
         return;
       }
@@ -2238,87 +2228,132 @@ Aturan WAJIB: Gabungkan apresiasi capaian akademik/ekskul, perhatian terhadap ke
         Extracurricular.find({ period_id, student_id: { $in: studentIds } }),
       ]);
 
-      const ai = new GoogleGenAI({
-        apiKey,
-        httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
-      });
+      const gradesByStudent = new Map<string, string[]>();
+      for (const g of grades) {
+        const sid = String(g.student_id);
+        const s = g.subject_id as unknown as { nama_mapel?: string } | null;
+        const val = g.nilai_angka !== null && g.nilai_angka !== undefined ? g.nilai_angka : g.nilai_huruf || '';
+        if (!val && val !== 0) continue;
+        const list = gradesByStudent.get(sid) || [];
+        if (list.length < 8) {
+          list.push(`${s?.nama_mapel || 'Mapel'}:${val}`);
+          gradesByStudent.set(sid, list);
+        }
+      }
 
-      const suggestions: Record<string, string> = {};
-      const chunkSize = 15;
+      const attByStudent = new Map<string, { sakit: number; izin: number; alpha: number }>();
+      for (const a of attendances) {
+        attByStudent.set(String(a.student_id), {
+          sakit: a.sakit ?? 0,
+          izin: a.izin ?? 0,
+          alpha: a.tanpa_keterangan ?? 0,
+        });
+      }
+
+      const ekskulByStudent = new Map<string, string[]>();
+      for (const e of ekskuls) {
+        const sid = String(e.student_id);
+        const list = ekskulByStudent.get(sid) || [];
+        if (e.nama_ekskul) {
+          list.push(`${e.nama_ekskul}(${e.nilai || 'B'})`);
+          ekskulByStudent.set(sid, list);
+        }
+      }
+
+      const chunkSize = 8;
+      const chunks: (typeof students)[] = [];
       for (let i = 0; i < students.length; i += chunkSize) {
-        const chunk = students.slice(i, i + chunkSize);
-        const studentPayloads = chunk.map((st) => {
-          const stGrades = grades
-            .filter((g) => String(g.student_id) === String(st._id))
-            .map((g) => {
-              const s = g.subject_id as unknown as { nama_mapel?: string } | null;
-              const val = g.nilai_angka !== null && g.nilai_angka !== undefined ? g.nilai_angka : g.nilai_huruf || '-';
-              return `${s?.nama_mapel || 'Mapel'}: ${val}`;
-            })
-            .slice(0, 10)
-            .join(', ');
-          const stAtt = attendances.find((a) => String(a.student_id) === String(st._id));
-          const stEkskul = ekskuls
-            .filter((e) => String(e.student_id) === String(st._id))
-            .map((e) => `${e.nama_ekskul} (${e.nilai || 'B'})`)
-            .join(', ');
+        chunks.push(students.slice(i, i + chunkSize));
+      }
 
+      const processChunk = async (
+        chunk: typeof students,
+        chunkIdx: number
+      ): Promise<Array<{ student_id: string; catatan: string }>> => {
+        const studentPayloads = chunk.map((st) => {
+          const sid = String(st._id);
+          const stAtt = attByStudent.get(sid);
           return {
-            student_id: String(st._id),
+            student_id: sid,
             nama: st.nama,
-            akademik: stGrades || 'Belum ada nilai',
-            ekskul: stEkskul || 'Belum ada ekskul',
-            kehadiran: `Sakit ${stAtt?.sakit ?? 0}, Izin ${stAtt?.izin ?? 0}, Tanpa Ket. ${stAtt?.tanpa_keterangan ?? 0}`,
+            nilai: (gradesByStudent.get(sid) || []).join(', ') || 'Belum ada nilai',
+            ekskul: (ekskulByStudent.get(sid) || []).join(', ') || 'Belum ada',
+            absen: stAtt ? `S${stAtt.sakit} I${stAtt.izin} A${stAtt.alpha}` : 'S0 I0 A0',
           };
         });
 
-        const prompt = `Buatkan catatan wali kelas rapor yang hangat, konstruktif, dan memotivasi untuk masing-masing murid berikut:
+        const prompt = `Buatkan catatan wali kelas rapor yang hangat, konstruktif, dan memotivasi untuk setiap murid berikut:
 ${JSON.stringify(studentPayloads)}
 
-Aturan WAJIB untuk setiap murid:
-- Gabungkan apresiasi capaian akademik/ekskul, perhatian terhadap kehadiran, serta saran atau motivasi belajar.
-- Panjang tulisan WAJIB maksimal 300 karakter termasuk spasi.
-- Kembalikan array JSON berisi objek { student_id, catatan }.`;
+Aturan WAJIB:
+- Gabungkan apresiasi capaian akademik/ekskul, perhatian kehadiran, dan motivasi belajar personal.
+- Panjang tiap catatan MAKSIMAL 300 karakter termasuk spasi, tanpa tanda kutip atau bullet.
+- Gunakan student_id yang persis sama dengan input. Kembalikan JSON array [{ student_id, catatan }].`;
 
-        const interaction = await ai.interactions.create({
-          model: 'gemini-3.5-flash-lite',
-          input: prompt,
-          system_instruction:
-            'Anda adalah wali kelas sekolah Indonesia. Setiap catatan murid WAJIB tidak lebih dari 300 karakter termasuk spasi.',
-          store: false,
-          response_format: {
-            type: 'text',
-            mime_type: 'application/json',
-            schema: {
-              type: 'array',
-              items: {
-                type: 'object',
-                properties: {
-                  student_id: { type: 'string' },
-                  catatan: { type: 'string' },
+        return runGeminiWithRetry(`homeroom-bulk-${chunkIdx + 1}`, async (ai) => {
+          const interaction = await ai.interactions.create({
+            model: GEMINI_TEXT_MODEL,
+            input: prompt,
+            system_instruction:
+              'Anda adalah wali kelas sekolah Indonesia. Kembalikan JSON array [{student_id, catatan}] dengan catatan paling banyak 300 karakter termasuk spasi.',
+            generation_config: { thinking_level: 'minimal' },
+            store: false,
+            response_format: {
+              type: 'text',
+              mime_type: 'application/json',
+              schema: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    student_id: { type: 'string' },
+                    catatan: { type: 'string' },
+                  },
+                  required: ['student_id', 'catatan'],
                 },
-                required: ['student_id', 'catatan'],
               },
             },
-          },
-        });
+          });
 
-        const list = JSON.parse((interaction.output_text || '[]').trim()) as Array<{
-          student_id: string;
-          catatan: string;
-        }>;
-        for (const item of list) {
-          if (item?.student_id && typeof item.catatan === 'string') {
-            suggestions[item.student_id] = trimTextMax(item.catatan.trim(), 300);
+          const rawText = extractInteractionText(interaction);
+          const list = parseGeminiJson<Array<Record<string, unknown>>>(rawText, 'array');
+          const results: Array<{ student_id: string; catatan: string }> = [];
+          for (const item of list) {
+            const sid = String(item?.student_id || item?.id || '').trim();
+            const catatan = typeof item?.catatan === 'string' ? trimTextMax(item.catatan.trim(), 300) : '';
+            if (sid && catatan) {
+              results.push({ student_id: sid, catatan });
+            }
+          }
+          if (results.length === 0) {
+            throw new Error('Gemini mengembalikan daftar catatan kosong.');
+          }
+          return results;
+        });
+      };
+
+      const suggestions: Record<string, string> = {};
+      const concurrency = 3;
+      for (let i = 0; i < chunks.length; i += concurrency) {
+        const batch = chunks.slice(i, i + concurrency);
+        const batchResults = await Promise.all(
+          batch.map((chunk, offset) => processChunk(chunk, i + offset))
+        );
+        for (const chunkItems of batchResults) {
+          for (const item of chunkItems) {
+            suggestions[item.student_id] = item.catatan;
           }
         }
       }
 
       res.json({ suggestions });
     } catch (err) {
-      res.status(500).json({
-        error: err instanceof Error ? err.message : 'Gagal menyusun saran catatan wali kelas massal.',
-      });
+      console.error('[GEMINI:homeroom-bulk] Request error:', err);
+      const { status, message } = getGeminiHttpError(
+        err,
+        'Gagal menyusun saran catatan wali kelas massal.'
+      );
+      res.status(status).json({ error: message });
     }
   });
 
