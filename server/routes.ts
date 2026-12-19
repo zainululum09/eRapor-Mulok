@@ -2126,7 +2126,7 @@ Aturan WAJIB:
         }
       }
 
-      const activeSubMapel = (subject.sub_mapel || []).filter((s) => s.is_active !== false);
+      const activeSubMapel = (subject.sub_mapel || []).filter((s: { is_active?: boolean }) => s.is_active !== false);
       if (canEditWeights && Array.isArray(weights) && weights.length > 0 && activeSubMapel.length > 0) {
         const sanitizedWeights = weights
           .filter((w: { sub_subject_id?: string }) => Boolean(w?.sub_subject_id))
@@ -2823,7 +2823,7 @@ Aturan WAJIB:
         let importedCount = 0;
         const classesProcessed: string[] = [];
         const skippedSheets: string[] = [];
-        const activeSubMapel = (subject.sub_mapel || []).filter((s) => s.is_active !== false);
+        const activeSubMapel = (subject.sub_mapel || []).filter((s: { is_active?: boolean }) => s.is_active !== false);
         const hasSubMapel = activeSubMapel.length > 0;
 
         for (const sheetName of wb.SheetNames) {

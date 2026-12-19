@@ -484,9 +484,9 @@ export const DashboardHome: React.FC<DashboardHomeProps> = ({ user, onNavigate }
             </p>
           </div>
         </div>
-        <div className="overflow-x-auto">
+        <div className="table-scroll overflow-x-auto overflow-y-auto max-h-72">
           <table className="w-full text-sm">
-            <thead>
+            <thead className="sticky top-0 z-10">
               <tr className="bg-gradient-to-r from-[#0c4a36] to-[#065f46] text-white text-xs font-semibold text-left">
                 <th className="px-4 py-2.5 w-32">Tanggal</th>
                 <th className="px-4 py-2.5 w-28">Waktu</th>

@@ -54,7 +54,6 @@ export function initNotiflix() {
     zindex: 4002,
     backOverlay: true,
     backOverlayColor: 'rgba(15, 23, 42, 0.48)',
-    useGoogleFont: false,
     fontFamily: '"Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif',
     titleFontSize: '17px',
     titleMaxLength: 60,
