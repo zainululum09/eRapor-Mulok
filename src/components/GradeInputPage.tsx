@@ -21,6 +21,7 @@ import {
   hitungPredikatClient,
 } from '../utils/terbilang';
 import { TablePagination } from './TablePagination';
+import { hideLoading, reportError, reportSuccess, showLoading } from '../utils/notify';
 
 interface GradeInputPageProps {
   mode: 'STS' | 'MULOK';
@@ -119,6 +120,9 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
     });
   }, [mode, user.role]);
 
+  const isHomeroomWali = user.role === 'wali_kelas' || user.homeroomClassIds.length > 0;
+  const waliModeAllowed = mode === 'MULOK' ? allowWaliMulok : allowWaliSts;
+
   const availableClasses = useMemo(() => {
     if (user.role === 'admin' || user.role === 'kurikulum') return classes;
     const relevantAssigns =
@@ -126,8 +130,13 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
         ? assignments.filter((a) => a.mapel_id?.is_mulok || a.mapel_id?.kelompok === 'Mulok')
         : assignments;
     const assignedClassIds = new Set(relevantAssigns.map((a) => a.kelas_id?._id));
+    if (isHomeroomWali && waliModeAllowed) {
+      for (const hcid of user.homeroomClassIds) {
+        assignedClassIds.add(hcid);
+      }
+    }
     return classes.filter((c) => assignedClassIds.has(c._id));
-  }, [classes, assignments, user.role, mode]);
+  }, [classes, assignments, user.role, user.homeroomClassIds, isHomeroomWali, waliModeAllowed, mode]);
 
   useEffect(() => {
     if (availableClasses.length > 0 && !availableClasses.some((c) => c._id === selectedClassId)) {
@@ -143,11 +152,14 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
       base = subjects.filter((s) => s.is_mulok || s.kelompok === 'Mulok');
     }
     if (user.role === 'admin' || user.role === 'kurikulum') return base;
+    if (isHomeroomWali && waliModeAllowed && user.homeroomClassIds.includes(selectedClassId)) {
+      return base;
+    }
     const allowedIds = new Set(
       assignments.filter((a) => a.kelas_id?._id === selectedClassId).map((a) => a.mapel_id?._id)
     );
     return base.filter((s) => allowedIds.has(s._id));
-  }, [subjects, mode, user.role, assignments, selectedClassId]);
+  }, [subjects, mode, user.role, user.homeroomClassIds, isHomeroomWali, waliModeAllowed, assignments, selectedClassId]);
 
   useEffect(() => {
     if (availableSubjects.length > 0 && !availableSubjects.some((s) => s._id === selectedSubjectId)) {
@@ -163,8 +175,10 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
   ) => {
     setStudents(res.students);
     setActiveSubject(res.subject);
-    const firstSub = res.subject.sub_mapel?.[0]?._id || '';
-    const targetSubId = mode === 'MULOK' && res.subject.sub_mapel.length > 0 ? preferredSubId || firstSub : '';
+    const activeSubs = (res.subject.sub_mapel || []).filter((sm) => sm.is_active !== false);
+    const firstSub = activeSubs[0]?._id || '';
+    const validPreferred = preferredSubId && activeSubs.some((sm) => String(sm._id) === String(preferredSubId)) ? preferredSubId : '';
+    const targetSubId = mode === 'MULOK' && activeSubs.length > 0 ? validPreferred || firstSub : '';
     setSelectedSubId(targetSubId);
 
     const nextRows: Record<string, EditableCell> = {};
@@ -185,7 +199,7 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
       };
 
       const perSub: Record<string, string> = {};
-      for (const sm of res.subject.sub_mapel || []) {
+      for (const sm of activeSubs) {
         const sg = res.grades.find(
           (item) =>
             String(item.student_id) === String(st._id) &&
@@ -201,7 +215,7 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
 
     setRows(nextRows);
     setSubRows(nextSubRows);
-    setSubWeights(buildInitialWeightsMap(res.subject.sub_mapel, res.weights || []));
+    setSubWeights(buildInitialWeightsMap(activeSubs, res.weights || []));
   };
 
   useEffect(() => {
@@ -247,19 +261,33 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
       .finally(() => setLoading(false));
   };
 
-  const hasWeightedSts = mode === 'STS' && Boolean(activeSubject && activeSubject.sub_mapel.length > 0);
+  const activeSubMapel = useMemo(
+    () => (activeSubject?.sub_mapel || []).filter((sm) => sm.is_active !== false),
+    [activeSubject]
+  );
+
+  const canEditWeights = useMemo(() => {
+    if (user.role === 'admin' || user.role === 'kurikulum') return true;
+    return assignments.some(
+      (a) =>
+        String(a.kelas_id?._id) === String(selectedClassId) &&
+        String(a.mapel_id?._id) === String(selectedSubjectId)
+    );
+  }, [user.role, assignments, selectedClassId, selectedSubjectId]);
+
+  const hasWeightedSts = mode === 'STS' && activeSubMapel.length > 0;
 
   const totalWeight = useMemo(() => {
-    if (!hasWeightedSts || !activeSubject) return 100;
-    return activeSubject.sub_mapel.reduce((acc, sm) => acc + (Number(subWeights[String(sm._id)] || 0) || 0), 0);
-  }, [hasWeightedSts, activeSubject, subWeights]);
+    if (!hasWeightedSts) return 100;
+    return activeSubMapel.reduce((acc, sm) => acc + (Number(subWeights[String(sm._id)] || 0) || 0), 0);
+  }, [hasWeightedSts, activeSubMapel, subWeights]);
 
   const isWeightValid = !hasWeightedSts || Math.abs(totalWeight - 100) < 0.01;
 
   const activeSubObj = useMemo(() => {
-    if (!activeSubject || !selectedSubId) return null;
-    return activeSubject.sub_mapel.find((s) => String(s._id) === String(selectedSubId)) || null;
-  }, [activeSubject, selectedSubId]);
+    if (!selectedSubId) return null;
+    return activeSubMapel.find((s) => String(s._id) === String(selectedSubId)) || null;
+  }, [activeSubMapel, selectedSubId]);
 
   const effectiveFormat = activeSubObj?.format_nilai || activeSubject?.format_nilai || 'angka';
   const effectiveKkm = activeSubObj?.kkm ?? activeSubject?.kkm ?? 75;
@@ -298,11 +326,11 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
   };
 
   const computeWeightedStsScore = (studentId: string): number | null => {
-    if (!activeSubject || activeSubject.sub_mapel.length === 0) return null;
+    if (activeSubMapel.length === 0) return null;
     const studentMap = subRows[studentId] || {};
     let weightedSum = 0;
     let totalUsedWeight = 0;
-    for (const sm of activeSubject.sub_mapel) {
+    for (const sm of activeSubMapel) {
       const sid = String(sm._id);
       const raw = studentMap[sid];
       if (raw !== undefined && raw !== '') {
@@ -319,20 +347,21 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
   };
 
   const handleEqualizeWeights = () => {
-    if (!activeSubject?.sub_mapel?.length) return;
+    if (!canEditWeights || activeSubMapel.length === 0) return;
     setSavedFlag(false);
-    setSubWeights(buildInitialWeightsMap(activeSubject.sub_mapel, []));
+    setSubWeights(buildInitialWeightsMap(activeSubMapel, []));
   };
 
   const handleSaveWeights = async () => {
-    if (!selectedPeriodId || !selectedClassId || !selectedSubjectId || !activeSubject) return;
+    if (!canEditWeights || !selectedPeriodId || !selectedClassId || !selectedSubjectId || activeSubMapel.length === 0) return;
     if (!isWeightValid) {
       onNotify(`Total bobot sub-mapel harus tepat 100% (saat ini ${totalWeight}%).`, true);
       return;
     }
     setSavingWeights(true);
+    showLoading('Menyimpan bobot sub-mapel...');
     try {
-      const weightsPayload = activeSubject.sub_mapel.map((sm) => ({
+      const weightsPayload = activeSubMapel.map((sm) => ({
         sub_subject_id: String(sm._id),
         bobot: Number(subWeights[String(sm._id)] || 0),
       }));
@@ -347,19 +376,21 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
       });
       onNotify(res.message);
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Gagal menyimpan bobot sub-mapel.', true);
+      reportError('Gagal Menyimpan Bobot', err instanceof Error ? err.message : 'Gagal menyimpan bobot sub-mapel.');
     } finally {
+      hideLoading();
       setSavingWeights(false);
     }
   };
 
   const handleSave = async () => {
     if (!selectedPeriodId || !selectedClassId || !selectedSubjectId) return;
-    if (hasWeightedSts && !isWeightValid) {
+    if (hasWeightedSts && canEditWeights && !isWeightValid) {
       onNotify(`Total bobot persentase sub-mapel harus tepat 100% sebelum menyimpan (saat ini ${totalWeight}%).`, true);
       return;
     }
     setSaving(true);
+    showLoading('Menyimpan semua nilai...');
     try {
       if (hasWeightedSts && activeSubject) {
         const items: Array<{
@@ -371,7 +402,7 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
         }> = [];
         for (const st of students) {
           const perSub = subRows[st._id] || {};
-          for (const sm of activeSubject.sub_mapel) {
+          for (const sm of activeSubMapel) {
             const sid = String(sm._id);
             const parsedNum = parseRoundedGradeInput(perSub[sid]);
             items.push({
@@ -383,17 +414,19 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
             });
           }
         }
-        const weightsPayload = activeSubject.sub_mapel.map((sm) => ({
-          sub_subject_id: String(sm._id),
-          bobot: Number(subWeights[String(sm._id)] || 0),
-        }));
+        const weightsPayload = canEditWeights
+          ? activeSubMapel.map((sm) => ({
+              sub_subject_id: String(sm._id),
+              bobot: Number(subWeights[String(sm._id)] || 0),
+            }))
+          : undefined;
         const res = await apiRequest<{ message: string }>('/api/grades/bulk', {
           method: 'POST',
           body: JSON.stringify({
             period_id: selectedPeriodId,
             kelas_id: selectedClassId,
             subject_id: selectedSubjectId,
-            weights: weightsPayload,
+            ...(weightsPayload ? { weights: weightsPayload } : {}),
             items,
           }),
         });
@@ -402,7 +435,7 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
           for (const st of students) {
             const perSub = prev[st._id] || {};
             rounded[st._id] = {};
-            for (const sm of activeSubject.sub_mapel) {
+            for (const sm of activeSubMapel) {
               const sid = String(sm._id);
               const val = parseRoundedGradeInput(perSub[sid]);
               rounded[st._id][sid] = val !== null ? String(val) : '';
@@ -452,8 +485,9 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
         onNotify(res.message);
       }
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Gagal menyimpan nilai.', true);
+      reportError('Gagal Menyimpan Nilai', err instanceof Error ? err.message : 'Gagal menyimpan nilai.');
     } finally {
+      hideLoading();
       setSaving(false);
     }
   };
@@ -513,16 +547,18 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
     e.target.value = '';
     if (!file || !selectedPeriodId || !selectedSubjectId) return;
     setImportingExcel(true);
+    showLoading('Mengimpor nilai dari Excel...');
     try {
       const res = await uploadWithAuth<{ message: string }>('/api/grades/excel-import', file, {
         period_id: selectedPeriodId,
         subject_id: selectedSubjectId,
       });
-      onNotify(res.message);
+      reportSuccess('Import Excel Selesai', res.message);
       reloadCurrentGrades();
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Gagal mengimpor file Excel nilai.', true);
+      reportError('Gagal Import Excel', err instanceof Error ? err.message : 'Gagal mengimpor file Excel nilai.');
     } finally {
+      hideLoading();
       setImportingExcel(false);
     }
   };
@@ -601,7 +637,7 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
               </select>
             </div>
 
-            {mode === 'MULOK' && activeSubject && activeSubject.sub_mapel.length > 0 && (
+            {mode === 'MULOK' && activeSubMapel.length > 0 && (
               <div>
                 <label className="block text-xs font-medium text-slate-600 mb-1">Sub-Mapel / Materi</label>
                 <select
@@ -609,7 +645,7 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
                   onChange={(e) => handleSubSubjectChange(e.target.value)}
                   className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-sky-500"
                 >
-                  {activeSubject.sub_mapel.map((sub) => (
+                  {activeSubMapel.map((sub) => (
                     <option key={sub._id} value={sub._id}>
                       {sub.nama_sub} (KKM {sub.kkm})
                     </option>
@@ -659,7 +695,7 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
             <button
               type="button"
               onClick={handleSave}
-              disabled={isWaliBlocked || saving || students.length === 0 || !selectedSubjectId || !isWeightValid}
+              disabled={isWaliBlocked || saving || students.length === 0 || !selectedSubjectId || (canEditWeights && !isWeightValid)}
               className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-[#0c4a36] hover:bg-[#065f46] disabled:bg-slate-300 text-white text-xs font-semibold rounded-lg transition-colors whitespace-nowrap"
             >
               {savedFlag ? <Check className="w-4 h-4" /> : <Save className="w-4 h-4" />}
@@ -704,7 +740,9 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
                 Bobot Persentase Sub-Mapel untuk Nilai Akhir STS
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">
-                Mata pelajaran ini memiliki {activeSubject.sub_mapel.length} sub-mapel. Nilai akhir STS dihitung otomatis berdasarkan bobot persentase masing-masing sub-mapel (total harus tepat 100%).
+                {canEditWeights
+                  ? `Mata pelajaran ini memiliki ${activeSubMapel.length} sub-mapel aktif. Nilai akhir STS dihitung otomatis berdasarkan bobot persentase masing-masing sub-mapel (total harus tepat 100%).`
+                  : 'Bobot persentase sub-mapel hanya dapat ditentukan oleh Kurikulum atau Guru Pengampu. Anda tetap dapat menginput nilai murid di bawah.'}
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -717,27 +755,31 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
               >
                 Total Bobot: {totalWeight}%
               </span>
-              <button
-                type="button"
-                onClick={handleEqualizeWeights}
-                className="px-3 py-1.5 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-semibold rounded-lg whitespace-nowrap"
-              >
-                Bagi Rata 100%
-              </button>
-              <button
-                type="button"
-                disabled={savingWeights || !isWeightValid}
-                onClick={handleSaveWeights}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-300 text-white text-xs font-semibold rounded-lg whitespace-nowrap"
-              >
-                <Save className="w-3.5 h-3.5" />
-                {savingWeights ? 'Menyimpan...' : 'Simpan Bobot'}
-              </button>
+              {canEditWeights && (
+                <>
+                  <button
+                    type="button"
+                    onClick={handleEqualizeWeights}
+                    className="px-3 py-1.5 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-semibold rounded-lg whitespace-nowrap"
+                  >
+                    Bagi Rata 100%
+                  </button>
+                  <button
+                    type="button"
+                    disabled={savingWeights || !isWeightValid}
+                    onClick={handleSaveWeights}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-300 text-white text-xs font-semibold rounded-lg whitespace-nowrap"
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    {savingWeights ? 'Menyimpan...' : 'Simpan Bobot'}
+                  </button>
+                </>
+              )}
             </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            {activeSubject.sub_mapel.map((sm) => {
+            {activeSubMapel.map((sm) => {
               const sid = String(sm._id);
               return (
                 <div key={sid} className="p-3 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between gap-2">
@@ -753,12 +795,13 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
                       min={0}
                       max={100}
                       step="any"
+                      disabled={!canEditWeights}
                       value={subWeights[sid] ?? '0'}
                       onChange={(e) => {
                         setSavedFlag(false);
                         setSubWeights((prev) => ({ ...prev, [sid]: e.target.value }));
                       }}
-                      className="w-20 px-2.5 py-1.5 text-sm text-center font-bold font-mono-tabular bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-sky-500"
+                      className="w-20 px-2.5 py-1.5 text-sm text-center font-bold font-mono-tabular bg-white disabled:bg-slate-100 disabled:text-slate-500 border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-sky-500"
                     />
                     <span className="text-xs font-semibold text-slate-600">%</span>
                   </div>
@@ -789,7 +832,7 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
                   <tr className="bg-gradient-to-r from-[#0c4a36] to-[#065f46] text-white text-xs font-semibold text-left">
                     <th className="px-4 py-3 w-12 text-center">No</th>
                     <th className="px-4 py-3 min-w-[200px]">Nama Murid &amp; NISN</th>
-                    {activeSubject.sub_mapel.map((sm) => (
+                    {activeSubMapel.map((sm) => (
                       <th key={String(sm._id)} className="px-3 py-3 w-36 text-center">
                         <div>{sm.nama_sub}</div>
                         <div className="text-[11px] font-normal text-amber-200 font-mono-tabular">
@@ -820,7 +863,7 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
                             NISN {st.nisn || '-'} · {st.jk === 'P' ? 'Perempuan' : 'Laki-laki'}
                           </div>
                         </td>
-                        {activeSubject.sub_mapel.map((sm) => {
+                        {activeSubMapel.map((sm) => {
                           const sid = String(sm._id);
                           const val = subRows[st._id]?.[sid] ?? '';
                           const subBelow = val !== '' && Number(val) < (sm.kkm ?? effectiveKkm);

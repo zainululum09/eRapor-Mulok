@@ -103,7 +103,8 @@ export async function buildGradesExcelWorkbook(params: {
   const { subject, classes, studentsByClass, grades, mode } = params;
   const wb = new ExcelJS.Workbook();
   const usedNames = new Set<string>(['petunjuk pengisian']);
-  const hasSubMapel = subject.sub_mapel && subject.sub_mapel.length > 0;
+  const activeSubMapel = (subject.sub_mapel || []).filter((s) => s.is_active !== false);
+  const hasSubMapel = activeSubMapel.length > 0;
 
   const formatDesc = (fmt: string) => {
     if (fmt === 'huruf') return 'Huruf (Dropdown: A, B, C, D, E)';
@@ -118,7 +119,7 @@ export async function buildGradesExcelWorkbook(params: {
     [
       'Format Penilaian',
       hasSubMapel
-        ? subject.sub_mapel.map((s) => `${s.nama_sub}: ${formatDesc(s.format_nilai || subject.format_nilai)}`).join(' | ')
+        ? activeSubMapel.map((s) => `${s.nama_sub}: ${formatDesc(s.format_nilai || subject.format_nilai)}`).join(' | ')
         : formatDesc(subject.format_nilai),
     ],
     [
@@ -150,7 +151,7 @@ export async function buildGradesExcelWorkbook(params: {
     const colFormats: Array<'meta' | 'angka' | 'huruf' | 'level' | 'note'> = ['meta', 'meta', 'meta', 'meta'];
 
     if (hasSubMapel) {
-      for (const sub of subject.sub_mapel) {
+      for (const sub of activeSubMapel) {
         headers.push(sub.nama_sub);
         colFormats.push(sub.format_nilai || subject.format_nilai);
       }
@@ -175,7 +176,7 @@ export async function buildGradesExcelWorkbook(params: {
     classStudents.forEach((st, idx) => {
       const rowValues: Array<string | number> = [idx + 1, st.nisn || '', st.nis || '', st.nama];
       if (hasSubMapel) {
-        for (const sub of subject.sub_mapel) {
+        for (const sub of activeSubMapel) {
           const g = grades.find(
             (item) =>
               String(item.student_id) === String(st._id) &&

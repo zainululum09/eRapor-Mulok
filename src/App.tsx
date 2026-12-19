@@ -7,7 +7,6 @@ import {
   Calendar,
   CalendarCheck,
   ChevronDown,
-  ChevronRight,
   ClipboardCheck,
   Database,
   Download,
@@ -41,6 +40,7 @@ import { CurriculumPages, CurriculumSection } from './components/CurriculumPages
 import { AdminPages } from './components/AdminPages';
 import { EkskulPages } from './components/EkskulPages';
 import { ProfilePage } from './components/ProfilePage';
+import { toastNotify } from './utils/notify';
 
 const DEFAULT_SCHOOL_LOGO = '/assets/aistudio/Logo_SMP_19759808.png';
 const ACTIVE_PAGE_STORAGE_KEY = 'erapor_active_page';
@@ -81,7 +81,6 @@ export default function App() {
     Akun: false,
   });
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [toast, setToast] = useState<{ msg: string; isError: boolean } | null>(null);
   const [schoolHeader, setSchoolHeader] = useState<{
     nama_sekolah: string;
     npsn: string;
@@ -94,12 +93,11 @@ export default function App() {
     isProduction: true,
   });
   const [activePeriod, setActivePeriod] = useState<PeriodRecord | null>(null);
+  const [allowWaliSts, setAllowWaliSts] = useState(true);
+  const [allowWaliMulok, setAllowWaliMulok] = useState(true);
 
   const notify = useCallback((msg: string, isError = false) => {
-    setToast({ msg, isError });
-    setTimeout(() => {
-      setToast((prev) => (prev?.msg === msg ? null : prev));
-    }, 4500);
+    toastNotify(msg, isError);
   }, []);
 
   const refreshGlobalHeader = useCallback(() => {
@@ -109,6 +107,14 @@ export default function App() {
     apiRequest<PeriodRecord[]>('/api/periods')
       .then((list) => setActivePeriod(list.find((p) => p.is_active) || list[0] || null))
       .catch(() => {});
+    if (getAuthToken()) {
+      apiRequest<{ allow_wali_kelas_input_sts?: boolean; allow_wali_kelas_input_mulok?: boolean }>('/api/settings')
+        .then((s) => {
+          setAllowWaliSts(s?.allow_wali_kelas_input_sts !== false);
+          setAllowWaliMulok(s?.allow_wali_kelas_input_mulok !== false);
+        })
+        .catch(() => {});
+    }
   }, []);
 
   // Pulihkan sesi login dari token localStorage saat halaman di-reload
@@ -175,16 +181,18 @@ export default function App() {
     if (!user || !activePeriod) return;
     const isKurikulum = user.role === 'kurikulum' || user.role === 'admin';
     const hasMulokTeaching = Boolean(user.hasMulokAssignment);
+    const isHomeroomWali = user.role === 'wali_kelas' || user.homeroomClassIds.length > 0;
+    const canSeeMulok = isKurikulum || hasMulokTeaching || (isHomeroomWali && allowWaliMulok);
     if (isStsActive && (activePage === 'nilai-mulok' || activePage.startsWith('ekskul-') || activePage === 'ekskul-wali')) {
       setActivePage('beranda');
     } else if (activePage === 'ekskul-pembina') {
       setActivePage('ekskul-daftar');
     } else if (isAsasActive && activePage === 'nilai-sts') {
       setActivePage('beranda');
-    } else if (isAsasActive && activePage === 'nilai-mulok' && !isKurikulum && !hasMulokTeaching) {
+    } else if (isAsasActive && activePage === 'nilai-mulok' && !canSeeMulok) {
       setActivePage('beranda');
     }
-  }, [user, activePeriod, isStsActive, isAsasActive, activePage]);
+  }, [user, activePeriod, isStsActive, isAsasActive, activePage, allowWaliMulok]);
 
   const handleLogout = () => {
     setAuthToken(null);
@@ -204,17 +212,20 @@ export default function App() {
     const isKoordinatorEkskul = (user.role === 'koordinator_ekskul' || isAdmin) && isAsasActive;
     const isTeacher = user.role !== 'koordinator_ekskul';
     const hasMulokTeaching = Boolean(user.hasMulokAssignment);
-    const isWali = user.role === 'wali_kelas' || user.homeroomClassIds.length > 0 || isKurikulum;
+    const isHomeroomWali = user.role === 'wali_kelas' || user.homeroomClassIds.length > 0;
+    const isWali = isHomeroomWali || isKurikulum;
+    const canSeeMulok = isKurikulum || hasMulokTeaching || (isHomeroomWali && allowWaliMulok);
+    const canSeeSts = isTeacher && (user.role !== 'wali_kelas' || allowWaliSts || user.homeroomClassIds.length > 0);
 
     return [
       { id: 'beranda', label: 'Beranda', section: 'Utama', icon: Home, visible: true },
-      { id: 'nilai-sts', label: 'Input Nilai STS', section: 'Pengajaran', icon: ClipboardCheck, visible: isTeacher && !isAsasActive },
+      { id: 'nilai-sts', label: 'Input Nilai STS', section: 'Pengajaran', icon: ClipboardCheck, visible: canSeeSts && !isAsasActive },
       {
         id: 'nilai-mulok',
         label: 'Input Nilai Mulok',
         section: 'Pengajaran',
         icon: BookOpen,
-        visible: isTeacher && !isStsActive && (!isAsasActive || isKurikulum || hasMulokTeaching),
+        visible: isTeacher && !isStsActive && (!isAsasActive || canSeeMulok),
       },
 
       // Menu Perwalian Kelas (ekskul hanya aktif pada periode ASAS)
@@ -255,7 +266,7 @@ export default function App() {
 
       { id: 'profil', label: 'Profil & Tanda Tangan', section: 'Akun', icon: UserCheck, visible: true },
     ].filter((item) => item.visible);
-  }, [user, isStsActive, isAsasActive]);
+  }, [user, isStsActive, isAsasActive, allowWaliSts, allowWaliMulok]);
 
   const currentNav = navItems.find((n) => n.id === activePage) || navItems[0];
 
@@ -379,7 +390,7 @@ export default function App() {
         </div>
       </div>
 
-      <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1.5">
+      <nav className="sidebar-scroll flex-1 overflow-y-auto px-3 py-4 space-y-1.5">
         {sections.map((sec) => {
           const groupItems = navItems.filter((i) => i.section === sec);
           if (sec === 'Utama') {
@@ -431,39 +442,46 @@ export default function App() {
                   <SectionIcon className={`w-3.5 h-3.5 shrink-0 ${hasActiveChild ? 'text-amber-300' : 'text-emerald-300'}`} />
                   <span className="truncate">{sec}</span>
                 </span>
-                {isExpanded ? (
-                  <ChevronDown className="w-3.5 h-3.5 shrink-0 opacity-80" />
-                ) : (
-                  <ChevronRight className="w-3.5 h-3.5 shrink-0 opacity-80" />
-                )}
+                <ChevronDown
+                  className={`w-3.5 h-3.5 shrink-0 opacity-80 transition-transform duration-300 ease-in-out ${
+                    isExpanded ? 'rotate-0' : '-rotate-90'
+                  }`}
+                />
               </button>
 
-              {isExpanded && (
-                <div className="mt-1 ml-3 pl-2.5 border-l border-emerald-700/70 space-y-0.5">
-                  {groupItems.map((item) => {
-                    const Icon = item.icon;
-                    const active = activePage === item.id;
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => {
-                          setActivePage(item.id);
-                          setMobileMenuOpen(false);
-                        }}
-                        className={`w-full flex items-center gap-2.5 px-3 py-2 text-[13px] rounded-lg transition-colors text-left whitespace-nowrap ${
-                          active
-                            ? 'bg-gradient-to-r from-[#059669] to-[#10b981] text-white font-semibold shadow-sm'
-                            : 'text-emerald-100/85 hover:bg-emerald-800/50 hover:text-white'
-                        }`}
-                      >
-                        <Icon className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-white' : 'text-emerald-300/90'}`} />
-                        <span className="truncate">{item.label}</span>
-                      </button>
-                    );
-                  })}
+              <div
+                className={`grid transition-[grid-template-rows,opacity] duration-300 ease-in-out ${
+                  isExpanded ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'
+                }`}
+              >
+                <div className="overflow-hidden">
+                  <div className="mt-1 ml-3 pl-2.5 border-l border-emerald-700/70 space-y-0.5 pb-0.5">
+                    {groupItems.map((item) => {
+                      const Icon = item.icon;
+                      const active = activePage === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          tabIndex={isExpanded ? 0 : -1}
+                          onClick={() => {
+                            setActivePage(item.id);
+                            setMobileMenuOpen(false);
+                          }}
+                          className={`w-full flex items-center gap-2.5 px-3 py-2 text-[13px] rounded-lg transition-colors text-left whitespace-nowrap ${
+                            active
+                              ? 'bg-gradient-to-r from-[#059669] to-[#10b981] text-white font-semibold shadow-sm'
+                              : 'text-emerald-100/85 hover:bg-emerald-800/50 hover:text-white'
+                          }`}
+                        >
+                          <Icon className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-white' : 'text-emerald-300/90'}`} />
+                          <span className="truncate">{item.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
-              )}
+              </div>
             </div>
           );
         })}
@@ -540,21 +558,6 @@ export default function App() {
         </header>
 
         <main className="flex-1 p-4 sm:p-6 max-w-[1440px] w-full mx-auto">
-          {toast && (
-            <div
-              role="status"
-              className={`mb-5 px-4 py-3 rounded-lg border text-sm flex items-center justify-between gap-3 ${
-                toast.isError
-                  ? 'bg-red-50 border-red-200 text-red-800'
-                  : 'bg-emerald-50 border-emerald-200 text-emerald-900'
-              }`}
-            >
-              <span>{toast.msg}</span>
-              <button type="button" onClick={() => setToast(null)} className="text-xs font-semibold hover:underline">
-                Tutup
-              </button>
-            </div>
-          )}
 
           {renderPage()}
         </main>

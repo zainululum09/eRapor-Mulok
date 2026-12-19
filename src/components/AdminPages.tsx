@@ -28,6 +28,7 @@ import {
   X,
 } from 'lucide-react';
 import { apiRequest, downloadWithAuth, uploadWithAuth } from '../api';
+import { hideLoading, reportError, reportSuccess, showLoading } from '../utils/notify';
 import {
   DapodikModuleId,
   DapodikSyncResult,
@@ -1157,17 +1158,19 @@ const AdminAkunSection: React.FC<{ onNotify: (m: string, e?: boolean) => void; i
   const handleConfirmDelete = async () => {
     if (deletingUsers.length === 0) return;
     setDeletingSaving(true);
+    showLoading('Menghapus akun pengguna...');
     try {
       for (const u of deletingUsers) {
         await apiRequest<{ message: string }>(`/api/users/${u._id}`, { method: 'DELETE' });
       }
-      onNotify(`${deletingUsers.length} akun pengguna berhasil dihapus.`);
+      reportSuccess('Akun Dihapus', `${deletingUsers.length} akun pengguna berhasil dihapus.`);
       setDeletingUsers([]);
       setSelectedIds([]);
       loadUsers();
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Gagal menghapus akun pengguna.', true);
+      reportError('Gagal Menghapus Akun', err instanceof Error ? err.message : 'Gagal menghapus akun pengguna.');
     } finally {
+      hideLoading();
       setDeletingSaving(false);
     }
   };
@@ -1718,6 +1721,7 @@ const AdminBackupSection: React.FC<{ onNotify: (m: string, e?: boolean) => void 
       return;
     }
     setClearingCategory(true);
+    showLoading('Mengosongkan data terpilih...');
     try {
       const res = await apiRequest<{
         message: string;
@@ -1736,10 +1740,11 @@ const AdminBackupSection: React.FC<{ onNotify: (m: string, e?: boolean) => void 
       setClearModalOpen(false);
       setClearConfirmText('');
       setClearCategories([]);
-      onNotify(res.message);
+      reportSuccess('Data Berhasil Dikosongkan', res.message);
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Gagal mengosongkan data kategori.', true);
+      reportError('Gagal Mengosongkan Data', err instanceof Error ? err.message : 'Gagal mengosongkan data kategori.');
     } finally {
+      hideLoading();
       setClearingCategory(false);
     }
   };
@@ -1750,6 +1755,7 @@ const AdminBackupSection: React.FC<{ onNotify: (m: string, e?: boolean) => void 
       return;
     }
     setResettingAll(true);
+    showLoading('Mereset database ke kondisi awal...');
     try {
       const res = await apiRequest<{
         message: string;
@@ -1767,16 +1773,18 @@ const AdminBackupSection: React.FC<{ onNotify: (m: string, e?: boolean) => void 
       setResetModalOpen(false);
       setResetConfirmText('');
       setPeriods([]);
-      onNotify(res.message);
+      reportSuccess('Reset Database Selesai', res.message);
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Gagal mereset seluruh database.', true);
+      reportError('Gagal Reset Database', err instanceof Error ? err.message : 'Gagal mereset seluruh database.');
     } finally {
+      hideLoading();
       setResettingAll(false);
     }
   };
 
   const handleBackup = async (scope: 'full' | 'semester' | 'period') => {
     setDownloadingScope(scope);
+    showLoading(`Menyiapkan backup (${scope})...`);
     try {
       const dateTag = new Date().toISOString().slice(0, 10);
       await downloadWithAuth(
@@ -1785,8 +1793,9 @@ const AdminBackupSection: React.FC<{ onNotify: (m: string, e?: boolean) => void 
       );
       onNotify(`Backup database (${scope}) berhasil diunduh.`);
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Gagal membuat backup database.', true);
+      reportError('Backup Gagal', err instanceof Error ? err.message : 'Gagal membuat backup database.');
     } finally {
+      hideLoading();
       setDownloadingScope(null);
     }
   };
@@ -1797,6 +1806,7 @@ const AdminBackupSection: React.FC<{ onNotify: (m: string, e?: boolean) => void 
       return;
     }
     setRestoring(true);
+    showLoading('Memulihkan database dari backup...');
     try {
       const res = await uploadWithAuth<{
         scope: string;
@@ -1806,10 +1816,11 @@ const AdminBackupSection: React.FC<{ onNotify: (m: string, e?: boolean) => void 
       setRestoreResult(res);
       setSelectedFile(null);
       if (fileInputRef.current) fileInputRef.current.value = '';
-      onNotify(res.message);
+      reportSuccess('Restore Berhasil', res.message);
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Gagal me-restore database.', true);
+      reportError('Restore Gagal', err instanceof Error ? err.message : 'Gagal me-restore database.');
     } finally {
+      hideLoading();
       setRestoring(false);
     }
   };

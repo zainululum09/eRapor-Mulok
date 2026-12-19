@@ -49,6 +49,8 @@ interface DashboardData {
     tempat_cetak: string;
     titimangsa: string;
     ekskul_input_by?: 'walikelas' | 'pembina';
+    allow_wali_kelas_input_sts?: boolean;
+    allow_wali_kelas_input_mulok?: boolean;
   };
   myAssignments: Array<{
     _id: string;
@@ -113,9 +115,14 @@ export const DashboardHome: React.FC<DashboardHomeProps> = ({ user, onNavigate }
 
   const activeInputPage = isAsasActive ? 'nilai-mulok' : 'nilai-sts';
   const activeInputLabel = isAsasActive ? 'Input Nilai Mulok' : 'Input Nilai STS';
+  const isHomeroomWali = user.role === 'wali_kelas' || user.homeroomClassIds.length > 0;
+  const allowWaliInputMulok = data?.school?.allow_wali_kelas_input_mulok !== false;
+  const allowWaliInputSts = data?.school?.allow_wali_kelas_input_sts !== false;
   const showInputCta =
     user.role !== 'koordinator_ekskul' &&
-    (!isAsasActive || isKurikulum || hasMulokTeaching);
+    (isAsasActive
+      ? isKurikulum || hasMulokTeaching || (isHomeroomWali && allowWaliInputMulok)
+      : user.role !== 'wali_kelas' || allowWaliInputSts || hasMulokTeaching);
 
   const periodText = data?.activePeriod
     ? `Tahun Ajaran ${data.activePeriod.tahun_ajaran} · Semester ${data.activePeriod.semester} · Rapor ${data.activePeriod.type}`

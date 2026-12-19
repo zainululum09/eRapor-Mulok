@@ -68,6 +68,7 @@ export interface SubSubjectRecord {
   nama_sub: string;
   kkm: number;
   format_nilai: GradeFormat;
+  is_active?: boolean;
 }
 
 export interface SubjectRecord {

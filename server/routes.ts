@@ -1532,12 +1532,13 @@ export function createApiRouter(): Router {
     const subMapel = Array.isArray(req.body?.sub_mapel)
       ? req.body.sub_mapel
           .filter((s: { nama_sub?: string }) => s?.nama_sub && s.nama_sub.trim())
-          .map((s: { nama_sub: string; kkm?: number; format_nilai?: string }) => {
+          .map((s: { nama_sub: string; kkm?: number; format_nilai?: string; is_active?: boolean }) => {
             const subFormat = ['angka', 'huruf', 'level'].includes(s.format_nilai || '') ? s.format_nilai! : 'angka';
             return {
               nama_sub: s.nama_sub.trim(),
               kkm: subFormat === 'angka' ? Number(s.kkm ?? 75) : 0,
               format_nilai: subFormat,
+              is_active: s.is_active !== false,
             };
           })
       : [];
@@ -1599,13 +1600,14 @@ export function createApiRouter(): Router {
     if (Array.isArray(req.body?.sub_mapel)) {
       subj.sub_mapel = req.body.sub_mapel
         .filter((s: { nama_sub?: string }) => s?.nama_sub && s.nama_sub.trim())
-        .map((s: { _id?: string; nama_sub: string; kkm?: number; format_nilai?: string }) => {
+        .map((s: { _id?: string; nama_sub: string; kkm?: number; format_nilai?: string; is_active?: boolean }) => {
           const subFormat = ['angka', 'huruf', 'level'].includes(s.format_nilai || '') ? s.format_nilai! : subj.format_nilai;
           return {
             ...(s._id ? { _id: s._id } : {}),
             nama_sub: s.nama_sub.trim(),
             kkm: subFormat === 'angka' ? Number(s.kkm ?? subj.kkm ?? 75) : 0,
             format_nilai: subFormat,
+            is_active: s.is_active !== false,
           };
         });
     }
@@ -2038,6 +2040,12 @@ Aturan WAJIB:
         return;
       }
 
+      const subject = await Subject.findById(subject_id);
+      if (!subject) {
+        res.status(404).json({ error: 'Mata pelajaran tidak ditemukan.' });
+        return;
+      }
+
       if (req.user!.role === 'guru' || req.user!.role === 'wali_kelas') {
         const assigned = await TeacherSubject.findOne({
           guru_id: req.user!.id,
@@ -2045,28 +2053,8 @@ Aturan WAJIB:
           kelas_id,
         });
         if (!assigned) {
-          res.status(403).json({ error: 'Hanya guru pengampu yang dapat mengatur bobot sub-mapel kelas ini.' });
-          return;
-        }
-      }
-
-      const [subject, settings] = await Promise.all([
-        Subject.findById(subject_id),
-        Setting.findOne().select('allow_wali_kelas_input_sts allow_wali_kelas_input_mulok'),
-      ]);
-      if (!subject) {
-        res.status(404).json({ error: 'Mata pelajaran tidak ditemukan.' });
-        return;
-      }
-
-      if (req.user!.role === 'wali_kelas') {
-        const isMulok = Boolean(subject.is_mulok || subject.kelompok === 'Mulok');
-        const allowed = isMulok
-          ? settings?.allow_wali_kelas_input_mulok !== false
-          : settings?.allow_wali_kelas_input_sts !== false;
-        if (!allowed) {
           res.status(403).json({
-            error: `Kurikulum sedang menonaktifkan izin ubah bobot/nilai ${isMulok ? 'Mulok' : 'STS'} untuk akun Wali Kelas.`,
+            error: 'Bobot sub-mapel hanya boleh ditentukan oleh Kurikulum atau Guru Pengampu.',
           });
           return;
         }
@@ -2103,18 +2091,6 @@ Aturan WAJIB:
         return;
       }
 
-      if (req.user!.role === 'guru' || req.user!.role === 'wali_kelas') {
-        const assigned = await TeacherSubject.findOne({
-          guru_id: req.user!.id,
-          mapel_id: subject_id,
-          kelas_id,
-        });
-        if (!assigned) {
-          res.status(403).json({ error: 'Anda hanya dapat menginput nilai untuk mapel dan kelas yang ditugaskan di Data Pembelajaran.' });
-          return;
-        }
-      }
-
       const [subject, settings] = await Promise.all([
         Subject.findById(subject_id),
         Setting.findOne().select('capaian_ranges allow_wali_kelas_input_sts allow_wali_kelas_input_mulok'),
@@ -2124,20 +2100,34 @@ Aturan WAJIB:
         return;
       }
 
-      if (req.user!.role === 'wali_kelas') {
-        const isMulok = Boolean(subject.is_mulok || subject.kelompok === 'Mulok');
-        const allowed = isMulok
-          ? settings?.allow_wali_kelas_input_mulok !== false
-          : settings?.allow_wali_kelas_input_sts !== false;
-        if (!allowed) {
+      const isMulok = Boolean(subject.is_mulok || subject.kelompok === 'Mulok');
+      const waliAllowed = isMulok
+        ? settings?.allow_wali_kelas_input_mulok !== false
+        : settings?.allow_wali_kelas_input_sts !== false;
+
+      let canEditWeights = req.user!.role === 'admin' || req.user!.role === 'kurikulum';
+      if (req.user!.role === 'guru' || req.user!.role === 'wali_kelas') {
+        if (req.user!.role === 'wali_kelas' && !waliAllowed) {
           res.status(403).json({
             error: `Kurikulum sedang menonaktifkan izin input nilai ${isMulok ? 'Mulok' : 'STS'} untuk akun Wali Kelas.`,
           });
           return;
         }
+        const isHomeroomClass = req.user!.homeroomClassIds.includes(String(kelas_id));
+        const assigned = await TeacherSubject.findOne({
+          guru_id: req.user!.id,
+          mapel_id: subject_id,
+          kelas_id,
+        });
+        canEditWeights = Boolean(assigned);
+        if (!assigned && !(isHomeroomClass && waliAllowed)) {
+          res.status(403).json({ error: 'Anda hanya dapat menginput nilai untuk mapel yang ditugaskan atau kelas perwalian Anda (jika diizinkan Kurikulum).' });
+          return;
+        }
       }
 
-      if (Array.isArray(weights) && weights.length > 0 && subject.sub_mapel.length > 0) {
+      const activeSubMapel = (subject.sub_mapel || []).filter((s) => s.is_active !== false);
+      if (canEditWeights && Array.isArray(weights) && weights.length > 0 && activeSubMapel.length > 0) {
         const sanitizedWeights = weights
           .filter((w: { sub_subject_id?: string }) => Boolean(w?.sub_subject_id))
           .map((w: { sub_subject_id: string; bobot?: number }) => ({
@@ -2705,6 +2695,12 @@ Aturan WAJIB:
         return;
       }
 
+      const settings = await Setting.findOne().select('allow_wali_kelas_input_sts allow_wali_kelas_input_mulok');
+      const isMulok = Boolean(subject.is_mulok || subject.kelompok === 'Mulok');
+      const waliAllowed = isMulok
+        ? settings?.allow_wali_kelas_input_mulok !== false
+        : settings?.allow_wali_kelas_input_sts !== false;
+
       let targetClasses = await ClassModel.find({ is_active: true }).sort({ tingkat: 1, nama_kelas: 1 });
       if (req.user!.role === 'guru' || req.user!.role === 'wali_kelas') {
         const myAssigns = await TeacherSubject.find({
@@ -2712,6 +2708,11 @@ Aturan WAJIB:
           mapel_id: subject_id,
         });
         const allowedIds = new Set(myAssigns.map((a) => String(a.kelas_id)));
+        if (waliAllowed) {
+          for (const hcid of req.user!.homeroomClassIds) {
+            allowedIds.add(String(hcid));
+          }
+        }
         targetClasses = targetClasses.filter((c) => allowedIds.has(String(c._id)));
         if (targetClasses.length === 0) {
           res.status(403).json({ error: 'Anda belum ditugaskan mengampu mata pelajaran ini pada kelas manapun.' });
@@ -2790,17 +2791,16 @@ Aturan WAJIB:
           return;
         }
 
-        if (req.user!.role === 'wali_kelas') {
-          const isMulok = Boolean(subject.is_mulok || subject.kelompok === 'Mulok');
-          const allowed = isMulok
-            ? settings?.allow_wali_kelas_input_mulok !== false
-            : settings?.allow_wali_kelas_input_sts !== false;
-          if (!allowed) {
-            res.status(403).json({
-              error: `Kurikulum sedang menonaktifkan izin import nilai ${isMulok ? 'Mulok' : 'STS'} untuk akun Wali Kelas.`,
-            });
-            return;
-          }
+        const isMulok = Boolean(subject.is_mulok || subject.kelompok === 'Mulok');
+        const waliAllowed = isMulok
+          ? settings?.allow_wali_kelas_input_mulok !== false
+          : settings?.allow_wali_kelas_input_sts !== false;
+
+        if (req.user!.role === 'wali_kelas' && !waliAllowed) {
+          res.status(403).json({
+            error: `Kurikulum sedang menonaktifkan izin import nilai ${isMulok ? 'Mulok' : 'STS'} untuk akun Wali Kelas.`,
+          });
+          return;
         }
 
         const allClasses = await ClassModel.find({ is_active: true });
@@ -2808,6 +2808,11 @@ Aturan WAJIB:
         if (req.user!.role === 'guru' || req.user!.role === 'wali_kelas') {
           const myAssigns = await TeacherSubject.find({ guru_id: req.user!.id, mapel_id: subject_id });
           allowedClassIds = new Set(myAssigns.map((a) => String(a.kelas_id)));
+          if (waliAllowed) {
+            for (const hcid of req.user!.homeroomClassIds) {
+              allowedClassIds.add(String(hcid));
+            }
+          }
           if (allowedClassIds.size === 0) {
             res.status(403).json({ error: 'Anda tidak terdaftar sebagai pengampu mata pelajaran ini.' });
             return;
@@ -2818,7 +2823,8 @@ Aturan WAJIB:
         let importedCount = 0;
         const classesProcessed: string[] = [];
         const skippedSheets: string[] = [];
-        const hasSubMapel = subject.sub_mapel && subject.sub_mapel.length > 0;
+        const activeSubMapel = (subject.sub_mapel || []).filter((s) => s.is_active !== false);
+        const hasSubMapel = activeSubMapel.length > 0;
 
         for (const sheetName of wb.SheetNames) {
           const normSheet = normalizeSheetCompare(sheetName);
@@ -2843,7 +2849,7 @@ Aturan WAJIB:
             if (!student) continue;
 
             if (hasSubMapel) {
-              for (const sub of subject.sub_mapel) {
+              for (const sub of activeSubMapel) {
                 const subKey = Object.keys(row).find(
                   (k) => k.trim().toLowerCase() === sub.nama_sub.trim().toLowerCase()
                 );

@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { apiRequest } from '../api';
+import { askConfirm, hideLoading, reportError, showLoading } from '../utils/notify';
 import {
   CapaianRange,
   ClassRecord,
@@ -972,13 +973,23 @@ const DataKelasSection: React.FC<{ onNotify: (m: string, e?: boolean) => void }>
 
   const handleDeleteSelected = async () => {
     if (selectedIds.length === 0) return;
+    const confirmed = await askConfirm({
+      title: 'Hapus Kelas Terpilih?',
+      message: `Sebanyak ${selectedIds.length} kelas akan dihapus dari daftar aktif. Lanjutkan?`,
+      okLabel: 'Ya, Hapus',
+      danger: true,
+    });
+    if (!confirmed) return;
+    showLoading('Menghapus kelas...');
     try {
       await Promise.all(selectedIds.map((id) => apiRequest(`/api/classes/${id}`, { method: 'DELETE' })));
       onNotify(`${selectedIds.length} kelas berhasil dihapus.`);
       setSelectedIds([]);
       loadAll();
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Gagal menghapus kelas.', true);
+      reportError('Gagal Menghapus Kelas', err instanceof Error ? err.message : 'Gagal menghapus kelas.');
+    } finally {
+      hideLoading();
     }
   };
 
@@ -1704,30 +1715,59 @@ const DataPembelajaranSection: React.FC<{ onNotify: (m: string, e?: boolean) => 
             Atur apakah akun dengan peran Wali Kelas diperbolehkan menginput atau mengimpor nilai STS dan Mulok secara langsung.
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+        <div className="flex flex-wrap items-center gap-4 shrink-0">
           <button
             type="button"
+            role="switch"
+            aria-checked={allowWaliSts}
             disabled={savingWaliPerm !== null}
             onClick={() => handleToggleWaliPermission('sts')}
-            className={`px-3.5 py-2 rounded-lg text-xs font-semibold border transition-colors whitespace-nowrap ${
-              allowWaliSts
-                ? 'bg-emerald-50 border-emerald-300 text-[#0c4a36] hover:bg-emerald-100'
-                : 'bg-slate-100 border-slate-300 text-slate-600 hover:bg-slate-200'
-            }`}
+            className="inline-flex items-center gap-3 px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50/80 hover:bg-slate-100/80 disabled:opacity-60 transition-colors"
           >
-            Nilai STS: {allowWaliSts ? 'Diizinkan' : 'Dinonaktifkan'}
+            <div className="text-left leading-tight">
+              <div className="text-xs font-semibold text-slate-800">Input Nilai STS</div>
+              <div className={`text-[11px] font-medium ${allowWaliSts ? 'text-emerald-700' : 'text-slate-500'}`}>
+                {allowWaliSts ? 'Diizinkan' : 'Dinonaktifkan'}
+              </div>
+            </div>
+            <span
+              className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors duration-200 ease-in-out ${
+                allowWaliSts ? 'bg-[#059669]' : 'bg-slate-300'
+              }`}
+            >
+              <span
+                className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform duration-200 ease-in-out ${
+                  allowWaliSts ? 'translate-x-6' : 'translate-x-1'
+                }`}
+              />
+            </span>
           </button>
+
           <button
             type="button"
+            role="switch"
+            aria-checked={allowWaliMulok}
             disabled={savingWaliPerm !== null}
             onClick={() => handleToggleWaliPermission('mulok')}
-            className={`px-3.5 py-2 rounded-lg text-xs font-semibold border transition-colors whitespace-nowrap ${
-              allowWaliMulok
-                ? 'bg-emerald-50 border-emerald-300 text-[#0c4a36] hover:bg-emerald-100'
-                : 'bg-slate-100 border-slate-300 text-slate-600 hover:bg-slate-200'
-            }`}
+            className="inline-flex items-center gap-3 px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50/80 hover:bg-slate-100/80 disabled:opacity-60 transition-colors"
           >
-            Nilai Mulok: {allowWaliMulok ? 'Diizinkan' : 'Dinonaktifkan'}
+            <div className="text-left leading-tight">
+              <div className="text-xs font-semibold text-slate-800">Input Nilai Mulok</div>
+              <div className={`text-[11px] font-medium ${allowWaliMulok ? 'text-emerald-700' : 'text-slate-500'}`}>
+                {allowWaliMulok ? 'Diizinkan' : 'Dinonaktifkan'}
+              </div>
+            </div>
+            <span
+              className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors duration-200 ease-in-out ${
+                allowWaliMulok ? 'bg-[#059669]' : 'bg-slate-300'
+              }`}
+            >
+              <span
+                className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform duration-200 ease-in-out ${
+                  allowWaliMulok ? 'translate-x-6' : 'translate-x-1'
+                }`}
+              />
+            </span>
           </button>
         </div>
       </div>
@@ -2093,7 +2133,7 @@ const MataPelajaranSection: React.FC<{ onNotify: (m: string, e?: boolean) => voi
     setKelompok(s.kelompok);
     setKkm(s.kkm);
     setFormatNilai(s.format_nilai);
-    setSubMapel(s.sub_mapel ? s.sub_mapel.map((sm) => ({ ...sm })) : []);
+    setSubMapel(s.sub_mapel ? s.sub_mapel.map((sm) => ({ ...sm, is_active: sm.is_active !== false })) : []);
     setModalOpen(true);
   };
 
@@ -2101,6 +2141,7 @@ const MataPelajaranSection: React.FC<{ onNotify: (m: string, e?: boolean) => voi
     e.preventDefault();
     if (!namaMapel.trim()) return;
     setSavingModal(true);
+    showLoading('Menyimpan mata pelajaran...');
     try {
       const payload = {
         nama_mapel: namaMapel.trim(),
@@ -2112,6 +2153,7 @@ const MataPelajaranSection: React.FC<{ onNotify: (m: string, e?: boolean) => voi
         sub_mapel: subMapel.map((sm) => ({
           ...sm,
           kkm: sm.format_nilai === 'angka' ? sm.kkm : 0,
+          is_active: sm.is_active !== false,
         })),
       };
 
@@ -2132,26 +2174,37 @@ const MataPelajaranSection: React.FC<{ onNotify: (m: string, e?: boolean) => voi
       setSelectedIds([]);
       loadData();
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Gagal menyimpan mata pelajaran.', true);
+      reportError('Gagal Menyimpan Mapel', err instanceof Error ? err.message : 'Gagal menyimpan mata pelajaran.');
     } finally {
+      hideLoading();
       setSavingModal(false);
     }
   };
 
   const handleDeleteSelected = async () => {
     if (selectedIds.length === 0) return;
+    const confirmed = await askConfirm({
+      title: 'Nonaktifkan Mata Pelajaran?',
+      message: `Sebanyak ${selectedIds.length} mata pelajaran terpilih akan dinonaktifkan. Lanjutkan?`,
+      okLabel: 'Ya, Nonaktifkan',
+      danger: true,
+    });
+    if (!confirmed) return;
+    showLoading('Menonaktifkan mata pelajaran...');
     try {
       await Promise.all(selectedIds.map((id) => apiRequest(`/api/subjects/${id}`, { method: 'DELETE' })));
       onNotify(`${selectedIds.length} mata pelajaran dinonaktifkan.`);
       setSelectedIds([]);
       loadData();
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Gagal menghapus mata pelajaran.', true);
+      reportError('Gagal Menonaktifkan', err instanceof Error ? err.message : 'Gagal menghapus mata pelajaran.');
+    } finally {
+      hideLoading();
     }
   };
 
   const handleAddSubRow = () => {
-    setSubMapel((prev) => [...prev, { nama_sub: '', kkm: kkm || 75, format_nilai: formatNilai }]);
+    setSubMapel((prev) => [...prev, { nama_sub: '', kkm: kkm || 75, format_nilai: formatNilai, is_active: true }]);
   };
 
   return (
@@ -2269,7 +2322,26 @@ const MataPelajaranSection: React.FC<{ onNotify: (m: string, e?: boolean) => voi
                         {s.format_nilai === 'angka' ? s.kkm : '-'}
                       </td>
                       <td className="px-4 py-2.5 text-xs text-slate-600">
-                        {s.sub_mapel.length > 0 ? s.sub_mapel.map((sm) => sm.nama_sub).join(' · ') : '-'}
+                        {(() => {
+                          if (!s.sub_mapel || s.sub_mapel.length === 0) return '-';
+                          const active = s.sub_mapel.filter((sm) => sm.is_active !== false);
+                          const inactiveCount = s.sub_mapel.length - active.length;
+                          if (active.length === 0) {
+                            return (
+                              <span className="text-slate-400 italic">
+                                Semua sub-mapel nonaktif ({inactiveCount} arsip · input ke mapel induk)
+                              </span>
+                            );
+                          }
+                          return (
+                            <>
+                              <span>{active.map((sm) => sm.nama_sub).join(' · ')}</span>
+                              {inactiveCount > 0 && (
+                                <span className="ml-1.5 text-slate-400">({inactiveCount} nonaktif)</span>
+                              )}
+                            </>
+                          );
+                        })()}
                       </td>
                     </tr>
                   );
@@ -2400,60 +2472,110 @@ const MataPelajaranSection: React.FC<{ onNotify: (m: string, e?: boolean) => voi
                 </div>
                 {subMapel.length > 0 && (
                   <div className="space-y-2">
-                    {subMapel.map((sub, idx) => (
-                      <div key={idx} className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
-                        <input
-                          type="text"
-                          value={sub.nama_sub}
-                          onChange={(e) => {
-                            const next = [...subMapel];
-                            next[idx] = { ...sub, nama_sub: e.target.value };
-                            setSubMapel(next);
-                          }}
-                          placeholder={`Nama Sub-Mapel ${idx + 1}`}
-                          className="sm:col-span-6 px-3 py-1.5 text-xs border border-slate-300 rounded-md"
-                        />
-                        <select
-                          value={sub.format_nilai}
-                          onChange={(e) => {
-                            const next = [...subMapel];
-                            next[idx] = { ...sub, format_nilai: e.target.value as GradeFormat };
-                            setSubMapel(next);
-                          }}
-                          className="sm:col-span-3 px-2.5 py-1.5 text-xs border border-slate-300 rounded-md bg-white"
+                    <p className="text-[11px] text-slate-500">
+                      Gunakan toggle Aktif/Nonaktif agar riwayat nilai lama tetap tersimpan sebagai arsip. Jika semua sub-mapel dinonaktifkan, input nilai otomatis beralih ke mata pelajaran induk.
+                    </p>
+                    {subMapel.map((sub, idx) => {
+                      const isSubActive = sub.is_active !== false;
+                      return (
+                        <div
+                          key={sub._id || idx}
+                          className={`grid grid-cols-1 sm:grid-cols-12 gap-2 items-center p-2 rounded-lg border transition-colors ${
+                            isSubActive ? 'bg-white border-slate-200' : 'bg-slate-50 border-dashed border-slate-300 opacity-75'
+                          }`}
                         >
-                          <option value="angka">Angka</option>
-                          <option value="huruf">Huruf</option>
-                          <option value="level">Level</option>
-                        </select>
-                        {sub.format_nilai === 'angka' ? (
                           <input
-                            type="number"
-                            min={0}
-                            max={100}
-                            value={sub.kkm}
+                            type="text"
+                            value={sub.nama_sub}
                             onChange={(e) => {
                               const next = [...subMapel];
-                              next[idx] = { ...sub, kkm: Number(e.target.value) };
+                              next[idx] = { ...sub, nama_sub: e.target.value };
                               setSubMapel(next);
                             }}
-                            placeholder="KKM"
-                            className="sm:col-span-2 px-2.5 py-1.5 text-xs font-mono-tabular border border-slate-300 rounded-md"
+                            placeholder={`Nama Sub-Mapel ${idx + 1}`}
+                            className={`sm:col-span-5 px-3 py-1.5 text-xs border border-slate-300 rounded-md ${
+                              isSubActive ? 'bg-white text-slate-900' : 'bg-slate-100 text-slate-500 line-through'
+                            }`}
                           />
-                        ) : (
-                          <div className="sm:col-span-2 px-2 py-1.5 text-[11px] text-center border border-dashed border-slate-300 rounded-md bg-slate-50 text-slate-400">
-                            Tanpa KKM
+                          <select
+                            value={sub.format_nilai}
+                            onChange={(e) => {
+                              const next = [...subMapel];
+                              next[idx] = { ...sub, format_nilai: e.target.value as GradeFormat };
+                              setSubMapel(next);
+                            }}
+                            className="sm:col-span-2 px-2 py-1.5 text-xs border border-slate-300 rounded-md bg-white"
+                          >
+                            <option value="angka">Angka</option>
+                            <option value="huruf">Huruf</option>
+                            <option value="level">Level</option>
+                          </select>
+                          {sub.format_nilai === 'angka' ? (
+                            <input
+                              type="number"
+                              min={0}
+                              max={100}
+                              value={sub.kkm}
+                              onChange={(e) => {
+                                const next = [...subMapel];
+                                next[idx] = { ...sub, kkm: Number(e.target.value) };
+                                setSubMapel(next);
+                              }}
+                              placeholder="KKM"
+                              className="sm:col-span-2 px-2.5 py-1.5 text-xs font-mono-tabular border border-slate-300 rounded-md bg-white"
+                            />
+                          ) : (
+                            <div className="sm:col-span-2 px-2 py-1.5 text-[11px] text-center border border-dashed border-slate-300 rounded-md bg-slate-50 text-slate-400">
+                              Tanpa KKM
+                            </div>
+                          )}
+                          <div className="sm:col-span-2 flex items-center justify-end gap-1.5">
+                            <button
+                              type="button"
+                              role="switch"
+                              aria-checked={isSubActive}
+                              title={isSubActive ? 'Nonaktifkan (arsipkan nilai lama)' : 'Aktifkan kembali sub-mapel'}
+                              onClick={() => {
+                                const next = [...subMapel];
+                                next[idx] = { ...sub, is_active: !isSubActive };
+                                setSubMapel(next);
+                              }}
+                              className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors duration-200 ease-in-out ${
+                                isSubActive ? 'bg-[#059669]' : 'bg-slate-300'
+                              }`}
+                            >
+                              <span
+                                className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform duration-200 ease-in-out ${
+                                  isSubActive ? 'translate-x-[18px]' : 'translate-x-1'
+                                }`}
+                              />
+                            </button>
+                            <span className={`text-[11px] font-medium ${isSubActive ? 'text-emerald-700' : 'text-slate-500'}`}>
+                              {isSubActive ? 'Aktif' : 'Arsip'}
+                            </span>
                           </div>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => setSubMapel(subMapel.filter((_, i) => i !== idx))}
-                          className="sm:col-span-1 p-1.5 text-red-600 hover:bg-red-50 rounded-md justify-self-end"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </div>
-                    ))}
+                          <button
+                            type="button"
+                            title="Hapus baris sub-mapel (gunakan toggle untuk mengarsipkan)"
+                            onClick={async () => {
+                              if (sub._id) {
+                                const ok = await askConfirm({
+                                  title: 'Hapus Permanen Sub-Mapel?',
+                                  message: `Sub-mapel "${sub.nama_sub}" mungkin memiliki riwayat nilai. Disarankan menggunakan toggle Nonaktif agar data tetap tersimpan. Tetap hapus dari daftar?`,
+                                  okLabel: 'Ya, Hapus',
+                                  danger: true,
+                                });
+                                if (!ok) return;
+                              }
+                              setSubMapel(subMapel.filter((_, i) => i !== idx));
+                            }}
+                            className="sm:col-span-1 p-1.5 text-red-600 hover:bg-red-50 rounded-md justify-self-end"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
               </div>

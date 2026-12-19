@@ -13,6 +13,7 @@ import {
 } from '../types';
 import { ekskulPredicateLabelClient, formatNamaGelar } from '../utils/terbilang';
 import { TablePagination } from './TablePagination';
+import { askConfirm, hideLoading, reportError, showLoading } from '../utils/notify';
 
 interface EkskulPagesProps {
   section: 'ekskul-dashboard' | 'ekskul-daftar' | 'ekskul-deskripsi' | 'ekskul-nilai';
@@ -348,13 +349,23 @@ const EkskulDaftarSection: React.FC<{ onNotify: (m: string, e?: boolean) => void
 
   const handleDeleteSelected = async () => {
     if (selectedIds.length === 0) return;
+    const confirmed = await askConfirm({
+      title: 'Nonaktifkan Ekstrakurikuler?',
+      message: `Sebanyak ${selectedIds.length} ekstrakurikuler terpilih akan dinonaktifkan. Lanjutkan?`,
+      okLabel: 'Ya, Nonaktifkan',
+      danger: true,
+    });
+    if (!confirmed) return;
+    showLoading('Menonaktifkan ekstrakurikuler...');
     try {
       await Promise.all(selectedIds.map((id) => apiRequest(`/api/ekskul-list/${id}`, { method: 'DELETE' })));
       onNotify(`${selectedIds.length} ekstrakurikuler dinonaktifkan.`);
       setSelectedIds([]);
       await loadList();
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Gagal menghapus ekstrakurikuler.', true);
+      reportError('Gagal Menonaktifkan', err instanceof Error ? err.message : 'Gagal menghapus ekstrakurikuler.');
+    } finally {
+      hideLoading();
     }
   };
 

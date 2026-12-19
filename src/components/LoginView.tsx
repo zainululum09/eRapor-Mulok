@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { BookOpen, Download, Lock, LogIn, User as UserIcon } from 'lucide-react';
 import { apiRequest, setAuthToken } from '../api';
 import { AuthUser } from '../types';
+import { hideLoading, notifySuccess, reportError, showLoading } from '../utils/notify';
 
 const ROLE_GUIDES = [
   { role: 'admin', label: 'Admin Teknis', file: 'Panduan_eRapor_Admin_Teknis.pdf' },
@@ -29,9 +30,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
   const [downloadingGuide, setDownloadingGuide] = useState<string | null>(null);
-  const [guideError, setGuideError] = useState('');
   const [schoolInfo, setSchoolInfo] = useState<{
     nama_sekolah: string;
     alamat: string;
@@ -63,18 +62,20 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError('');
     setLoading(true);
+    showLoading('Memeriksa akun...');
     try {
       const res = await apiRequest<{ token: string; user: AuthUser }>('/api/auth/login', {
         method: 'POST',
         body: JSON.stringify({ username, password }),
       });
       setAuthToken(res.token);
+      notifySuccess(`Selamat datang, ${res.user.nama_lengkap}!`);
       onLoginSuccess(res.user);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Gagal masuk ke sistem.');
+      reportError('Gagal Masuk', err instanceof Error ? err.message : 'Gagal masuk ke sistem.');
     } finally {
+      hideLoading();
       setLoading(false);
     }
   };
@@ -82,12 +83,11 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
   const fillDemo = (uname: string) => {
     setUsername(uname);
     setPassword('erapor123');
-    setError('');
   };
 
   const handleDownloadGuide = async (role: string, filename: string) => {
-    setGuideError('');
     setDownloadingGuide(role);
+    showLoading('Menyiapkan panduan PDF...');
     try {
       const res = await fetch(`/api/public/panduan/${encodeURIComponent(role)}`, {
         method: 'GET',
@@ -119,9 +119,11 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
       link.click();
       link.remove();
       window.setTimeout(() => URL.revokeObjectURL(url), 5000);
+      notifySuccess(`Panduan ${filename} berhasil diunduh.`);
     } catch (err) {
-      setGuideError(err instanceof Error ? err.message : 'Gagal mengunduh panduan PDF.');
+      reportError('Gagal Mengunduh Panduan', err instanceof Error ? err.message : 'Gagal mengunduh panduan PDF.');
     } finally {
+      hideLoading();
       setDownloadingGuide(null);
     }
   };
@@ -179,12 +181,6 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
                 : 'Gunakan username huruf kecil tanpa spasi.'}
             </p>
           </div>
-
-          {error && (
-            <div className="mb-5 p-3.5 rounded-lg bg-rose-50 border border-rose-200 text-sm text-rose-700" role="alert">
-              {error}
-            </div>
-          )}
 
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
@@ -246,12 +242,6 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
                 </p>
               </div>
             </div>
-
-            {guideError && (
-              <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700" role="alert">
-                {guideError}
-              </div>
-            )}
 
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
               {ROLE_GUIDES.map((g) => {

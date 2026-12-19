@@ -240,8 +240,9 @@ export const HomeroomPage: React.FC<HomeroomPageProps> = ({ mode, user, onNotify
     const cols: LegerSubjectColumn[] = [];
     for (const sub of legerSubjects) {
       const parentShort = sub.kode_mapel || sub.nama_mapel;
-      if (sub.sub_mapel && sub.sub_mapel.length > 0) {
-        for (const sm of sub.sub_mapel) {
+      const activeSubMapel = (sub.sub_mapel || []).filter((sm) => sm.is_active !== false);
+      if (activeSubMapel.length > 0) {
+        for (const sm of activeSubMapel) {
           const smId = String(sm._id || '');
           cols.push({
             key: `${sub._id}::${smId || sm.nama_sub}`,

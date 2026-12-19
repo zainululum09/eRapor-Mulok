@@ -382,7 +382,8 @@ export async function buildReportHtml(options: ReportRenderOptions): Promise<{
           let terbilangText = '-';
           let capaianText = '-';
 
-          if (subj.sub_mapel && subj.sub_mapel.length > 0 && subGrades.length > 0) {
+          const activeSubMapel = (subj.sub_mapel || []).filter((s) => s.is_active !== false);
+          if (activeSubMapel.length > 0 && subGrades.length > 0) {
             const weightDoc = subWeights.find((w) => String(w.subject_id) === String(subj._id));
             const weightMap = new Map<string, number>();
             if (weightDoc && Array.isArray(weightDoc.weights)) {
@@ -390,11 +391,11 @@ export async function buildReportHtml(options: ReportRenderOptions): Promise<{
                 weightMap.set(String(wItem.sub_subject_id), Number(wItem.bobot) || 0);
               }
             }
-            const defaultWeight = 100 / subj.sub_mapel.length;
+            const defaultWeight = 100 / activeSubMapel.length;
             let weightedSum = 0;
             let totalUsedWeight = 0;
 
-            for (const sub of subj.sub_mapel) {
+            for (const sub of activeSubMapel) {
               const sg = subGrades.find((item) => String(item.sub_subject_id) === String(sub._id));
               if (sg && sg.nilai_angka !== null && sg.nilai_angka !== undefined) {
                 const bobot = weightMap.has(String(sub._id)) ? (weightMap.get(String(sub._id)) as number) : defaultWeight;
@@ -506,14 +507,15 @@ export async function buildReportHtml(options: ReportRenderOptions): Promise<{
       let rowNum = 1;
 
       for (const subj of mulokSubjects) {
-        if (subj.sub_mapel && subj.sub_mapel.length > 0) {
+        const activeSubMapel = (subj.sub_mapel || []).filter((s) => s.is_active !== false);
+        if (activeSubMapel.length > 0) {
           mulokRowsHtml += `
             <tr class="group-row">
               <td class="center">${rowNum++}</td>
               <td colspan="4"><strong>${escapeHtml(subj.nama_mapel)}</strong></td>
             </tr>
           `;
-          subj.sub_mapel.forEach((sub: ISubSubject, sIdx: number) => {
+          activeSubMapel.forEach((sub: ISubSubject, sIdx: number) => {
             const g = sGrades.find(
               (item) => String(item.subject_id) === String(subj._id) && String(item.sub_subject_id) === String(sub._id)
             );

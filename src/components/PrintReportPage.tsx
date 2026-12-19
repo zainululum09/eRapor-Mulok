@@ -3,6 +3,7 @@ import { Download, Eye, FileText, Printer, Save } from 'lucide-react';
 import { apiRequest, downloadAuthenticatedPdf } from '../api';
 import { AuthUser, ClassRecord, PeriodRecord, SchoolSetting, StudentRecord } from '../types';
 import { TablePagination } from './TablePagination';
+import { hideLoading, reportError, reportSuccess, showLoading } from '../utils/notify';
 
 interface PrintReportPageProps {
   user: AuthUser;
@@ -125,6 +126,7 @@ export const PrintReportPage: React.FC<PrintReportPageProps> = ({ user, onNotify
   const handleGenerateClassFiles = async () => {
     if (!selectedPeriodId || !selectedClassId) return;
     setGeneratingClassFiles(true);
+    showLoading('Membuat file PDF rapor per murid...');
     try {
       const res = await apiRequest<{ count: number; files: Record<string, StudentPdfEntry> }>(
         '/api/pdf/generate-class-files',
@@ -139,10 +141,11 @@ export const PrintReportPage: React.FC<PrintReportPageProps> = ({ user, onNotify
         }
       );
       setFileMap(res.files || {});
-      onNotify(`Berhasil meng-generate ${res.count} file PDF rapor per murid untuk kelas ${currentClass?.nama_kelas || ''}.`);
+      reportSuccess('Generate PDF Selesai', `Berhasil membuat ${res.count} file PDF rapor per murid untuk kelas ${currentClass?.nama_kelas || ''}.`);
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Gagal meng-generate rapor kelas.', true);
+      reportError('Gagal Generate PDF', err instanceof Error ? err.message : 'Gagal meng-generate rapor kelas.');
     } finally {
+      hideLoading();
       setGeneratingClassFiles(false);
     }
   };
@@ -151,6 +154,7 @@ export const PrintReportPage: React.FC<PrintReportPageProps> = ({ user, onNotify
   const handleCetakLangsungKelas = async () => {
     if (!selectedPeriodId || !selectedClassId) return;
     setPrintingClassPdf(true);
+    showLoading('Menyiapkan PDF rapor kelas...');
     try {
       const res = await apiRequest<{ fileId: string; filename: string }>('/api/pdf/generate', {
         method: 'POST',
@@ -164,8 +168,9 @@ export const PrintReportPage: React.FC<PrintReportPageProps> = ({ user, onNotify
       await downloadAuthenticatedPdf(res.fileId, res.filename, false);
       onNotify(`Rapor gabungan 1 kelas (${res.filename}) berhasil diunduh.`);
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Gagal mencetak rapor 1 kelas.', true);
+      reportError('Gagal Mencetak PDF', err instanceof Error ? err.message : 'Gagal mencetak rapor 1 kelas.');
     } finally {
+      hideLoading();
       setPrintingClassPdf(false);
     }
   };
