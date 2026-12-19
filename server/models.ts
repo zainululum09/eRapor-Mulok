@@ -312,6 +312,8 @@ export interface ISetting extends Document {
   pdf_col_terbilang_pct: number;
   pdf_col_capaian_pct: number;
   capaian_ranges: ICapaianRange[];
+  allow_wali_kelas_input_sts: boolean;
+  allow_wali_kelas_input_mulok: boolean;
 }
 
 const SettingSchema = new Schema<ISetting>(
@@ -357,6 +359,8 @@ const SettingSchema = new Schema<ISetting>(
       ],
       default: () => DEFAULT_CAPAIAN_RANGES.map((r) => ({ ...r })),
     },
+    allow_wali_kelas_input_sts: { type: Boolean, default: true },
+    allow_wali_kelas_input_mulok: { type: Boolean, default: true },
   },
   { timestamps: true }
 );
@@ -414,6 +418,31 @@ const SubSubjectWeightSchema = new Schema<ISubSubjectWeight>(
 );
 SubSubjectWeightSchema.index({ period_id: 1, subject_id: 1, kelas_id: 1 }, { unique: true });
 
+export interface ILoginLog extends Document {
+  user_id?: Types.ObjectId | null;
+  username: string;
+  nama_lengkap: string;
+  gelar?: string;
+  role: UserRole;
+  logged_in_at: Date;
+}
+
+const LoginLogSchema = new Schema<ILoginLog>(
+  {
+    user_id: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+    username: { type: String, required: true, trim: true },
+    nama_lengkap: { type: String, required: true, trim: true },
+    gelar: { type: String, default: '', trim: true },
+    role: {
+      type: String,
+      enum: ['admin', 'kurikulum', 'guru', 'wali_kelas', 'koordinator_ekskul'],
+      required: true,
+    },
+    logged_in_at: { type: Date, default: Date.now, index: true },
+  },
+  { timestamps: true }
+);
+
 export const User = mongoose.models.User || mongoose.model<IUser>('User', UserSchema);
 export const Period = mongoose.models.Period || mongoose.model<IPeriod>('Period', PeriodSchema);
 export const ClassModel = mongoose.models.Class || mongoose.model<IClass>('Class', ClassSchema);
@@ -429,4 +458,6 @@ export const Setting = mongoose.models.Setting || mongoose.model<ISetting>('Sett
 export const EkskulList = mongoose.models.EkskulList || mongoose.model<IEkskulList>('EkskulList', EkskulListSchema);
 export const SubSubjectWeight =
   mongoose.models.SubSubjectWeight || mongoose.model<ISubSubjectWeight>('SubSubjectWeight', SubSubjectWeightSchema);
+export const LoginLog = mongoose.models.LoginLog || mongoose.model<ILoginLog>('LoginLog', LoginLogSchema);
+
 

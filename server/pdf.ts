@@ -279,6 +279,51 @@ export async function buildReportHtml(options: ReportRenderOptions): Promise<{
     </div>
   `;
 
+  const renderMulokSignatureBlock = () => `
+    <div class="ttd-wrapper ttd-wrapper-mulok">
+      <table class="ttd-three-table">
+        <tr>
+          <td class="ttd-col-3">
+            <div>Mengetahui</div>
+            <div>Orang Tua/Wali,</div>
+            <div class="ttd-space-mulok"></div>
+            <div class="ttd-dots">.......................</div>
+          </td>
+          <td class="ttd-col-3 ttd-col-center">
+            <div>Mengetahui</div>
+            <div>Kepala Sekolah,</div>
+            <div class="ttd-space-mulok">
+              ${ttdKepsekUri ? `<img src="${ttdKepsekUri}" class="ttd-img-mulok" alt="TTD Kepsek" />` : ''}
+            </div>
+            <div class="ttd-name underline">${escapeHtml(kepsekDisplay)}</div>
+            <div class="ttd-nip">${escapeHtml(kepsekNipLine)}</div>
+          </td>
+          <td class="ttd-col-3">
+            <div>${escapeHtml(tempatCetak)}, ${escapeHtml(titimangsa)}</div>
+            <div>Wali Kelas,</div>
+            <div class="ttd-space-mulok">
+              ${ttdWaliUri ? `<img src="${ttdWaliUri}" class="ttd-img-mulok" alt="TTD Wali" />` : ''}
+            </div>
+            <div class="ttd-name underline">${escapeHtml(waliDisplay)}</div>
+            <div class="ttd-nip">${escapeHtml(waliNipLine)}</div>
+          </td>
+        </tr>
+      </table>
+    </div>
+  `;
+
+  const extractPredikatLetter = (pred: string, format: string, nilaiHuruf?: string): string => {
+    if (format === 'level') {
+      const trimmed = (nilaiHuruf || '').trim();
+      return trimmed ? (pred.match(/^([A-E])\b/i)?.[1]?.toUpperCase() || '-') : '-';
+    }
+    const clean = (pred || '').trim();
+    if (!clean || clean === '-') return '-';
+    const match = clean.match(/^([A-E])\b/i);
+    if (match) return match[1].toUpperCase();
+    return clean.charAt(0).toUpperCase();
+  };
+
   const renderFooter = (pageNum: number, totalPages: number) => {
     const labelJenis = options.templateType === 'MULOK' ? 'Mulok' : 'STS';
     return (student: typeof students[0]) => `
@@ -480,14 +525,16 @@ export async function buildReportHtml(options: ReportRenderOptions): Promise<{
               sub.format_nilai === 'angka'
                 ? roundedNum ?? '-'
                 : g?.nilai_huruf || '-';
-            const pred = hitungPredikat(roundedNum ?? g?.nilai_angka, g?.nilai_huruf, sub.kkm, sub.format_nilai);
+            const rawPred = hitungPredikat(roundedNum ?? g?.nilai_angka, g?.nilai_huruf, sub.kkm, sub.format_nilai);
+            const predLetter = extractPredikatLetter(rawPred, sub.format_nilai, g?.nilai_huruf);
+            const kkmDisplay = sub.format_nilai === 'angka' && sub.kkm ? String(sub.kkm) : '-';
             mulokRowsHtml += `
               <tr>
                 <td></td>
-                <td style="padding-left: 18px;">${String.fromCharCode(97 + sIdx)}. ${escapeHtml(sub.nama_sub)}</td>
-                <td class="center"></td>
+                <td style="padding-left: 16px;">${String.fromCharCode(97 + sIdx)}. ${escapeHtml(sub.nama_sub)}</td>
+                <td class="center num">${escapeHtml(kkmDisplay)}</td>
                 <td class="center num"><strong>${escapeHtml(String(nilaiVal))}</strong></td>
-                <td class="center">${escapeHtml(pred)}</td>
+                <td class="center"><strong>${escapeHtml(predLetter)}</strong></td>
               </tr>
             `;
           });
@@ -501,14 +548,16 @@ export async function buildReportHtml(options: ReportRenderOptions): Promise<{
             subj.format_nilai === 'angka'
               ? roundedNum ?? '-'
               : g?.nilai_huruf || '-';
-          const pred = hitungPredikat(roundedNum ?? g?.nilai_angka, g?.nilai_huruf, subj.kkm, subj.format_nilai);
+          const rawPred = hitungPredikat(roundedNum ?? g?.nilai_angka, g?.nilai_huruf, subj.kkm, subj.format_nilai);
+          const predLetter = extractPredikatLetter(rawPred, subj.format_nilai, g?.nilai_huruf);
+          const kkmDisplay = subj.format_nilai === 'angka' && subj.kkm ? String(subj.kkm) : '-';
           mulokRowsHtml += `
             <tr>
               <td class="center">${rowNum++}</td>
               <td>${escapeHtml(subj.nama_mapel)}</td>
-              <td class="center num">${subj.kkm}</td>
+              <td class="center num">${escapeHtml(kkmDisplay)}</td>
               <td class="center num"><strong>${escapeHtml(String(nilaiVal))}</strong></td>
-              <td class="center">${escapeHtml(subj.format_nilai === 'level' ? `${nilaiVal} · ${pred}` : pred)}</td>
+              <td class="center"><strong>${escapeHtml(predLetter)}</strong></td>
             </tr>
           `;
         }
@@ -521,12 +570,13 @@ export async function buildReportHtml(options: ReportRenderOptions): Promise<{
                 (ex, idx) => `
               <tr>
                 <td class="center">${idx + 1}</td>
-                <td>${escapeHtml(ex.nama_ekskul)}${ex.nilai ? ` (${escapeHtml(ex.nilai)})` : ''}</td>
+                <td>${escapeHtml(ex.nama_ekskul)}</td>
+                <td class="center"><strong>${escapeHtml(ex.nilai?.trim() || '-')}</strong></td>
                 <td>${escapeHtml(ex.keterangan?.trim() || ekskulPredicateLabel(ex.nilai))}</td>
               </tr>`
               )
               .join('')
-          : `<tr><td colspan="3" class="center">Belum ada kegiatan ekstrakurikuler yang tercatat.</td></tr>`;
+          : `<tr><td colspan="4" class="center">Belum ada kegiatan ekstrakurikuler yang tercatat.</td></tr>`;
 
       bodyPages += `
         <div class="page compact-mulok ${isLast ? '' : 'page-break'}">
@@ -540,9 +590,9 @@ export async function buildReportHtml(options: ReportRenderOptions): Promise<{
                 <tr>
                   <th style="width: 34px;">No</th>
                   <th>Mata Pelajaran / Materi Muatan Lokal</th>
-                  <th style="width: 55px;">KKM</th>
-                  <th style="width: 78px;">Nilai / Level</th>
-                  <th style="width: 145px;">Predikat</th>
+                  <th style="width: 52px;">KKM</th>
+                  <th style="width: 118px;">Nilai / Level</th>
+                  <th style="width: 78px;">Predikat</th>
                 </tr>
               </thead>
               <tbody>
@@ -554,8 +604,9 @@ export async function buildReportHtml(options: ReportRenderOptions): Promise<{
             <table class="data-table">
               <thead>
                 <tr>
-                  <th style="width: 34px;">No</th>
-                  <th style="width: 34%;">Kegiatan Ekstrakurikuler</th>
+                  <th style="width: 38px;">No.</th>
+                  <th style="width: 30%;">Kegiatan Ekstrakurikuler</th>
+                  <th style="width: 64px;">Nilai</th>
                   <th>Keterangan</th>
                 </tr>
               </thead>
@@ -579,7 +630,7 @@ export async function buildReportHtml(options: ReportRenderOptions): Promise<{
               </div>
             </div>
 
-            ${renderSignatureBlock()}
+            ${renderMulokSignatureBlock()}
           </div>
           ${renderFooter(1, 1)(student)}
         </div>
@@ -696,10 +747,17 @@ export async function buildReportHtml(options: ReportRenderOptions): Promise<{
     .underline { text-decoration: underline; }
     .ttd-nip { font-size: 9.5pt; color: #0f172a; }
     .ttd-center-kepsek { margin-top: 6px; text-align: center; }
-    .compact-mulok .ttd-space { height: 2.5cm; min-height: 2.5cm; }
-    .compact-mulok .ttd-space-kepsek { height: 2.5cm; min-height: 2.5cm; }
-    .compact-mulok .ttd-wrapper { margin-top: 6px; }
+    .compact-mulok .ttd-wrapper { margin-top: 8px; }
     .compact-mulok .section-heading { margin: 5px 0 3px; }
+    .compact-mulok .data-table td, .compact-mulok .data-table th { padding: 3px 5px; font-size: 9.5pt; }
+    .compact-mulok .data-table { margin-bottom: 6px; }
+    .ttd-three-table { width: 100%; border-collapse: collapse; margin-top: 4px; }
+    .ttd-col-3 { width: 33.33%; vertical-align: top; text-align: left; padding-right: 8px; font-size: 9.5pt; }
+    .ttd-col-center { text-align: center; padding-right: 0; }
+    .ttd-space-mulok { height: 2.1cm; min-height: 2.1cm; display: flex; align-items: center; justify-content: flex-start; }
+    .ttd-col-center .ttd-space-mulok { justify-content: center; }
+    .ttd-img-mulok { height: 2.0cm; max-width: 100%; width: auto; object-fit: contain; display: block; }
+    .ttd-col-center .ttd-img-mulok { margin: 0 auto; }
   </style>
 </head>
 <body>

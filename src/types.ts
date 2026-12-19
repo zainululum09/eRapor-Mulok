@@ -172,6 +172,8 @@ export interface SchoolSetting {
   pdf_col_terbilang_pct?: number;
   pdf_col_capaian_pct?: number;
   capaian_ranges?: CapaianRange[];
+  allow_wali_kelas_input_sts?: boolean;
+  allow_wali_kelas_input_mulok?: boolean;
 }
 
 export interface EkskulMaster {
@@ -230,4 +232,15 @@ export interface DapodikSyncStatusResponse {
   result?: DapodikSyncResult;
   error?: string;
 }
+
+export interface LoginLogEntry {
+  id: string;
+  username: string;
+  nama: string;
+  role: UserRole;
+  tanggal: string;
+  waktu: string;
+  pesan: string;
+}
+
 

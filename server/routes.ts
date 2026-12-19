@@ -21,6 +21,7 @@ import {
   Extracurricular,
   Grade,
   HomeroomNote,
+  LoginLog,
   Period,
   Setting,
   Student,
@@ -162,22 +163,34 @@ export function createApiRouter(): Router {
       res.status(404).json({ error: 'Panduan untuk role tersebut tidak ditemukan.' });
       return;
     }
-    const candidates = [
-      path.resolve(process.cwd(), 'public', 'panduan', filename),
-      path.resolve(process.cwd(), 'dist', 'panduan', filename),
+    const baseDirs = [
+      path.resolve(process.cwd(), 'public', 'panduan'),
+      path.resolve(process.cwd(), 'dist', 'panduan'),
     ];
-    const targetPath = candidates.find((p) => fs.existsSync(p));
+    let targetPath: string | undefined;
+    for (const baseDir of baseDirs) {
+      const candidate = path.resolve(baseDir, filename);
+      if (candidate.startsWith(baseDir + path.sep) && fs.existsSync(candidate)) {
+        targetPath = candidate;
+        break;
+      }
+    }
     if (!targetPath) {
       res.status(404).json({ error: 'File panduan PDF belum tersedia di server.' });
       return;
     }
     try {
       const pdfBuffer = await fs.promises.readFile(targetPath);
+      if (pdfBuffer.length < 100 || pdfBuffer.subarray(0, 4).toString('ascii') !== '%PDF') {
+        res.status(500).json({ error: 'File panduan PDF di server tidak valid atau kosong.' });
+        return;
+      }
       res.setHeader('Content-Type', 'application/pdf');
       res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
       res.setHeader('Content-Length', String(pdfBuffer.length));
-      res.setHeader('Cache-Control', 'public, max-age=300');
-      res.status(200).end(pdfBuffer);
+      res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.status(200).send(pdfBuffer);
     } catch (err) {
       res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal membaca file panduan.' });
     }
@@ -221,6 +234,30 @@ export function createApiRouter(): Router {
         role: user.role,
         nama_lengkap: user.nama_lengkap,
       });
+
+      // Catat log aktivitas login pengguna (dibatasi 200 log terbaru)
+      try {
+        await LoginLog.create({
+          user_id: user._id,
+          username: user.username,
+          nama_lengkap: user.nama_lengkap,
+          gelar: user.gelar || '',
+          role: user.role,
+          logged_in_at: new Date(),
+        });
+        const totalLogs = await LoginLog.countDocuments();
+        if (totalLogs > 200) {
+          const oldLogs = await LoginLog.find()
+            .sort({ logged_in_at: -1 })
+            .skip(200)
+            .select('_id');
+          if (oldLogs.length > 0) {
+            await LoginLog.deleteMany({ _id: { $in: oldLogs.map((l) => l._id) } });
+          }
+        }
+      } catch {
+        // Jangan gagalkan login jika pencatatan log bermasalah
+      }
 
       res.json({
         token,
@@ -484,6 +521,41 @@ export function createApiRouter(): Router {
       }
     }
 
+    const rawLoginLogs = await LoginLog.find().sort({ logged_in_at: -1 }).limit(15);
+    const dateFmt = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Asia/Jakarta',
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+    });
+    const timeFmt = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Asia/Jakarta',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false,
+    });
+    const loginPhrases = [
+      'baru saja masuk ke portal',
+      'berhasil login',
+      'mulai mengakses e-Rapor',
+      'aktif kembali di portal',
+    ];
+    const loginLogs = rawLoginLogs.map((log, idx) => {
+      const dt = new Date(log.logged_in_at);
+      const displayName = formatNamaDenganGelar(log.nama_lengkap, log.gelar);
+      const timeStr = timeFmt.format(dt).replace(/\./g, ':');
+      return {
+        id: String(log._id),
+        username: log.username,
+        nama: displayName,
+        role: log.role,
+        tanggal: dateFmt.format(dt),
+        waktu: timeStr,
+        pesan: `${displayName} ${loginPhrases[idx % loginPhrases.length]}`,
+      };
+    });
+
     res.json({
       activePeriod,
       stats: {
@@ -499,11 +571,14 @@ export function createApiRouter(): Router {
         tempat_cetak: settings?.tempat_cetak || '',
         titimangsa: activePeriod?.titimangsa || settings?.titimangsa || '',
         ekskul_input_by: settings?.ekskul_input_by || 'walikelas',
+        allow_wali_kelas_input_sts: settings?.allow_wali_kelas_input_sts !== false,
+        allow_wali_kelas_input_mulok: settings?.allow_wali_kelas_input_mulok !== false,
       },
       myAssignments,
       myHomeroomClasses,
       teacherStats,
       homeroomStats,
+      loginLogs,
       tempFilesCount: tempFiles.length,
       isProduction: process.env.NODE_ENV === 'production',
     });
@@ -638,6 +713,13 @@ export function createApiRouter(): Router {
             }
             settings.pdf_col_terbilang_pct = nextTerbilang;
             settings.pdf_col_capaian_pct = nextCapaian;
+          }
+
+          if (typeof body.allow_wali_kelas_input_sts === 'boolean') {
+            settings.allow_wali_kelas_input_sts = body.allow_wali_kelas_input_sts;
+          }
+          if (typeof body.allow_wali_kelas_input_mulok === 'boolean') {
+            settings.allow_wali_kelas_input_mulok = body.allow_wali_kelas_input_mulok;
           }
         }
 
@@ -1052,10 +1134,13 @@ export function createApiRouter(): Router {
       res.status(404).json({ error: 'Periode tidak ditemukan.' });
       return;
     }
-    await Period.updateMany({}, { is_active: false });
-    target.is_active = true;
-    await target.save();
-    res.json(target);
+    await Period.updateMany({}, { $set: { is_active: false } });
+    const updated = await Period.findByIdAndUpdate(
+      target._id,
+      { $set: { is_active: true } },
+      { new: true }
+    );
+    res.json(updated);
   });
 
   // --- CLASSES ---
@@ -1443,14 +1528,18 @@ export function createApiRouter(): Router {
     const rawKelompok = typeof req.body?.kelompok === 'string' ? req.body.kelompok : '';
     const kelompok = ['A', 'B', 'C', 'Mulok', ''].includes(rawKelompok) ? rawKelompok : '';
     const is_mulok = Boolean(req.body?.is_mulok) || kelompok === 'Mulok';
+    const mainFormat = ['angka', 'huruf', 'level'].includes(req.body?.format_nilai) ? req.body.format_nilai : 'angka';
     const subMapel = Array.isArray(req.body?.sub_mapel)
       ? req.body.sub_mapel
           .filter((s: { nama_sub?: string }) => s?.nama_sub && s.nama_sub.trim())
-          .map((s: { nama_sub: string; kkm?: number; format_nilai?: string }) => ({
-            nama_sub: s.nama_sub.trim(),
-            kkm: Number(s.kkm || 75),
-            format_nilai: ['angka', 'huruf', 'level'].includes(s.format_nilai || '') ? s.format_nilai : 'angka',
-          }))
+          .map((s: { nama_sub: string; kkm?: number; format_nilai?: string }) => {
+            const subFormat = ['angka', 'huruf', 'level'].includes(s.format_nilai || '') ? s.format_nilai! : 'angka';
+            return {
+              nama_sub: s.nama_sub.trim(),
+              kkm: subFormat === 'angka' ? Number(s.kkm ?? 75) : 0,
+              format_nilai: subFormat,
+            };
+          })
       : [];
 
     const created = await Subject.create({
@@ -1458,8 +1547,8 @@ export function createApiRouter(): Router {
       kode_mapel: typeof req.body?.kode_mapel === 'string' ? req.body.kode_mapel.trim().toUpperCase() : '',
       kelompok,
       is_mulok,
-      kkm: Number(req.body?.kkm || 75),
-      format_nilai: ['angka', 'huruf', 'level'].includes(req.body?.format_nilai) ? req.body.format_nilai : 'angka',
+      kkm: mainFormat === 'angka' ? Number(req.body?.kkm ?? 75) : 0,
+      format_nilai: mainFormat,
       sub_mapel: subMapel,
       urutan: Number(req.body?.urutan || 99),
       is_dapodik: false,
@@ -1498,20 +1587,27 @@ export function createApiRouter(): Router {
       subj.kelompok = req.body.kelompok;
       subj.is_mulok = req.body.kelompok === 'Mulok' || Boolean(req.body.is_mulok);
     }
-    if (req.body?.kkm !== undefined) subj.kkm = Number(req.body.kkm);
     if (req.body?.format_nilai && ['angka', 'huruf', 'level'].includes(req.body.format_nilai)) {
       subj.format_nilai = req.body.format_nilai;
+    }
+    if (subj.format_nilai === 'angka') {
+      if (req.body?.kkm !== undefined) subj.kkm = Number(req.body.kkm);
+    } else {
+      subj.kkm = 0;
     }
     if (req.body?.urutan !== undefined) subj.urutan = Number(req.body.urutan);
     if (Array.isArray(req.body?.sub_mapel)) {
       subj.sub_mapel = req.body.sub_mapel
         .filter((s: { nama_sub?: string }) => s?.nama_sub && s.nama_sub.trim())
-        .map((s: { _id?: string; nama_sub: string; kkm?: number; format_nilai?: string }) => ({
-          ...(s._id ? { _id: s._id } : {}),
-          nama_sub: s.nama_sub.trim(),
-          kkm: Number(s.kkm || subj.kkm || 75),
-          format_nilai: ['angka', 'huruf', 'level'].includes(s.format_nilai || '') ? s.format_nilai : subj.format_nilai,
-        }));
+        .map((s: { _id?: string; nama_sub: string; kkm?: number; format_nilai?: string }) => {
+          const subFormat = ['angka', 'huruf', 'level'].includes(s.format_nilai || '') ? s.format_nilai! : subj.format_nilai;
+          return {
+            ...(s._id ? { _id: s._id } : {}),
+            nama_sub: s.nama_sub.trim(),
+            kkm: subFormat === 'angka' ? Number(s.kkm ?? subj.kkm ?? 75) : 0,
+            format_nilai: subFormat,
+          };
+        });
     }
     await subj.save();
     res.json(subj);
@@ -1954,10 +2050,26 @@ Aturan WAJIB:
         }
       }
 
-      const subject = await Subject.findById(subject_id);
+      const [subject, settings] = await Promise.all([
+        Subject.findById(subject_id),
+        Setting.findOne().select('allow_wali_kelas_input_sts allow_wali_kelas_input_mulok'),
+      ]);
       if (!subject) {
         res.status(404).json({ error: 'Mata pelajaran tidak ditemukan.' });
         return;
+      }
+
+      if (req.user!.role === 'wali_kelas') {
+        const isMulok = Boolean(subject.is_mulok || subject.kelompok === 'Mulok');
+        const allowed = isMulok
+          ? settings?.allow_wali_kelas_input_mulok !== false
+          : settings?.allow_wali_kelas_input_sts !== false;
+        if (!allowed) {
+          res.status(403).json({
+            error: `Kurikulum sedang menonaktifkan izin ubah bobot/nilai ${isMulok ? 'Mulok' : 'STS'} untuk akun Wali Kelas.`,
+          });
+          return;
+        }
       }
 
       const sanitized = weights
@@ -2005,11 +2117,24 @@ Aturan WAJIB:
 
       const [subject, settings] = await Promise.all([
         Subject.findById(subject_id),
-        Setting.findOne().select('capaian_ranges'),
+        Setting.findOne().select('capaian_ranges allow_wali_kelas_input_sts allow_wali_kelas_input_mulok'),
       ]);
       if (!subject) {
         res.status(404).json({ error: 'Mata pelajaran tidak ditemukan.' });
         return;
+      }
+
+      if (req.user!.role === 'wali_kelas') {
+        const isMulok = Boolean(subject.is_mulok || subject.kelompok === 'Mulok');
+        const allowed = isMulok
+          ? settings?.allow_wali_kelas_input_mulok !== false
+          : settings?.allow_wali_kelas_input_sts !== false;
+        if (!allowed) {
+          res.status(403).json({
+            error: `Kurikulum sedang menonaktifkan izin input nilai ${isMulok ? 'Mulok' : 'STS'} untuk akun Wali Kelas.`,
+          });
+          return;
+        }
       }
 
       if (Array.isArray(weights) && weights.length > 0 && subject.sub_mapel.length > 0) {
@@ -2658,11 +2783,24 @@ Aturan WAJIB:
 
         const [subject, settings] = await Promise.all([
           Subject.findById(subject_id),
-          Setting.findOne().select('capaian_ranges'),
+          Setting.findOne().select('capaian_ranges allow_wali_kelas_input_sts allow_wali_kelas_input_mulok'),
         ]);
         if (!subject) {
           res.status(404).json({ error: 'Mata pelajaran tidak ditemukan.' });
           return;
+        }
+
+        if (req.user!.role === 'wali_kelas') {
+          const isMulok = Boolean(subject.is_mulok || subject.kelompok === 'Mulok');
+          const allowed = isMulok
+            ? settings?.allow_wali_kelas_input_mulok !== false
+            : settings?.allow_wali_kelas_input_sts !== false;
+          if (!allowed) {
+            res.status(403).json({
+              error: `Kurikulum sedang menonaktifkan izin import nilai ${isMulok ? 'Mulok' : 'STS'} untuk akun Wali Kelas.`,
+            });
+            return;
+          }
         }
 
         const allClasses = await ClassModel.find({ is_active: true });
@@ -3487,12 +3625,156 @@ Aturan WAJIB:
     }
   );
 
+  // --- KOSONGKAN DATA PER KATEGORI / PERIODE & RESET AWAL (KHUSUS ADMIN) ---
+  router.post('/admin/data/clear-category', requireAuth, requireRoles('admin'), async (req: Request, res: Response) => {
+    try {
+      const confirmText = typeof req.body?.confirmText === 'string' ? req.body.confirmText.trim().toUpperCase() : '';
+      if (confirmText !== 'KOSONGKAN') {
+        res.status(400).json({ error: 'Konfirmasi tidak sesuai. Ketik persis KOSONGKAN untuk melanjutkan.' });
+        return;
+      }
+
+      const rawCategories = Array.isArray(req.body?.categories) ? req.body.categories : [];
+      const allowedCategories = ['grades_sts', 'grades_mulok', 'attendances', 'homeroom_notes', 'extracurriculars'];
+      const categories = rawCategories.filter((c: unknown): c is string => typeof c === 'string' && allowedCategories.includes(c));
+      if (categories.length === 0) {
+        res.status(400).json({ error: 'Pilih minimal 1 kategori data yang akan dikosongkan.' });
+        return;
+      }
+
+      const scope = ['active_period', 'specific_period', 'all_periods'].includes(req.body?.scope)
+        ? String(req.body.scope)
+        : 'active_period';
+      const periodId = typeof req.body?.periodId === 'string' ? req.body.periodId.trim() : '';
+
+      let targetPeriodFilter: Record<string, unknown> = {};
+      let scopeLabel = 'Semua Periode';
+      if (scope === 'active_period') {
+        const active = await Period.findOne({ is_active: true });
+        if (!active) {
+          res.status(400).json({ error: 'Tidak ada periode aktif yang ditemukan.' });
+          return;
+        }
+        targetPeriodFilter = { period_id: active._id };
+        scopeLabel = `Periode Aktif (${active.type} ${active.semester} ${active.tahun_ajaran})`;
+      } else if (scope === 'specific_period') {
+        if (!periodId || !mongoose.Types.ObjectId.isValid(periodId)) {
+          res.status(400).json({ error: 'Pilih periode rapor tujuan dengan benar.' });
+          return;
+        }
+        const chosen = await Period.findById(periodId);
+        if (!chosen) {
+          res.status(404).json({ error: 'Periode rapor tujuan tidak ditemukan.' });
+          return;
+        }
+        targetPeriodFilter = { period_id: chosen._id };
+        scopeLabel = `Periode ${chosen.type} ${chosen.semester} ${chosen.tahun_ajaran}`;
+      }
+
+      const deletedCounts: Record<string, number> = {};
+
+      if (categories.includes('grades_sts')) {
+        const nonMulokSubjects = await Subject.find({ is_mulok: { $ne: true }, kelompok: { $ne: 'Mulok' } }).select('_id');
+        const ids = nonMulokSubjects.map((s) => s._id);
+        const del = await Grade.deleteMany({ ...targetPeriodFilter, subject_id: { $in: ids } });
+        deletedCounts['Nilai STS'] = del.deletedCount || 0;
+      }
+      if (categories.includes('grades_mulok')) {
+        const mulokSubjects = await Subject.find({ $or: [{ is_mulok: true }, { kelompok: 'Mulok' }] }).select('_id');
+        const ids = mulokSubjects.map((s) => s._id);
+        const del = await Grade.deleteMany({ ...targetPeriodFilter, subject_id: { $in: ids } });
+        deletedCounts['Nilai Mulok'] = del.deletedCount || 0;
+      }
+      if (categories.includes('attendances')) {
+        const del = await Attendance.deleteMany(targetPeriodFilter);
+        deletedCounts['Kehadiran Murid'] = del.deletedCount || 0;
+      }
+      if (categories.includes('homeroom_notes')) {
+        const del = await HomeroomNote.deleteMany(targetPeriodFilter);
+        deletedCounts['Catatan Wali Kelas'] = del.deletedCount || 0;
+      }
+      if (categories.includes('extracurriculars')) {
+        const del = await Extracurricular.deleteMany(targetPeriodFilter);
+        deletedCounts['Nilai Ekstrakurikuler'] = del.deletedCount || 0;
+      }
+
+      res.json({
+        message: `Berhasil mengosongkan ${Object.keys(deletedCounts).length} kategori data pada ${scopeLabel}.`,
+        scopeLabel,
+        deletedCounts,
+      });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal mengosongkan data kategori.' });
+    }
+  });
+
   // --- PDF PREVIEW & GENERATION ---
   // Catatan file PDF per siswa per (periodId:classId:templateType:studentId)
   const generatedStudentReports = new Map<
     string,
     { fileId: string; filename: string; createdAt: string }
   >();
+
+  router.post('/admin/data/factory-reset', requireAuth, requireRoles('admin'), async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const confirmText = typeof req.body?.confirmText === 'string' ? req.body.confirmText.trim().toUpperCase() : '';
+      if (confirmText !== 'RESET SEMUA') {
+        res.status(400).json({ error: 'Konfirmasi tidak sesuai. Ketik persis RESET SEMUA untuk melanjutkan.' });
+        return;
+      }
+
+      const keepDapodikSettings = req.body?.keepDapodikSettings !== false;
+      const keepSchoolAssets = req.body?.keepSchoolAssets !== false;
+      const keepLoginLogs = Boolean(req.body?.keepLoginLogs);
+
+      const deletedCounts: Record<string, number> = {};
+      deletedCounts['Nilai'] = (await Grade.deleteMany({})).deletedCount || 0;
+      deletedCounts['Bobot Sub-Mapel'] = (await SubSubjectWeight.deleteMany({})).deletedCount || 0;
+      deletedCounts['Kehadiran'] = (await Attendance.deleteMany({})).deletedCount || 0;
+      deletedCounts['Catatan Wali Kelas'] = (await HomeroomNote.deleteMany({})).deletedCount || 0;
+      deletedCounts['Nilai Ekskul'] = (await Extracurricular.deleteMany({})).deletedCount || 0;
+      deletedCounts['Master Ekskul'] = (await EkskulList.deleteMany({})).deletedCount || 0;
+      deletedCounts['Template Ekskul'] = (await EkskulGradeDesc.deleteMany({})).deletedCount || 0;
+      deletedCounts['Pembelajaran'] = (await TeacherSubject.deleteMany({})).deletedCount || 0;
+      deletedCounts['Mata Pelajaran'] = (await Subject.deleteMany({})).deletedCount || 0;
+      deletedCounts['Murid'] = (await Student.deleteMany({})).deletedCount || 0;
+      deletedCounts['Kelas'] = (await ClassModel.deleteMany({})).deletedCount || 0;
+      deletedCounts['Periode Rapor'] = (await Period.deleteMany({})).deletedCount || 0;
+
+      // Selalu pertahankan akun Admin yang sedang login agar tidak terkunci keluar
+      const delUsers = await User.deleteMany({ _id: { $ne: req.user!.id } });
+      deletedCounts['Akun Lain'] = delUsers.deletedCount || 0;
+
+      if (!keepLoginLogs) {
+        deletedCounts['Log Login'] = (await LoginLog.deleteMany({})).deletedCount || 0;
+      }
+
+      const existingSetting = await Setting.findOne();
+      if (existingSetting) {
+        if (!keepDapodikSettings) {
+          existingSetting.dapodik_ip = '';
+          existingSetting.dapodik_port = '5774';
+          existingSetting.dapodik_token = '';
+          existingSetting.dapodik_use_simulator = process.env.NODE_ENV !== 'production';
+        }
+        if (!keepSchoolAssets) {
+          existingSetting.logo_path = '';
+          existingSetting.kop_path = '';
+          existingSetting.ttd_kepsek_path = '';
+        }
+        await existingSetting.save();
+      }
+
+      generatedStudentReports.clear();
+
+      res.json({
+        message: 'Database berhasil direset ke kondisi awal. Akun Admin Anda saat ini tetap dipertahankan.',
+        deletedCounts,
+      });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal mereset seluruh database.' });
+    }
+  });
 
   router.post('/pdf/preview', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
     try {

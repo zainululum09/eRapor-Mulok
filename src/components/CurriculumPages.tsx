@@ -1509,19 +1509,53 @@ const DataPembelajaranSection: React.FC<{ onNotify: (m: string, e?: boolean) => 
   const [selectedClassIds, setSelectedClassIds] = useState<string[]>([]);
   const [savingModal, setSavingModal] = useState(false);
 
+  // Pengaturan izin input nilai untuk Wali Kelas
+  const [allowWaliSts, setAllowWaliSts] = useState(true);
+  const [allowWaliMulok, setAllowWaliMulok] = useState(true);
+  const [savingWaliPerm, setSavingWaliPerm] = useState<'sts' | 'mulok' | null>(null);
+
   const loadAll = async () => {
-    const [uList, sList, cList, aList] = await Promise.all([
+    const [uList, sList, cList, aList, schoolSetting] = await Promise.all([
       apiRequest<UserRecord[]>('/api/users'),
       apiRequest<SubjectRecord[]>('/api/subjects'),
       apiRequest<ClassRecord[]>('/api/classes'),
       apiRequest<TeacherSubjectRecord[]>('/api/teacher-subjects'),
+      apiRequest<SchoolSetting>('/api/settings').catch(() => null),
     ]);
     const activeTeachers = uList.filter((u) => u.is_active && u.role !== 'admin');
     setTeachers(activeTeachers);
     setSubjects(sList);
     setClasses(cList);
     setAssignments(aList);
+    if (schoolSetting) {
+      setAllowWaliSts(schoolSetting.allow_wali_kelas_input_sts !== false);
+      setAllowWaliMulok(schoolSetting.allow_wali_kelas_input_mulok !== false);
+    }
     if (sList.length > 0 && !selectedMapelId) setSelectedMapelId(sList[0]._id);
+  };
+
+  const handleToggleWaliPermission = async (target: 'sts' | 'mulok') => {
+    const nextVal = target === 'sts' ? !allowWaliSts : !allowWaliMulok;
+    setSavingWaliPerm(target);
+    try {
+      await apiRequest('/api/settings', {
+        method: 'PUT',
+        body: JSON.stringify(
+          target === 'sts'
+            ? { allow_wali_kelas_input_sts: nextVal }
+            : { allow_wali_kelas_input_mulok: nextVal }
+        ),
+      });
+      if (target === 'sts') setAllowWaliSts(nextVal);
+      else setAllowWaliMulok(nextVal);
+      onNotify(
+        `Izin input nilai ${target === 'sts' ? 'STS' : 'Mulok'} untuk Wali Kelas ${nextVal ? 'diaktifkan' : 'dinonaktifkan'}.`
+      );
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Gagal memperbarui izin input Wali Kelas.', true);
+    } finally {
+      setSavingWaliPerm(null);
+    }
   };
 
   useEffect(() => {
@@ -1663,6 +1697,41 @@ const DataPembelajaranSection: React.FC<{ onNotify: (m: string, e?: boolean) => 
 
   return (
     <div className="space-y-5">
+      <div className="bg-white border border-emerald-200 rounded-xl p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div>
+          <h3 className="text-sm font-bold text-slate-900">Izin Input Nilai untuk Wali Kelas</h3>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Atur apakah akun dengan peran Wali Kelas diperbolehkan menginput atau mengimpor nilai STS dan Mulok secara langsung.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <button
+            type="button"
+            disabled={savingWaliPerm !== null}
+            onClick={() => handleToggleWaliPermission('sts')}
+            className={`px-3.5 py-2 rounded-lg text-xs font-semibold border transition-colors whitespace-nowrap ${
+              allowWaliSts
+                ? 'bg-emerald-50 border-emerald-300 text-[#0c4a36] hover:bg-emerald-100'
+                : 'bg-slate-100 border-slate-300 text-slate-600 hover:bg-slate-200'
+            }`}
+          >
+            Nilai STS: {allowWaliSts ? 'Diizinkan' : 'Dinonaktifkan'}
+          </button>
+          <button
+            type="button"
+            disabled={savingWaliPerm !== null}
+            onClick={() => handleToggleWaliPermission('mulok')}
+            className={`px-3.5 py-2 rounded-lg text-xs font-semibold border transition-colors whitespace-nowrap ${
+              allowWaliMulok
+                ? 'bg-emerald-50 border-emerald-300 text-[#0c4a36] hover:bg-emerald-100'
+                : 'bg-slate-100 border-slate-300 text-slate-600 hover:bg-slate-200'
+            }`}
+          >
+            Nilai Mulok: {allowWaliMulok ? 'Diizinkan' : 'Dinonaktifkan'}
+          </button>
+        </div>
+      </div>
+
       <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
         <div className="px-5 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
@@ -2038,9 +2107,12 @@ const MataPelajaranSection: React.FC<{ onNotify: (m: string, e?: boolean) => voi
         kode_mapel: kodeMapel.trim(),
         kelompok,
         is_mulok: kelompok === 'Mulok',
-        kkm,
         format_nilai: formatNilai,
-        sub_mapel: subMapel,
+        kkm: formatNilai === 'angka' ? kkm : 0,
+        sub_mapel: subMapel.map((sm) => ({
+          ...sm,
+          kkm: sm.format_nilai === 'angka' ? sm.kkm : 0,
+        })),
       };
 
       if (editingSubjId) {
@@ -2154,8 +2226,8 @@ const MataPelajaranSection: React.FC<{ onNotify: (m: string, e?: boolean) => voi
                 </th>
                 <th className="px-4 py-3">Mata Pelajaran</th>
                 <th className="px-4 py-3 w-36">Kelompok</th>
-                <th className="px-4 py-3 w-24 text-center">KKM</th>
                 <th className="px-4 py-3 w-28">Format</th>
+                <th className="px-4 py-3 w-24 text-center">KKM</th>
                 <th className="px-4 py-3">Sub-Mapel</th>
               </tr>
             </thead>
@@ -2192,8 +2264,10 @@ const MataPelajaranSection: React.FC<{ onNotify: (m: string, e?: boolean) => voi
                         )}
                       </td>
                       <td className="px-4 py-2.5 text-slate-700">{s.kelompok || 'Tanpa Kelompok'}</td>
-                      <td className="px-4 py-2.5 text-center font-mono-tabular text-slate-700">{s.kkm}</td>
                       <td className="px-4 py-2.5 capitalize text-slate-700">{s.format_nilai}</td>
+                      <td className="px-4 py-2.5 text-center font-mono-tabular text-slate-700">
+                        {s.format_nilai === 'angka' ? s.kkm : '-'}
+                      </td>
                       <td className="px-4 py-2.5 text-xs text-slate-600">
                         {s.sub_mapel.length > 0 ? s.sub_mapel.map((sm) => sm.nama_sub).join(' · ') : '-'}
                       </td>
@@ -2278,17 +2352,6 @@ const MataPelajaranSection: React.FC<{ onNotify: (m: string, e?: boolean) => voi
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">KKM</label>
-                  <input
-                    type="number"
-                    min={0}
-                    max={100}
-                    value={kkm}
-                    onChange={(e) => setKkm(Number(e.target.value))}
-                    className="w-full px-3 py-2 text-sm font-mono-tabular border border-slate-300 rounded-lg"
-                  />
-                </div>
-                <div>
                   <label className="block text-xs font-medium text-slate-600 mb-1">Format Nilai</label>
                   <select
                     value={formatNilai}
@@ -2299,6 +2362,25 @@ const MataPelajaranSection: React.FC<{ onNotify: (m: string, e?: boolean) => voi
                     <option value="huruf">Huruf</option>
                     <option value="level">Level (IQRO)</option>
                   </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">
+                    KKM {formatNilai !== 'angka' && <span className="text-slate-400">(opsional)</span>}
+                  </label>
+                  {formatNilai === 'angka' ? (
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      value={kkm}
+                      onChange={(e) => setKkm(Number(e.target.value))}
+                      className="w-full px-3 py-2 text-sm font-mono-tabular border border-slate-300 rounded-lg"
+                    />
+                  ) : (
+                    <div className="w-full px-3 py-2 text-xs border border-dashed border-slate-300 rounded-lg bg-slate-50 text-slate-500">
+                      Tidak diperlukan untuk Huruf/Level
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -2331,17 +2413,6 @@ const MataPelajaranSection: React.FC<{ onNotify: (m: string, e?: boolean) => voi
                           placeholder={`Nama Sub-Mapel ${idx + 1}`}
                           className="sm:col-span-6 px-3 py-1.5 text-xs border border-slate-300 rounded-md"
                         />
-                        <input
-                          type="number"
-                          value={sub.kkm}
-                          onChange={(e) => {
-                            const next = [...subMapel];
-                            next[idx] = { ...sub, kkm: Number(e.target.value) };
-                            setSubMapel(next);
-                          }}
-                          placeholder="KKM"
-                          className="sm:col-span-2 px-2.5 py-1.5 text-xs font-mono-tabular border border-slate-300 rounded-md"
-                        />
                         <select
                           value={sub.format_nilai}
                           onChange={(e) => {
@@ -2355,6 +2426,25 @@ const MataPelajaranSection: React.FC<{ onNotify: (m: string, e?: boolean) => voi
                           <option value="huruf">Huruf</option>
                           <option value="level">Level</option>
                         </select>
+                        {sub.format_nilai === 'angka' ? (
+                          <input
+                            type="number"
+                            min={0}
+                            max={100}
+                            value={sub.kkm}
+                            onChange={(e) => {
+                              const next = [...subMapel];
+                              next[idx] = { ...sub, kkm: Number(e.target.value) };
+                              setSubMapel(next);
+                            }}
+                            placeholder="KKM"
+                            className="sm:col-span-2 px-2.5 py-1.5 text-xs font-mono-tabular border border-slate-300 rounded-md"
+                          />
+                        ) : (
+                          <div className="sm:col-span-2 px-2 py-1.5 text-[11px] text-center border border-dashed border-slate-300 rounded-md bg-slate-50 text-slate-400">
+                            Tanpa KKM
+                          </div>
+                        )}
                         <button
                           type="button"
                           onClick={() => setSubMapel(subMapel.filter((_, i) => i !== idx))}

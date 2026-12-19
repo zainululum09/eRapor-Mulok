@@ -1,7 +1,15 @@
 import React, { useEffect, useState } from 'react';
-import { Lock, LogIn, User as UserIcon } from 'lucide-react';
+import { BookOpen, Download, Lock, LogIn, User as UserIcon } from 'lucide-react';
 import { apiRequest, setAuthToken } from '../api';
 import { AuthUser } from '../types';
+
+const ROLE_GUIDES = [
+  { role: 'admin', label: 'Admin Teknis', file: 'Panduan_eRapor_Admin_Teknis.pdf' },
+  { role: 'kurikulum', label: 'Kurikulum', file: 'Panduan_eRapor_Kurikulum.pdf' },
+  { role: 'wali_kelas', label: 'Wali Kelas', file: 'Panduan_eRapor_Wali_Kelas.pdf' },
+  { role: 'guru', label: 'Guru Pengampu', file: 'Panduan_eRapor_Guru_Pengampu.pdf' },
+  { role: 'koordinator_ekskul', label: 'Koordinator Ekskul', file: 'Panduan_eRapor_Koordinator_Ekskul.pdf' },
+];
 
 const DEFAULT_SCHOOL_LOGO = '/assets/aistudio/Logo_SMP_19759808.png';
 
@@ -22,6 +30,8 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [downloadingGuide, setDownloadingGuide] = useState<string | null>(null);
+  const [guideError, setGuideError] = useState('');
   const [schoolInfo, setSchoolInfo] = useState<{
     nama_sekolah: string;
     alamat: string;
@@ -73,6 +83,47 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
     setUsername(uname);
     setPassword('erapor123');
     setError('');
+  };
+
+  const handleDownloadGuide = async (role: string, filename: string) => {
+    setGuideError('');
+    setDownloadingGuide(role);
+    try {
+      const res = await fetch(`/api/public/panduan/${encodeURIComponent(role)}`, {
+        method: 'GET',
+        cache: 'no-store',
+      });
+      if (!res.ok) {
+        let msg = 'Gagal mengunduh file panduan PDF.';
+        try {
+          const j = (await res.json()) as { error?: string };
+          if (j?.error) msg = j.error;
+        } catch {
+          // ignore json parse error
+        }
+        throw new Error(msg);
+      }
+      const blob = await res.blob();
+      if (blob.size < 100) {
+        throw new Error('File panduan PDF yang diterima kosong. Hubungi Admin untuk memastikan file panduan sudah tersedia di server.');
+      }
+      const headerText = await blob.slice(0, 4).text();
+      if (headerText !== '%PDF') {
+        throw new Error('Respon server bukan file PDF yang valid. Muat ulang halaman lalu coba kembali.');
+      }
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 5000);
+    } catch (err) {
+      setGuideError(err instanceof Error ? err.message : 'Gagal mengunduh panduan PDF.');
+    } finally {
+      setDownloadingGuide(null);
+    }
   };
 
   const logoSrc = schoolInfo.logo_path ? `/uploads/${schoolInfo.logo_path}` : DEFAULT_SCHOOL_LOGO;
@@ -182,30 +233,78 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
             </button>
           </form>
 
-          {/* Quick Test Accounts Helper (Hanya tampil jika NODE_ENV !== 'production') */}
-          {!schoolInfo.isProduction && (
-            <div className="mt-7 pt-6 border-t border-slate-200">
-              <div className="flex items-center justify-between mb-3">
-                <span className="text-xs font-semibold text-slate-600">Akun Simulasi Cepat (Kata sandi: erapor123)</span>
+          {/* Download Panduan Pengguna per Role (PDF) di dalam card login */}
+          <div className="mt-7 pt-6 border-t border-slate-200 space-y-3">
+            <div className="flex items-center gap-2.5">
+              <div className="p-2 rounded-lg bg-emerald-50 text-[#0c4a36] shrink-0">
+                <BookOpen className="w-4 h-4" />
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                {DEMO_ACCOUNTS.map((acc) => (
-                  <button
-                    key={acc.username}
-                    type="button"
-                    onClick={() => fillDemo(acc.username)}
-                    className={`text-left p-3 rounded-lg border bg-emerald-50/40 transition-colors ${acc.accent}`}
-                  >
-                    <div className="text-xs font-semibold text-slate-900">{acc.label}</div>
-                    <div className="text-xs font-mono-tabular text-[#0c4a36] font-semibold mt-0.5">{acc.username}</div>
-                    <div className="text-xs text-slate-500 mt-0.5 truncate">{acc.desc}</div>
-                  </button>
-                ))}
+              <div>
+                <h3 className="text-xs font-bold text-slate-900">Panduan Penggunaan Aplikasi (PDF)</h3>
+                <p className="text-xs text-slate-500">
+                  Unduh buku panduan lengkap dengan tampilan layar sesuai peran Anda.
+                </p>
               </div>
             </div>
-          )}
+
+            {guideError && (
+              <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700" role="alert">
+                {guideError}
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              {ROLE_GUIDES.map((g) => {
+                const isDownloading = downloadingGuide === g.role;
+                return (
+                  <button
+                    key={g.role}
+                    type="button"
+                    disabled={downloadingGuide !== null}
+                    onClick={() => handleDownloadGuide(g.role, g.file)}
+                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-[#0c4a36] bg-emerald-50/70 hover:bg-emerald-100 disabled:opacity-60 border border-emerald-200 rounded-lg transition-colors whitespace-nowrap"
+                  >
+                    <Download className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">{isDownloading ? 'Mengunduh...' : g.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
         </div>
       </div>
+
+      {/* Quick Test Accounts Helper (Di bawah card login, hanya tampil jika NODE_ENV !== 'production') */}
+      {!schoolInfo.isProduction && (
+        <div className="max-w-5xl w-full mx-auto mt-5 bg-white border border-emerald-200/80 rounded-2xl px-6 py-4 shadow-xs space-y-3">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold text-slate-700">Akun Simulasi Cepat (Kata sandi: erapor123)</span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+            {DEMO_ACCOUNTS.map((acc) => (
+              <button
+                key={acc.username}
+                type="button"
+                onClick={() => fillDemo(acc.username)}
+                className={`text-left p-3 rounded-lg border bg-emerald-50/40 transition-colors ${acc.accent}`}
+              >
+                <div className="text-xs font-semibold text-slate-900">{acc.label}</div>
+                <div className="text-xs font-mono-tabular text-[#0c4a36] font-semibold mt-0.5">{acc.username}</div>
+                <div className="text-xs text-slate-500 mt-0.5 truncate">{acc.desc}</div>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Bottom Page Footer */}
+      <footer className="max-w-5xl w-full mx-auto mt-6 text-center text-xs text-slate-500">
+        <span>&copy; {new Date().getFullYear()} {schoolInfo.nama_sekolah}</span>
+        <span className="mx-2" aria-hidden="true">·</span>
+        <span>Dikembangkan oleh Pengelola Aplikasi {schoolInfo.nama_sekolah} bersama Google AI Studio</span>
+        <span className="mx-2" aria-hidden="true">·</span>
+        <span className="font-medium text-slate-600">Powered by Google AI Studio</span>
+      </footer>
     </div>
   );
 };

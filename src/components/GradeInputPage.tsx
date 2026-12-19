@@ -89,6 +89,8 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
   const [importingExcel, setImportingExcel] = useState(false);
   const [savedFlag, setSavedFlag] = useState(false);
   const [capaianRanges, setCapaianRanges] = useState<CapaianRange[]>(DEFAULT_CAPAIAN_RANGES_CLIENT);
+  const [allowWaliSts, setAllowWaliSts] = useState(true);
+  const [allowWaliMulok, setAllowWaliMulok] = useState(true);
   const excelInputRef = useRef<HTMLInputElement | null>(null);
 
   const selectedPeriodId = activePeriod?._id || '';
@@ -109,6 +111,10 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
       setAssignments(aList);
       if (schoolSetting?.capaian_ranges && schoolSetting.capaian_ranges.length > 0) {
         setCapaianRanges(schoolSetting.capaian_ranges);
+      }
+      if (schoolSetting) {
+        setAllowWaliSts(schoolSetting.allow_wali_kelas_input_sts !== false);
+        setAllowWaliMulok(schoolSetting.allow_wali_kelas_input_mulok !== false);
       }
     });
   }, [mode, user.role]);
@@ -257,6 +263,8 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
 
   const effectiveFormat = activeSubObj?.format_nilai || activeSubject?.format_nilai || 'angka';
   const effectiveKkm = activeSubObj?.kkm ?? activeSubject?.kkm ?? 75;
+  const isWaliBlocked =
+    user.role === 'wali_kelas' && (mode === 'MULOK' ? !allowWaliMulok : !allowWaliSts);
 
   const updateCell = (studentId: string, field: keyof EditableCell, value: string) => {
     setSavedFlag(false);
@@ -635,7 +643,7 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
             <button
               type="button"
               onClick={() => excelInputRef.current?.click()}
-              disabled={importingExcel || !selectedSubjectId || !selectedPeriodId}
+              disabled={isWaliBlocked || importingExcel || !selectedSubjectId || !selectedPeriodId}
               className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 bg-[#d97706] hover:bg-amber-700 disabled:bg-slate-300 text-white text-xs font-semibold rounded-lg transition-colors whitespace-nowrap"
             >
               <Upload className="w-3.5 h-3.5" />
@@ -651,7 +659,7 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
             <button
               type="button"
               onClick={handleSave}
-              disabled={saving || students.length === 0 || !selectedSubjectId || !isWeightValid}
+              disabled={isWaliBlocked || saving || students.length === 0 || !selectedSubjectId || !isWeightValid}
               className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-[#0c4a36] hover:bg-[#065f46] disabled:bg-slate-300 text-white text-xs font-semibold rounded-lg transition-colors whitespace-nowrap"
             >
               {savedFlag ? <Check className="w-4 h-4" /> : <Save className="w-4 h-4" />}
@@ -660,11 +668,21 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
           </div>
         </div>
 
+        {isWaliBlocked && (
+          <div className="mt-3 p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900">
+            Izin input/import nilai <strong>{mode === 'MULOK' ? 'Mulok' : 'STS'}</strong> untuk akun Wali Kelas sedang dinonaktifkan oleh Kurikulum. Anda tetap dapat melihat daftar nilai dan mengunduh template.
+          </div>
+        )}
+
         {activeSubject && (
           <div className="mt-3 pt-3 border-t border-slate-100 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600">
             <span>Format Nilai: <strong className="text-slate-900 capitalize">{effectiveFormat}</strong></span>
-            <span aria-hidden="true">·</span>
-            <span>KKM: <strong className="font-mono-tabular text-slate-900">{effectiveKkm}</strong></span>
+            {effectiveFormat === 'angka' && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span>KKM: <strong className="font-mono-tabular text-slate-900">{effectiveKkm}</strong></span>
+              </>
+            )}
             <span aria-hidden="true">·</span>
             <span>Jumlah Murid: <strong className="font-mono-tabular text-slate-900">{students.length}</strong></span>
             <span aria-hidden="true">·</span>

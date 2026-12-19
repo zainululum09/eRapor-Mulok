@@ -73,7 +73,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ user, onUserUpdate, on
         </div>
 
         <div className="pt-2 space-y-3">
-          <div className="text-xs font-semibold text-slate-700">Gambar Tanda Tangan (Opsional untuk Wali Kelas)</div>
+          <div className="text-xs font-semibold text-slate-700">Gambar Tanda Tangan (Opsional untuk Wali Kelas · latar belakang otomatis dihapus)</div>
           {user.ttd_path ? (
             <img
               src={`/uploads/${user.ttd_path}`}

@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowRight, Award, BookOpen, Calendar, FileText, GraduationCap, Users } from 'lucide-react';
+import { ArrowRight, Award, BookOpen, Calendar, FileText, GraduationCap, History, Users } from 'lucide-react';
 import { apiRequest } from '../api';
-import { AuthUser, PeriodRecord } from '../types';
+import { AuthUser, LoginLogEntry, PeriodRecord } from '../types';
 import { formatNamaGelar, roleLabel } from '../utils/terbilang';
 
 interface TeacherStatRow {
@@ -58,6 +58,7 @@ interface DashboardData {
   myHomeroomClasses: Array<{ _id: string; nama_kelas: string; tingkat: number }>;
   teacherStats: TeacherStatRow[];
   homeroomStats: HomeroomStatBlock[];
+  loginLogs?: LoginLogEntry[];
   tempFilesCount: number;
   isProduction?: boolean;
 }
@@ -462,6 +463,52 @@ export const DashboardHome: React.FC<DashboardHomeProps> = ({ user, onNavigate }
           </div>
         </div>
       )}
+
+      {/* Log Aktivitas Login Pengguna (terlihat oleh semua peran) */}
+      <div className="bg-white border border-emerald-200/80 rounded-xl overflow-hidden shadow-2xs">
+        <div className="px-5 py-4 border-b border-slate-200 flex items-center gap-2.5">
+          <div className="p-1.5 rounded-lg bg-emerald-50 text-[#0c4a36]">
+            <History className="w-4 h-4" />
+          </div>
+          <div>
+            <h3 className="text-base font-bold text-slate-900">Log Aktivitas Login Pengguna</h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Riwayat masuk terbaru ke portal e-Rapor (format waktu 24 jam WIB).
+            </p>
+          </div>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="bg-gradient-to-r from-[#0c4a36] to-[#065f46] text-white text-xs font-semibold text-left">
+                <th className="px-4 py-2.5 w-32">Tanggal</th>
+                <th className="px-4 py-2.5 w-28">Waktu</th>
+                <th className="px-4 py-2.5">Recent User Login</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200/80">
+              {(data?.loginLogs || []).length === 0 ? (
+                <tr>
+                  <td colSpan={3} className="px-4 py-6 text-center text-xs text-slate-500">
+                    Belum ada aktivitas login yang tercatat.
+                  </td>
+                </tr>
+              ) : (
+                (data?.loginLogs || []).map((log) => (
+                  <tr key={log.id} className="odd:bg-white even:bg-emerald-50/35 hover:bg-emerald-50/75 transition-colors">
+                    <td className="px-4 py-2.5 font-mono-tabular text-xs text-slate-700">{log.tanggal}</td>
+                    <td className="px-4 py-2.5 font-mono-tabular text-xs text-slate-700">{log.waktu}</td>
+                    <td className="px-4 py-2.5 text-xs text-slate-800">
+                      <span className="font-medium">{log.pesan}</span>
+                      <span className="ml-2 text-slate-400">· {roleLabel(log.role)}</span>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
     </div>
   );
 };

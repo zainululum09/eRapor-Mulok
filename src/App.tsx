@@ -10,6 +10,7 @@ import {
   ChevronRight,
   ClipboardCheck,
   Database,
+  Download,
   FileSpreadsheet,
   FileText,
   GraduationCap,
@@ -468,15 +469,25 @@ export default function App() {
         })}
       </nav>
 
-      <div className="p-4 border-t border-emerald-800/70 bg-[#052e21]/90">
-        <div className="text-xs font-semibold text-white truncate">
-          {formatNamaGelar(user.nama_lengkap, user.gelar)}
+      <div className="p-4 border-t border-emerald-800/70 bg-[#052e21]/90 space-y-2.5">
+        <div>
+          <div className="text-xs font-semibold text-white truncate">
+            {formatNamaGelar(user.nama_lengkap, user.gelar)}
+          </div>
+          <div className="text-[11px] text-amber-300 font-medium truncate mt-0.5">{roleLabel(user.role)}</div>
         </div>
-        <div className="text-[11px] text-amber-300 font-medium truncate mt-0.5">{roleLabel(user.role)}</div>
+        <a
+          href={`/api/public/panduan/${user.role}`}
+          download
+          className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 bg-emerald-800/80 hover:bg-emerald-700 border border-emerald-600/60 text-xs font-semibold text-emerald-50 rounded-lg transition-colors whitespace-nowrap"
+        >
+          <Download className="w-3.5 h-3.5 text-amber-300" />
+          Unduh Panduan (PDF)
+        </a>
         <button
           type="button"
           onClick={handleLogout}
-          className="mt-3 w-full inline-flex items-center justify-center gap-2 px-3 py-2 bg-[#dc2626] hover:bg-red-700 text-xs font-semibold text-white rounded-lg transition-colors shadow-xs whitespace-nowrap"
+          className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 bg-[#dc2626] hover:bg-red-700 text-xs font-semibold text-white rounded-lg transition-colors shadow-xs whitespace-nowrap"
         >
           <LogOut className="w-3.5 h-3.5 text-white" />
           Keluar
@@ -547,6 +558,14 @@ export default function App() {
 
           {renderPage()}
         </main>
+
+        <footer className="px-4 sm:px-6 py-4 border-t border-emerald-200/70 bg-white/70 text-center text-xs text-slate-500">
+          <span>&copy; {new Date().getFullYear()} {schoolHeader.nama_sekolah}</span>
+          <span className="mx-2" aria-hidden="true">·</span>
+          <span>Dikembangkan oleh Pengelola Aplikasi {schoolHeader.nama_sekolah} bersama Google AI Studio</span>
+          <span className="mx-2" aria-hidden="true">·</span>
+          <span className="font-medium text-slate-600">Powered by Google AI Studio</span>
+        </footer>
       </div>
     </div>
   );
