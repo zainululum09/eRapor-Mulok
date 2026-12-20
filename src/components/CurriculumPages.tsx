@@ -28,7 +28,13 @@ import {
   TeacherSubjectRecord,
   UserRecord,
 } from '../types';
-import { DEFAULT_CAPAIAN_RANGES_CLIENT, capaianKurikulumMerdekaClient, formatNamaGelar } from '../utils/terbilang';
+import {
+  DEFAULT_CAPAIAN_RANGES_CLIENT,
+  DEFAULT_HURUF_OPTIONS_CLIENT,
+  DEFAULT_LEVEL_OPTIONS_CLIENT,
+  capaianKurikulumMerdekaClient,
+  formatNamaGelar,
+} from '../utils/terbilang';
 import { TablePagination } from './TablePagination';
 
 export type CurriculumSection =
@@ -3251,9 +3257,14 @@ const PredikatKolomSection: React.FC<{ onNotify: (m: string, e?: boolean) => voi
   const [selectedRangeIndices, setSelectedRangeIndices] = useState<number[]>([]);
   const [colTerbilangPct, setColTerbilangPct] = useState<number>(31);
   const [colCapaianPct, setColCapaianPct] = useState<number>(26);
+  const [hurufOptions, setHurufOptions] = useState<string[]>([...DEFAULT_HURUF_OPTIONS_CLIENT]);
+  const [levelOptions, setLevelOptions] = useState<string[]>([...DEFAULT_LEVEL_OPTIONS_CLIENT]);
+  const [newHurufItem, setNewHurufItem] = useState('');
+  const [newLevelItem, setNewLevelItem] = useState('');
   const [loading, setLoading] = useState(true);
   const [savingRanges, setSavingRanges] = useState(false);
   const [savingCols, setSavingCols] = useState(false);
+  const [savingOptions, setSavingOptions] = useState(false);
   const [testScore, setTestScore] = useState<string>('82');
 
   useEffect(() => {
@@ -3267,6 +3278,12 @@ const PredikatKolomSection: React.FC<{ onNotify: (m: string, e?: boolean) => voi
         }
         if (typeof s.pdf_col_capaian_pct === 'number') {
           setColCapaianPct(s.pdf_col_capaian_pct);
+        }
+        if (Array.isArray(s.huruf_options) && s.huruf_options.length > 0) {
+          setHurufOptions(s.huruf_options);
+        }
+        if (Array.isArray(s.level_options) && s.level_options.length > 0) {
+          setLevelOptions(s.level_options);
         }
       })
       .catch(() => {})
@@ -3359,6 +3376,100 @@ const PredikatKolomSection: React.FC<{ onNotify: (m: string, e?: boolean) => voi
       onNotify(err instanceof Error ? err.message : 'Gagal menyimpan lebar kolom.', true);
     } finally {
       setSavingCols(false);
+    }
+  };
+
+  const sanitizeOptionList = (items: string[]): string[] => {
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const raw of items) {
+      const cleaned = raw.trim().replace(/[,"]/g, '');
+      if (!cleaned) continue;
+      const key = cleaned.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        out.push(cleaned);
+      }
+    }
+    return out;
+  };
+
+  const handleAddHurufOption = () => {
+    const cleaned = newHurufItem.trim().replace(/[,"]/g, '');
+    if (!cleaned) return;
+    if (cleaned.length > 40) {
+      onNotify('Opsi nilai huruf maksimal 40 karakter.', true);
+      return;
+    }
+    if (hurufOptions.length >= 20) {
+      onNotify('Daftar nilai huruf maksimal 20 opsi.', true);
+      return;
+    }
+    if (hurufOptions.some((h) => h.toLowerCase() === cleaned.toLowerCase())) {
+      onNotify(`Opsi "${cleaned}" sudah ada di daftar nilai huruf.`, true);
+      return;
+    }
+    setHurufOptions((prev) => [...prev, cleaned]);
+    setNewHurufItem('');
+  };
+
+  const handleAddLevelOption = () => {
+    const cleaned = newLevelItem.trim().replace(/[,"]/g, '');
+    if (!cleaned) return;
+    if (cleaned.length > 40) {
+      onNotify('Opsi nilai level maksimal 40 karakter.', true);
+      return;
+    }
+    if (levelOptions.length >= 20) {
+      onNotify('Daftar nilai level maksimal 20 opsi.', true);
+      return;
+    }
+    if (levelOptions.some((l) => l.toLowerCase() === cleaned.toLowerCase())) {
+      onNotify(`Opsi "${cleaned}" sudah ada di daftar nilai level.`, true);
+      return;
+    }
+    setLevelOptions((prev) => [...prev, cleaned]);
+    setNewLevelItem('');
+  };
+
+  const handleSaveGradeOptions = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanHuruf = sanitizeOptionList(hurufOptions);
+    const cleanLevel = sanitizeOptionList(levelOptions);
+    if (cleanHuruf.length < 1 || cleanHuruf.length > 20) {
+      onNotify('Daftar nilai huruf minimal 1 opsi dan maksimal 20 opsi.', true);
+      return;
+    }
+    if (cleanLevel.length < 1 || cleanLevel.length > 20) {
+      onNotify('Daftar nilai level minimal 1 opsi dan maksimal 20 opsi.', true);
+      return;
+    }
+    setSavingOptions(true);
+    showLoading('Menyimpan daftar nilai huruf & level...');
+    try {
+      const updated = await apiRequest<SchoolSetting>('/api/settings', {
+        method: 'PUT',
+        body: JSON.stringify({
+          huruf_options: cleanHuruf,
+          level_options: cleanLevel,
+        }),
+      });
+      if (Array.isArray(updated.huruf_options) && updated.huruf_options.length > 0) {
+        setHurufOptions(updated.huruf_options);
+      } else {
+        setHurufOptions(cleanHuruf);
+      }
+      if (Array.isArray(updated.level_options) && updated.level_options.length > 0) {
+        setLevelOptions(updated.level_options);
+      } else {
+        setLevelOptions(cleanLevel);
+      }
+      onNotify('Daftar nilai huruf dan level berhasil disimpan.');
+    } catch (err) {
+      reportError('Gagal Menyimpan', err instanceof Error ? err.message : 'Gagal menyimpan daftar nilai huruf & level.');
+    } finally {
+      hideLoading();
+      setSavingOptions(false);
     }
   };
 
@@ -3644,6 +3755,169 @@ const PredikatKolomSection: React.FC<{ onNotify: (m: string, e?: boolean) => voi
               className="py-2 bg-teal-100 text-teal-900 truncate px-2"
             >
               Capaian ({safeCapaian}%)
+            </div>
+          </div>
+        </div>
+      </form>
+
+      {/* KARTU 3: DAFTAR NILAI HURUF & NILAI LEVEL */}
+      <form onSubmit={handleSaveGradeOptions} className="bg-white border border-slate-200 rounded-xl p-6 space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <h2 className="text-base font-bold text-slate-900">Daftar Nilai Huruf &amp; Nilai Level</h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Opsi dropdown ini otomatis dipakai pada halaman <strong>Input Nilai</strong> serta validasi dropdown pada <strong>Template Excel</strong>. Karakter koma dan tanda kutip ganda otomatis dibersihkan.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setHurufOptions([...DEFAULT_HURUF_OPTIONS_CLIENT]);
+                setLevelOptions([...DEFAULT_LEVEL_OPTIONS_CLIENT]);
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-2 border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold rounded-lg whitespace-nowrap"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              Reset Default
+            </button>
+            <button
+              type="submit"
+              disabled={savingOptions}
+              className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#0c4a36] hover:bg-[#065f46] disabled:bg-emerald-300 text-white text-xs font-semibold rounded-lg whitespace-nowrap"
+            >
+              <Save className="w-3.5 h-3.5" />
+              {savingOptions ? 'Menyimpan...' : 'Simpan Daftar Nilai'}
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          {/* Kolom Daftar Nilai Huruf */}
+          <div className="border border-slate-200 rounded-xl p-4 bg-slate-50/50 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-bold text-slate-800">Daftar Nilai Huruf</h3>
+                <p className="text-[11px] text-slate-500">Digunakan untuk mapel/sub-mapel berformat Huruf (mis. A, B, C, D, E).</p>
+              </div>
+              <span className="text-xs font-mono-tabular font-semibold text-slate-500">{hurufOptions.length}/20</span>
+            </div>
+
+            <div className="space-y-2 max-h-64 overflow-y-auto pr-1 table-scroll">
+              {hurufOptions.map((item, idx) => (
+                <div key={`huruf-${idx}`} className="flex items-center gap-2">
+                  <span className="w-6 text-center text-xs font-mono-tabular text-slate-400">{idx + 1}</span>
+                  <input
+                    type="text"
+                    maxLength={40}
+                    value={item}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setHurufOptions((prev) => prev.map((entry, i) => (i === idx ? val : entry)));
+                    }}
+                    className="flex-1 px-3 py-1.5 text-sm border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  />
+                  <button
+                    type="button"
+                    disabled={hurufOptions.length <= 1}
+                    onClick={() => setHurufOptions((prev) => prev.filter((_, i) => i !== idx))}
+                    title="Hapus opsi"
+                    className="p-1.5 rounded-lg border border-slate-200 text-rose-600 hover:bg-rose-50 disabled:opacity-40 disabled:cursor-not-allowed"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
+
+            <div className="flex items-center gap-2 pt-2 border-t border-slate-200">
+              <input
+                type="text"
+                maxLength={40}
+                value={newHurufItem}
+                onChange={(e) => setNewHurufItem(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleAddHurufOption();
+                  }
+                }}
+                placeholder="Tambah opsi nilai huruf (mis. A+, B-)"
+                className="flex-1 px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              />
+              <button
+                type="button"
+                onClick={handleAddHurufOption}
+                disabled={!newHurufItem.trim() || hurufOptions.length >= 20}
+                className="inline-flex items-center gap-1 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:bg-emerald-300 text-white text-xs font-semibold rounded-lg whitespace-nowrap"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Tambah
+              </button>
+            </div>
+          </div>
+
+          {/* Kolom Daftar Nilai Level */}
+          <div className="border border-slate-200 rounded-xl p-4 bg-slate-50/50 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-bold text-slate-800">Daftar Nilai Level</h3>
+                <p className="text-[11px] text-slate-500">Digunakan untuk mapel/sub-mapel berformat Level (mis. IQRO 1–6, Al-Qur&apos;an).</p>
+              </div>
+              <span className="text-xs font-mono-tabular font-semibold text-slate-500">{levelOptions.length}/20</span>
+            </div>
+
+            <div className="space-y-2 max-h-64 overflow-y-auto pr-1 table-scroll">
+              {levelOptions.map((item, idx) => (
+                <div key={`level-${idx}`} className="flex items-center gap-2">
+                  <span className="w-6 text-center text-xs font-mono-tabular text-slate-400">{idx + 1}</span>
+                  <input
+                    type="text"
+                    maxLength={40}
+                    value={item}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setLevelOptions((prev) => prev.map((entry, i) => (i === idx ? val : entry)));
+                    }}
+                    className="flex-1 px-3 py-1.5 text-sm border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  />
+                  <button
+                    type="button"
+                    disabled={levelOptions.length <= 1}
+                    onClick={() => setLevelOptions((prev) => prev.filter((_, i) => i !== idx))}
+                    title="Hapus opsi"
+                    className="p-1.5 rounded-lg border border-slate-200 text-rose-600 hover:bg-rose-50 disabled:opacity-40 disabled:cursor-not-allowed"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
+
+            <div className="flex items-center gap-2 pt-2 border-t border-slate-200">
+              <input
+                type="text"
+                maxLength={40}
+                value={newLevelItem}
+                onChange={(e) => setNewLevelItem(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleAddLevelOption();
+                  }
+                }}
+                placeholder="Tambah opsi level (mis. Jilid 1, Tahfiz)"
+                className="flex-1 px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              />
+              <button
+                type="button"
+                onClick={handleAddLevelOption}
+                disabled={!newLevelItem.trim() || levelOptions.length >= 20}
+                className="inline-flex items-center gap-1 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:bg-emerald-300 text-white text-xs font-semibold rounded-lg whitespace-nowrap"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Tambah
+              </button>
             </div>
           </div>
         </div>

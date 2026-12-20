@@ -8,6 +8,18 @@ export const DEFAULT_CAPAIAN_RANGES_CLIENT: CapaianRange[] = [
   { label: 'Perlu Bimbingan', min: 0, max: 55 },
 ];
 
+export const DEFAULT_HURUF_OPTIONS_CLIENT: string[] = ['A', 'B', 'C', 'D', 'E'];
+
+export const DEFAULT_LEVEL_OPTIONS_CLIENT: string[] = [
+  'IQRO 1',
+  'IQRO 2',
+  'IQRO 3',
+  'IQRO 4',
+  'IQRO 5',
+  'IQRO 6',
+  "Al-Qur'an",
+];
+
 const SATUAN = [
   '',
   'Satu',

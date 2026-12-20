@@ -173,6 +173,8 @@ export interface SchoolSetting {
   pdf_col_terbilang_pct?: number;
   pdf_col_capaian_pct?: number;
   capaian_ranges?: CapaianRange[];
+  huruf_options?: string[];
+  level_options?: string[];
   allow_wali_kelas_input_sts?: boolean;
   allow_wali_kelas_input_mulok?: boolean;
 }

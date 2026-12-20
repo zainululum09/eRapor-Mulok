@@ -284,6 +284,18 @@ export const DEFAULT_CAPAIAN_RANGES: ICapaianRange[] = [
   { label: 'Perlu Bimbingan', min: 0, max: 55 },
 ];
 
+export const DEFAULT_HURUF_OPTIONS: string[] = ['A', 'B', 'C', 'D', 'E'];
+
+export const DEFAULT_LEVEL_OPTIONS: string[] = [
+  'IQRO 1',
+  'IQRO 2',
+  'IQRO 3',
+  'IQRO 4',
+  'IQRO 5',
+  'IQRO 6',
+  "Al-Qur'an",
+];
+
 export interface ISetting extends Document {
   nama_sekolah: string;
   alamat: string;
@@ -314,6 +326,8 @@ export interface ISetting extends Document {
   pdf_col_terbilang_pct: number;
   pdf_col_capaian_pct: number;
   capaian_ranges: ICapaianRange[];
+  huruf_options: string[];
+  level_options: string[];
   allow_wali_kelas_input_sts: boolean;
   allow_wali_kelas_input_mulok: boolean;
 }
@@ -360,6 +374,14 @@ const SettingSchema = new Schema<ISetting>(
         ),
       ],
       default: () => DEFAULT_CAPAIAN_RANGES.map((r) => ({ ...r })),
+    },
+    huruf_options: {
+      type: [String],
+      default: () => [...DEFAULT_HURUF_OPTIONS],
+    },
+    level_options: {
+      type: [String],
+      default: () => [...DEFAULT_LEVEL_OPTIONS],
     },
     allow_wali_kelas_input_sts: { type: Boolean, default: true },
     allow_wali_kelas_input_mulok: { type: Boolean, default: true },

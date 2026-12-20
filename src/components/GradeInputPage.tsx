@@ -15,6 +15,8 @@ import {
 } from '../types';
 import {
   DEFAULT_CAPAIAN_RANGES_CLIENT,
+  DEFAULT_HURUF_OPTIONS_CLIENT,
+  DEFAULT_LEVEL_OPTIONS_CLIENT,
   angkaKeTerbilangClient,
   capaianKurikulumMerdekaClient,
   clampAndRoundUpGradeClient,
@@ -34,9 +36,6 @@ interface EditableCell {
   nilai_huruf: string;
   capaian_kompetensi: string;
 }
-
-const LEVEL_OPTIONS = ['IQRO 1', 'IQRO 2', 'IQRO 3', 'IQRO 4', 'IQRO 5', 'IQRO 6', "Al-Qur'an"];
-const HURUF_OPTIONS = ['A', 'B', 'C', 'D', 'E'];
 
 function buildInitialWeightsMap(
   subMapel: SubjectRecord['sub_mapel'],
@@ -90,6 +89,8 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
   const [importingExcel, setImportingExcel] = useState(false);
   const [savedFlag, setSavedFlag] = useState(false);
   const [capaianRanges, setCapaianRanges] = useState<CapaianRange[]>(DEFAULT_CAPAIAN_RANGES_CLIENT);
+  const [hurufOptions, setHurufOptions] = useState<string[]>(DEFAULT_HURUF_OPTIONS_CLIENT);
+  const [levelOptions, setLevelOptions] = useState<string[]>(DEFAULT_LEVEL_OPTIONS_CLIENT);
   const [allowWaliSts, setAllowWaliSts] = useState(true);
   const [allowWaliMulok, setAllowWaliMulok] = useState(true);
   const excelInputRef = useRef<HTMLInputElement | null>(null);
@@ -112,6 +113,12 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
       setAssignments(aList);
       if (schoolSetting?.capaian_ranges && schoolSetting.capaian_ranges.length > 0) {
         setCapaianRanges(schoolSetting.capaian_ranges);
+      }
+      if (Array.isArray(schoolSetting?.huruf_options) && schoolSetting.huruf_options.length > 0) {
+        setHurufOptions(schoolSetting.huruf_options);
+      }
+      if (Array.isArray(schoolSetting?.level_options) && schoolSetting.level_options.length > 0) {
+        setLevelOptions(schoolSetting.level_options);
       }
       if (schoolSetting) {
         setAllowWaliSts(schoolSetting.allow_wali_kelas_input_sts !== false);
@@ -999,7 +1006,10 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
                               className="w-36 px-2.5 py-1.5 text-sm border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-sky-500"
                             >
                               <option value="">-- Pilih Level --</option>
-                              {LEVEL_OPTIONS.map((lvl) => (
+                              {cell.nilai_huruf && !levelOptions.includes(cell.nilai_huruf) && (
+                                <option value={cell.nilai_huruf}>{cell.nilai_huruf}</option>
+                              )}
+                              {levelOptions.map((lvl) => (
                                 <option key={lvl} value={lvl}>
                                   {lvl}
                                 </option>
@@ -1012,7 +1022,10 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
                               className="w-24 px-2.5 py-1.5 text-sm border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-sky-500"
                             >
                               <option value="">-</option>
-                              {HURUF_OPTIONS.map((h) => (
+                              {cell.nilai_huruf && !hurufOptions.includes(cell.nilai_huruf) && (
+                                <option value={cell.nilai_huruf}>{cell.nilai_huruf}</option>
+                              )}
+                              {hurufOptions.map((h) => (
                                 <option key={h} value={h}>
                                   {h}
                                 </option>

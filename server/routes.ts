@@ -16,6 +16,8 @@ import {
   Attendance,
   ClassModel,
   DEFAULT_CAPAIAN_RANGES,
+  DEFAULT_HURUF_OPTIONS,
+  DEFAULT_LEVEL_OPTIONS,
   EkskulGradeDesc,
   EkskulList,
   Extracurricular,
@@ -596,6 +598,12 @@ export function createApiRouter(): Router {
       if (!Array.isArray(obj.capaian_ranges) || obj.capaian_ranges.length === 0) {
         obj.capaian_ranges = DEFAULT_CAPAIAN_RANGES.map((r) => ({ ...r }));
       }
+      if (!Array.isArray(obj.huruf_options) || obj.huruf_options.length === 0) {
+        obj.huruf_options = [...DEFAULT_HURUF_OPTIONS];
+      }
+      if (!Array.isArray(obj.level_options) || obj.level_options.length === 0) {
+        obj.level_options = [...DEFAULT_LEVEL_OPTIONS];
+      }
       if (typeof obj.pdf_col_terbilang_pct !== 'number') {
         obj.pdf_col_terbilang_pct = 31;
       }
@@ -682,6 +690,60 @@ export function createApiRouter(): Router {
             }
             sanitizedRanges.sort((a, b) => b.min - a.min);
             settings.capaian_ranges = sanitizedRanges;
+          }
+
+          if (body.huruf_options !== undefined) {
+            if (!Array.isArray(body.huruf_options)) {
+              res.status(400).json({ error: 'Daftar nilai huruf harus berupa array teks.' });
+              return;
+            }
+            const seen = new Set<string>();
+            const sanitized: string[] = [];
+            for (const raw of body.huruf_options) {
+              const val = String(raw ?? '').trim().replace(/[,"]/g, '');
+              if (!val) continue;
+              if (val.length > 40) {
+                res.status(400).json({ error: `Opsi nilai huruf "${val.slice(0, 20)}..." maksimal 40 karakter.` });
+                return;
+              }
+              const key = val.toLowerCase();
+              if (!seen.has(key)) {
+                seen.add(key);
+                sanitized.push(val);
+              }
+            }
+            if (sanitized.length < 1 || sanitized.length > 20) {
+              res.status(400).json({ error: 'Daftar nilai huruf minimal 1 opsi dan maksimal 20 opsi.' });
+              return;
+            }
+            settings.huruf_options = sanitized;
+          }
+
+          if (body.level_options !== undefined) {
+            if (!Array.isArray(body.level_options)) {
+              res.status(400).json({ error: 'Daftar nilai level harus berupa array teks.' });
+              return;
+            }
+            const seen = new Set<string>();
+            const sanitized: string[] = [];
+            for (const raw of body.level_options) {
+              const val = String(raw ?? '').trim().replace(/[,"]/g, '');
+              if (!val) continue;
+              if (val.length > 40) {
+                res.status(400).json({ error: `Opsi nilai level "${val.slice(0, 20)}..." maksimal 40 karakter.` });
+                return;
+              }
+              const key = val.toLowerCase();
+              if (!seen.has(key)) {
+                seen.add(key);
+                sanitized.push(val);
+              }
+            }
+            if (sanitized.length < 1 || sanitized.length > 20) {
+              res.status(400).json({ error: 'Daftar nilai level minimal 1 opsi dan maksimal 20 opsi.' });
+              return;
+            }
+            settings.level_options = sanitized;
           }
 
           if (body.pdf_col_terbilang_pct !== undefined || body.pdf_col_capaian_pct !== undefined) {
@@ -2171,7 +2233,7 @@ Aturan WAJIB:
             }
           }
         } else {
-          nilaiHuruf = typeof item.nilai_huruf === 'string' ? item.nilai_hur.trim() : '';
+          nilaiHuruf = typeof item.nilai_huruf === 'string' ? item.nilai_huruf.trim() : '';
           terbilang = nilaiHuruf || '-';
         }
 
@@ -2695,7 +2757,9 @@ Aturan WAJIB:
         return;
       }
 
-      const settings = await Setting.findOne().select('allow_wali_kelas_input_sts allow_wali_kelas_input_mulok');
+      const settings = await Setting.findOne().select(
+        'allow_wali_kelas_input_sts allow_wali_kelas_input_mulok huruf_options level_options'
+      );
       const isMulok = Boolean(subject.is_mulok || subject.kelompok === 'Mulok');
       const waliAllowed = isMulok
         ? settings?.allow_wali_kelas_input_mulok !== false
@@ -2753,6 +2817,8 @@ Aturan WAJIB:
         studentsByClass,
         grades,
         mode,
+        hurufOptions: settings?.huruf_options,
+        levelOptions: settings?.level_options,
       });
 
       const safeMapel = subject.nama_mapel.replace(/[^a-zA-Z0-9_-]/g, '_');
@@ -2850,8 +2916,10 @@ Aturan WAJIB:
 
             if (hasSubMapel) {
               for (const sub of activeSubMapel) {
+                const subNameLow = String(sub?.nama_sub ?? '').trim().toLowerCase();
+                if (!subNameLow) continue;
                 const subKey = Object.keys(row).find(
-                  (k) => k.trim().toLowerCase() === sub.nama_sub.trim().toLowerCase()
+                  (k) => String(k ?? '').trim().toLowerCase() === subNameLow
                 );
                 if (!subKey) continue;
                 const rawVal = row[subKey];
@@ -2890,11 +2958,11 @@ Aturan WAJIB:
               }
             } else {
               const nilaiKey = Object.keys(row).find((k) => {
-                const lk = k.trim().toLowerCase();
+                const lk = String(k ?? '').trim().toLowerCase();
                 return lk === 'nilai' || lk === 'nilai akhir' || lk.startsWith('nilai');
               });
               const catatanKey = Object.keys(row).find((k) => {
-                const lk = k.trim().toLowerCase();
+                const lk = String(k ?? '').trim().toLowerCase();
                 return lk === 'catatan' || lk === 'deskripsi' || lk === 'keterangan';
               });
               if (!nilaiKey) continue;

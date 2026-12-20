@@ -93,7 +93,7 @@ export function hitungPredikat(
 }
 
 export function generateUsername(namaLengkap: string): string {
-  return namaLengkap
+  return String(namaLengkap ?? '')
     .toLowerCase()
     .replace(/[^a-z0-9]/g, '')
     .trim();
@@ -194,7 +194,7 @@ export function formatNipOrNuptk(nip?: string, nuptk?: string): string {
 }
 
 export function trimTextMax(text: string, maxLen: number): string {
-  const clean = text.replace(/\s+/g, ' ').trim();
+  const clean = String(text ?? '').replace(/\s+/g, ' ').trim();
   if (clean.length <= maxLen) return clean;
   const sliced = clean.slice(0, maxLen).trim();
   const lastSpace = sliced.lastIndexOf(' ');

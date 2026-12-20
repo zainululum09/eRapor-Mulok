@@ -31,7 +31,7 @@ const DARK_BORDER: Partial<ExcelJS.Borders> = {
 };
 
 export function sanitizeSheetName(raw: string, usedNames: Set<string>): string {
-  const cleaned = raw.replace(/[:\\/?*\[\]]/g, ' ').replace(/\s+/g, ' ').trim() || 'Kelas';
+  const cleaned = String(raw ?? '').replace(/[:\\/?*\[\]]/g, ' ').replace(/\s+/g, ' ').trim() || 'Kelas';
   const base = cleaned.slice(0, 31).trim();
   if (!usedNames.has(base.toLowerCase())) {
     usedNames.add(base.toLowerCase());
@@ -51,7 +51,7 @@ export function sanitizeSheetName(raw: string, usedNames: Set<string>): string {
 }
 
 export function normalizeSheetCompare(name: string): string {
-  return name.replace(/[:\\/?*\[\]]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 31).toLowerCase();
+  return String(name ?? '').replace(/[:\\/?*\[\]]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 31).toLowerCase();
 }
 
 function addInstructionSheet(
@@ -99,16 +99,47 @@ export async function buildGradesExcelWorkbook(params: {
   studentsByClass: Map<string, IStudent[]>;
   grades: IGrade[];
   mode: 'STS' | 'MULOK';
+  hurufOptions?: string[];
+  levelOptions?: string[];
 }): Promise<Buffer> {
   const { subject, classes, studentsByClass, grades, mode } = params;
+  const sanitizeExcelList = (items: string[] | undefined, fallback: string[]): string[] => {
+    const cleaned = (Array.isArray(items) ? items : [])
+      .map((s) => String(s ?? '').trim().replace(/[,"]/g, ''))
+      .filter(Boolean);
+    return cleaned.length > 0 ? cleaned : fallback;
+  };
+  const buildFormulaList = (items: string[]): string => {
+    const picked: string[] = [];
+    let totalLen = 0;
+    for (const item of items) {
+      const nextLen = totalLen + (picked.length > 0 ? 1 : 0) + item.length;
+      if (nextLen > 250) break;
+      picked.push(item);
+      totalLen = nextLen;
+    }
+    return `"${picked.join(',')}"`;
+  };
+  const hurufList = sanitizeExcelList(params.hurufOptions, ['A', 'B', 'C', 'D', 'E']);
+  const levelList = sanitizeExcelList(params.levelOptions, [
+    'IQRO 1',
+    'IQRO 2',
+    'IQRO 3',
+    'IQRO 4',
+    'IQRO 5',
+    'IQRO 6',
+    "Al-Qur'an",
+  ]);
+  const hurufFormula = buildFormulaList(hurufList);
+  const levelFormula = buildFormulaList(levelList);
   const wb = new ExcelJS.Workbook();
   const usedNames = new Set<string>(['petunjuk pengisian']);
   const activeSubMapel = (subject.sub_mapel || []).filter((s) => s.is_active !== false);
   const hasSubMapel = activeSubMapel.length > 0;
 
   const formatDesc = (fmt: string) => {
-    if (fmt === 'huruf') return 'Huruf (Dropdown: A, B, C, D, E)';
-    if (fmt === 'level') return "Level Bacaan (Dropdown: IQRO 1 s.d. IQRO 6, Al-Qur'an)";
+    if (fmt === 'huruf') return `Huruf (Dropdown: ${hurufList.join(', ')})`;
+    if (fmt === 'level') return `Level (Dropdown: ${levelList.join(', ')})`;
     return 'Angka (0 sampai 100)';
   };
 
@@ -221,19 +252,19 @@ export async function buildGradesExcelWorkbook(params: {
           cell.dataValidation = {
             type: 'list',
             allowBlank: true,
-            formulae: ['"A,B,C,D,E"'],
+            formulae: [hurufFormula],
             showErrorMessage: true,
             errorTitle: 'Nilai Huruf Tidak Valid',
-            error: 'Pilih nilai huruf dari dropdown: A, B, C, D, atau E.',
+            error: `Pilih nilai huruf dari dropdown: ${hurufList.join(', ')}.`,
           };
         } else if (fmt === 'level') {
           cell.dataValidation = {
             type: 'list',
             allowBlank: true,
-            formulae: ['"IQRO 1,IQRO 2,IQRO 3,IQRO 4,IQRO 5,IQRO 6,Al-Qur\'an"'],
+            formulae: [levelFormula],
             showErrorMessage: true,
-            errorTitle: 'Level Bacaan Tidak Valid',
-            error: 'Pilih level bacaan dari daftar dropdown.',
+            errorTitle: 'Level Tidak Valid',
+            error: 'Pilih level dari daftar dropdown.',
           };
         } else if (fmt === 'angka') {
           cell.dataValidation = {
@@ -400,7 +431,7 @@ export async function buildHomeroomEkskulExcelWorkbook(params: {
   const { kelasName, students, entries, ekskulNames } = params;
   const wb = new ExcelJS.Workbook();
 
-  const cleanEkskulNames = Array.from(new Set(ekskulNames.map((n) => n.trim()).filter(Boolean)));
+  const cleanEkskulNames = Array.from(new Set(ekskulNames.map((n) => String(n ?? '').trim()).filter(Boolean)));
   const wsData = wb.addWorksheet('Nilai Ekskul');
 
   const headers = [
@@ -732,7 +763,7 @@ export function matchStudentInList<T extends { _id: unknown; nisn?: string; nis?
 ): T | undefined {
   const getVal = (candidates: string[]) => {
     for (const key of Object.keys(row)) {
-      const k = key.trim().toLowerCase();
+      const k = String(key ?? '').trim().toLowerCase();
       if (candidates.includes(k)) {
         return String(row[key] ?? '').trim();
       }
@@ -742,17 +773,17 @@ export function matchStudentInList<T extends { _id: unknown; nisn?: string; nis?
 
   const nisn = getVal(['nisn']);
   if (nisn) {
-    const found = students.find((s) => (s.nisn || '').trim() === nisn);
+    const found = students.find((s) => String(s?.nisn ?? '').trim() === nisn);
     if (found) return found;
   }
   const nis = getVal(['nis']);
   if (nis) {
-    const found = students.find((s) => (s.nis || '').trim() === nis);
+    const found = students.find((s) => String(s?.nis ?? '').trim() === nis);
     if (found) return found;
   }
   const nama = getVal(['nama murid', 'nama', 'nama siswa', 'nama peserta didik']).toLowerCase();
   if (nama) {
-    const found = students.find((s) => s.nama.trim().toLowerCase() === nama);
+    const found = students.find((s) => String(s?.nama ?? '').trim().toLowerCase() === nama);
     if (found) return found;
   }
   return undefined;
@@ -1110,7 +1141,7 @@ export function parseOfficialEraporLeger(
           })
         : undefined) ||
       (namaRaw
-        ? students.find((s) => s.nama.trim().replace(/\s+/g, ' ').toLowerCase() === lowName)
+        ? students.find((s) => String(s?.nama ?? '').trim().replace(/\s+/g, ' ').toLowerCase() === lowName)
         : undefined);
 
     if (!student) continue;

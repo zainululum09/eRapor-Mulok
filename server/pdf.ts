@@ -1,6 +1,6 @@
 import fs from 'fs';
 import path from 'path';
-import puppeteer from 'puppeteer-core';
+import puppeteer, { type Page } from 'puppeteer-core';
 import {
   Attendance,
   ClassModel,
@@ -312,10 +312,9 @@ export async function buildReportHtml(options: ReportRenderOptions): Promise<{
     </div>
   `;
 
-  const extractPredikatLetter = (pred: string, format: string, nilaiHuruf?: string): string => {
-    if (format === 'level') {
-      const trimmed = (nilaiHuruf || '').trim();
-      return trimmed ? (pred.match(/^([A-E])\b/i)?.[1]?.toUpperCase() || '-') : '-';
+  const extractPredikatLetter = (pred: string, format: string): string => {
+    if (format === 'level' || format === 'huruf') {
+      return '';
     }
     const clean = (pred || '').trim();
     if (!clean || clean === '-') return '-';
@@ -326,10 +325,11 @@ export async function buildReportHtml(options: ReportRenderOptions): Promise<{
 
   const renderFooter = (pageNum: number, totalPages: number) => {
     const labelJenis = options.templateType === 'MULOK' ? 'Mulok' : 'STS';
+    const pageNumHtml = totalPages > 1 ? `<div class="footer-right">Hal. ${pageNum}/${totalPages}</div>` : '';
     return (student: typeof students[0]) => `
       <div class="page-footer">
         <div class="footer-left">Rapor ${labelJenis} TA.${escapeHtml(period.tahun_ajaran)} - ${escapeHtml(student.nama)} - ${escapeHtml(student.nis || '-')} / ${escapeHtml(student.nisn || '-')}</div>
-        <div class="footer-right">Hal. ${pageNum}/${totalPages}</div>
+        ${pageNumHtml}
       </div>
     `;
   };
@@ -512,7 +512,7 @@ export async function buildReportHtml(options: ReportRenderOptions): Promise<{
           mulokRowsHtml += `
             <tr class="group-row">
               <td class="center">${rowNum++}</td>
-              <td colspan="4"><strong>${escapeHtml(subj.nama_mapel)}</strong></td>
+              <td colspan="4">${escapeHtml(subj.nama_mapel)}</td>
             </tr>
           `;
           activeSubMapel.forEach((sub: ISubSubject, sIdx: number) => {
@@ -527,8 +527,11 @@ export async function buildReportHtml(options: ReportRenderOptions): Promise<{
               sub.format_nilai === 'angka'
                 ? roundedNum ?? '-'
                 : g?.nilai_huruf || '-';
-            const rawPred = hitungPredikat(roundedNum ?? g?.nilai_angka, g?.nilai_huruf, sub.kkm, sub.format_nilai);
-            const predLetter = extractPredikatLetter(rawPred, sub.format_nilai, g?.nilai_huruf);
+            const skipPredikat = sub.format_nilai === 'level' || sub.format_nilai === 'huruf';
+            const rawPred = skipPredikat
+              ? ''
+              : hitungPredikat(roundedNum ?? g?.nilai_angka, g?.nilai_huruf, sub.kkm, sub.format_nilai);
+            const predLetter = skipPredikat ? '' : extractPredikatLetter(rawPred, sub.format_nilai);
             const kkmDisplay = sub.format_nilai === 'angka' && sub.kkm ? String(sub.kkm) : '-';
             mulokRowsHtml += `
               <tr>
@@ -550,8 +553,11 @@ export async function buildReportHtml(options: ReportRenderOptions): Promise<{
             subj.format_nilai === 'angka'
               ? roundedNum ?? '-'
               : g?.nilai_huruf || '-';
-          const rawPred = hitungPredikat(roundedNum ?? g?.nilai_angka, g?.nilai_huruf, subj.kkm, subj.format_nilai);
-          const predLetter = extractPredikatLetter(rawPred, subj.format_nilai, g?.nilai_huruf);
+          const skipPredikat = subj.format_nilai === 'level' || subj.format_nilai === 'huruf';
+          const rawPred = skipPredikat
+            ? ''
+            : hitungPredikat(roundedNum ?? g?.nilai_angka, g?.nilai_huruf, subj.kkm, subj.format_nilai);
+          const predLetter = skipPredikat ? '' : extractPredikatLetter(rawPred, subj.format_nilai);
           const kkmDisplay = subj.format_nilai === 'angka' && subj.kkm ? String(subj.kkm) : '-';
           mulokRowsHtml += `
             <tr>
@@ -587,7 +593,7 @@ export async function buildReportHtml(options: ReportRenderOptions): Promise<{
             <div class="report-title">LAPORAN HASIL BELAJAR MUATAN LOKAL (MULOK)</div>
             ${renderIdentitas(student)}
 
-            <table class="data-table">
+            <table class="data-table mulok-table">
               <thead>
                 <tr>
                   <th style="width: 34px;">No</th>
@@ -602,20 +608,22 @@ export async function buildReportHtml(options: ReportRenderOptions): Promise<{
               </tbody>
             </table>
 
-            <div class="section-heading">Ekstrakurikuler</div>
-            <table class="data-table">
-              <thead>
-                <tr>
-                  <th style="width: 38px;">No.</th>
-                  <th style="width: 30%;">Kegiatan Ekstrakurikuler</th>
-                  <th style="width: 64px;">Nilai</th>
-                  <th>Keterangan</th>
-                </tr>
-              </thead>
-              <tbody>
-                ${ekskulRows}
-              </tbody>
-            </table>
+            <div class="mulok-ekskul-wrap">
+              <div class="section-heading">Ekstrakurikuler</div>
+              <table class="data-table mulok-ekskul-table">
+                <thead>
+                  <tr>
+                    <th style="width: 38px;">No.</th>
+                    <th style="width: 30%;">Kegiatan Ekstrakurikuler</th>
+                    <th style="width: 64px;">Nilai</th>
+                    <th>Keterangan</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${ekskulRows}
+                </tbody>
+              </table>
+            </div>
 
             <div class="two-col-summary">
               <div class="col-note">
@@ -659,7 +667,7 @@ export async function buildReportHtml(options: ReportRenderOptions): Promise<{
     }
     .page {
       width: 100%;
-      min-height: ${Math.max(180, 297 - resolvedMargins.top - resolvedMargins.bottom - 3)}mm;
+      min-height: ${Math.max(180, 297 - resolvedMargins.top - resolvedMargins.bottom - 4)}mm;
       display: flex;
       flex-direction: column;
       justify-content: space-between;
@@ -725,18 +733,20 @@ export async function buildReportHtml(options: ReportRenderOptions): Promise<{
     .data-table th { background: #ecfdf5; color: #0f172a; font-size: 11pt; font-weight: 700; text-align: center; }
     .data-table td { font-size: 10pt; }
     .data-table tr.group-row td { background: #f8fafc; font-weight: 700; font-size: 10pt; }
+    .data-table tr { break-inside: avoid; page-break-inside: avoid; }
+    .data-table thead { display: table-header-group; }
     .center { text-align: center; }
     .num { font-variant-numeric: tabular-nums; }
     .desc { font-size: 10pt; line-height: 1.3; }
-    .section-heading { font-size: 11pt; font-weight: 700; margin: 8px 0 4px; color: #0f172a; }
-    .note-box { border: 1px solid #334155; padding: 7px 9px; min-height: 54px; font-size: 10pt; background: #ffffff; }
+    .section-heading { font-size: 11pt; font-weight: 700; margin: 8px 0 4px; color: #0f172a; break-after: avoid; page-break-after: avoid; }
+    .note-box { border: 1px solid #334155; padding: 7px 9px; min-height: 54px; font-size: 10pt; background: #ffffff; text-align: justify; line-height: 1.4; }
     .note-box.small { min-height: 44px; }
     .att-table { border-collapse: collapse; font-size: 10pt; border: 1px solid #334155; width: 100%; max-width: 310px; }
     .att-table td { padding: 4px 8px; border-bottom: 1px solid #cbd5e1; font-size: 10pt; }
-    .two-col-summary { display: flex; gap: 14px; align-items: flex-start; margin-top: 6px; }
+    .two-col-summary { display: flex; gap: 14px; align-items: flex-start; margin-top: 6px; break-inside: avoid; page-break-inside: avoid; }
     .col-note { flex: 1.6; }
     .col-att { flex: 1; }
-    .ttd-wrapper { margin-top: 12px; font-size: 10pt; }
+    .ttd-wrapper { margin-top: 12px; font-size: 10pt; break-inside: avoid; page-break-inside: avoid; }
     .ttd-top-table { width: 100%; border-collapse: collapse; }
     .ttd-left-col { width: 62%; vertical-align: top; text-align: left; }
     .ttd-right-col { width: 38%; vertical-align: top; text-align: left; }
@@ -753,13 +763,13 @@ export async function buildReportHtml(options: ReportRenderOptions): Promise<{
     .compact-mulok .section-heading { margin: 5px 0 3px; }
     .compact-mulok .data-table td, .compact-mulok .data-table th { padding: 3px 5px; font-size: 9.5pt; }
     .compact-mulok .data-table { margin-bottom: 6px; }
-    .ttd-three-table { width: 100%; border-collapse: collapse; margin-top: 4px; }
-    .ttd-col-3 { width: 33.33%; vertical-align: top; text-align: left; padding-right: 8px; font-size: 9.5pt; }
-    .ttd-col-center { text-align: center; padding-right: 0; }
-    .ttd-space-mulok { height: 2.1cm; min-height: 2.1cm; display: flex; align-items: center; justify-content: flex-start; }
-    .ttd-col-center .ttd-space-mulok { justify-content: center; }
-    .ttd-img-mulok { height: 2.0cm; max-width: 100%; width: auto; object-fit: contain; display: block; }
-    .ttd-col-center .ttd-img-mulok { margin: 0 auto; }
+    .compact-mulok .data-table tr.group-row td { font-weight: 400; }
+    .mulok-ekskul-wrap { break-inside: avoid; page-break-inside: avoid; }
+    .ttd-three-table { width: 100%; border-collapse: collapse; margin-top: 4px; table-layout: fixed; }
+    .ttd-col-3 { width: 33.33%; vertical-align: top; text-align: center; padding: 0 6px; font-size: 9.5pt; }
+    .ttd-col-center { text-align: center; }
+    .ttd-space-mulok { height: 2.1cm; min-height: 2.1cm; display: flex; align-items: center; justify-content: center; }
+    .ttd-img-mulok { height: 2.0cm; max-width: 100%; width: auto; object-fit: contain; display: block; margin: 0 auto; }
   </style>
 </head>
 <body>
@@ -774,6 +784,273 @@ export async function buildReportHtml(options: ReportRenderOptions): Promise<{
   const filename = `Rapor_${options.templateType}_${slugTarget}_${period.semester}_${period.tahun_ajaran.replace('/', '-')}.pdf`;
 
   return { html: fullHtml, filename, resolvedMargins };
+}
+
+export async function paginateMulokDocument(
+  page: Page,
+  margins: { top: number; right: number; bottom: number; left: number }
+): Promise<void> {
+  const pxPerMm = 96 / 25.4;
+  const contentWidthPx = Math.max(300, (210 - margins.left - margins.right) * pxPerMm);
+  const pageHeightPx = Math.max(300, (297 - margins.top - margins.bottom) * pxPerMm - 6);
+
+  await page.emulateMediaType('print');
+  await page.setViewport({
+    width: Math.max(300, Math.floor(contentWidthPx)),
+    height: Math.max(300, Math.floor(pageHeightPx)),
+  });
+
+  await page.evaluate(
+    async ({ maxPagePx, widthPx }) => {
+      try {
+        if (document.fonts && document.fonts.ready) {
+          await document.fonts.ready;
+        }
+      } catch {
+        // Ignore font readiness errors
+      }
+      const imgs = Array.from(document.querySelectorAll('img'));
+      await Promise.all(
+        imgs.map((img) =>
+          img.complete
+            ? Promise.resolve()
+            : new Promise<void>((resolve) => {
+                img.addEventListener('load', () => resolve(), { once: true });
+                img.addEventListener('error', () => resolve(), { once: true });
+                setTimeout(() => resolve(), 2000);
+              })
+        )
+      );
+
+      document.body.style.width = `${Math.floor(widthPx)}px`;
+
+      const studentPages = Array.from(document.querySelectorAll<HTMLElement>('.page.compact-mulok'));
+      if (studentPages.length === 0) {
+        document.body.style.width = '';
+        return;
+      }
+
+      const buildFooter = (leftText: string, pageNum: number, totalPages: number): HTMLElement => {
+        const footer = document.createElement('div');
+        footer.className = 'page-footer';
+        const left = document.createElement('div');
+        left.className = 'footer-left';
+        left.textContent = leftText;
+        footer.appendChild(left);
+        if (totalPages > 1) {
+          const right = document.createElement('div');
+          right.className = 'footer-right';
+          right.textContent = `Hal. ${pageNum}/${totalPages}`;
+          footer.appendChild(right);
+        }
+        return footer;
+      };
+
+      const cloneTableShell = (sourceTable: HTMLTableElement): { table: HTMLTableElement; tbody: HTMLTableSectionElement } => {
+        const table = document.createElement('table');
+        table.className = sourceTable.className;
+        if (sourceTable.getAttribute('style')) {
+          table.setAttribute('style', sourceTable.getAttribute('style') || '');
+        }
+        const thead = sourceTable.querySelector('thead');
+        if (thead) {
+          table.appendChild(thead.cloneNode(true));
+        }
+        const tbody = document.createElement('tbody');
+        table.appendChild(tbody);
+        return { table, tbody };
+      };
+
+      const groupTableRows = (rows: HTMLTableRowElement[]): HTMLTableRowElement[][] => {
+        const groups: HTMLTableRowElement[][] = [];
+        for (let i = 0; i < rows.length; i += 1) {
+          const row = rows[i];
+          if (row.classList.contains('group-row') && i + 1 < rows.length && !rows[i + 1].classList.contains('group-row')) {
+            // Keep parent mapel row paired with its first sub-mapel row so it is never orphaned.
+            groups.push([row, rows[i + 1]]);
+            i += 1;
+          } else {
+            groups.push([row]);
+          }
+        }
+        return groups;
+      };
+
+      const allOutputPages: HTMLElement[] = [];
+
+      for (const origPage of studentPages) {
+        const origBody = origPage.querySelector<HTMLElement>('.page-body');
+        const origFooter = origPage.querySelector<HTMLElement>('.page-footer');
+        const leftText = origFooter?.querySelector('.footer-left')?.textContent || '';
+
+        if (!origBody) {
+          allOutputPages.push(origPage);
+          continue;
+        }
+
+        // Temporarily disable flex-grow & min-height so scrollHeight reflects true content height only.
+        const prevOrigMinH = origPage.style.minHeight;
+        const prevOrigBodyFlex = origBody.style.flex;
+        origPage.style.minHeight = '0px';
+        origBody.style.flex = '0 0 auto';
+
+        const footerHeight = origFooter ? origFooter.getBoundingClientRect().height + 12 : 28;
+        const maxBodyPx = Math.max(200, maxPagePx - footerHeight);
+        const origContentHeight = origBody.scrollHeight;
+
+        origPage.style.minHeight = prevOrigMinH;
+        origBody.style.flex = prevOrigBodyFlex;
+
+        if (origContentHeight <= maxBodyPx) {
+          // Fits comfortably on 1 page — ensure left footer stays and no Hal. 1/1 is shown.
+          if (origFooter) {
+            origFooter.replaceWith(buildFooter(leftText, 1, 1));
+          } else {
+            origPage.appendChild(buildFooter(leftText, 1, 1));
+          }
+          allOutputPages.push(origPage);
+          continue;
+        }
+
+        // Overflows 1 page — rebuild into properly broken pages with repeated headers and per-page footers.
+        const children = Array.from(origBody.children) as HTMLElement[];
+        const generated: Array<{ pageDiv: HTMLElement; bodyDiv: HTMLElement }> = [];
+
+        const stage = document.createElement('div');
+        stage.style.width = `${Math.floor(widthPx)}px`;
+        origPage.insertAdjacentElement('beforebegin', stage);
+
+        const pushNewPage = () => {
+          const pageDiv = document.createElement('div');
+          pageDiv.className = 'page compact-mulok';
+          pageDiv.style.minHeight = '0px';
+          const bodyDiv = document.createElement('div');
+          bodyDiv.className = 'page-body';
+          bodyDiv.style.flex = '0 0 auto';
+          pageDiv.appendChild(bodyDiv);
+          stage.appendChild(pageDiv);
+          const entry = { pageDiv, bodyDiv };
+          generated.push(entry);
+          return entry;
+        };
+
+        let current = pushNewPage();
+
+        const appendTableWithSplit = (
+          sourceTable: HTMLTableElement,
+          headingToKeep?: HTMLElement | null
+        ) => {
+          const rawRows = Array.from(sourceTable.querySelectorAll('tbody > tr')) as HTMLTableRowElement[];
+          const rowGroups = groupTableRows(rawRows);
+          let { table: activeTable, tbody: activeTbody } = cloneTableShell(sourceTable);
+          let headingClone: HTMLElement | null = headingToKeep ? (headingToKeep.cloneNode(true) as HTMLElement) : null;
+
+          if (headingClone) {
+            current.bodyDiv.appendChild(headingClone);
+          }
+          current.bodyDiv.appendChild(activeTable);
+
+          const startFreshPageWithTable = (includeHeading: boolean) => {
+            if (activeTbody.children.length === 0) {
+              activeTable.remove();
+              if (headingClone && includeHeading) {
+                headingClone.remove();
+              }
+            }
+            current = pushNewPage();
+            const shell = cloneTableShell(sourceTable);
+            activeTable = shell.table;
+            activeTbody = shell.tbody;
+            if (includeHeading && headingToKeep) {
+              headingClone = headingToKeep.cloneNode(true) as HTMLElement;
+              current.bodyDiv.appendChild(headingClone);
+            } else {
+              headingClone = null;
+            }
+            current.bodyDiv.appendChild(activeTable);
+          };
+
+          for (let gIdx = 0; gIdx < rowGroups.length; gIdx += 1) {
+            const grp = rowGroups[gIdx];
+            for (const r of grp) {
+              activeTbody.appendChild(r.cloneNode(true));
+            }
+            const hasContentBefore = current.bodyDiv.children.length > (headingClone ? 2 : 1) || activeTbody.children.length > grp.length;
+            if (current.bodyDiv.scrollHeight > maxBodyPx && hasContentBefore) {
+              for (let k = 0; k < grp.length; k += 1) {
+                activeTbody.lastElementChild?.remove();
+              }
+              const moveHeading = gIdx === 0 && Boolean(headingToKeep);
+              startFreshPageWithTable(moveHeading);
+              for (const r of grp) {
+                activeTbody.appendChild(r.cloneNode(true));
+              }
+            }
+          }
+        };
+
+        for (const child of children) {
+          if (child.tagName === 'TABLE' && child.classList.contains('mulok-table')) {
+            appendTableWithSplit(child as HTMLTableElement);
+            continue;
+          }
+
+          if (child.classList.contains('mulok-ekskul-wrap')) {
+            const clone = child.cloneNode(true) as HTMLElement;
+            current.bodyDiv.appendChild(clone);
+            if (current.bodyDiv.scrollHeight > maxBodyPx && current.bodyDiv.children.length > 1) {
+              clone.remove();
+              current = pushNewPage();
+              current.bodyDiv.appendChild(clone);
+              if (current.bodyDiv.scrollHeight > maxBodyPx) {
+                clone.remove();
+                const heading = child.querySelector<HTMLElement>('.section-heading');
+                const tbl = child.querySelector<HTMLTableElement>('table');
+                if (tbl) {
+                  appendTableWithSplit(tbl, heading);
+                } else {
+                  current.bodyDiv.appendChild(clone);
+                }
+              }
+            }
+            continue;
+          }
+
+          const clone = child.cloneNode(true) as HTMLElement;
+          current.bodyDiv.appendChild(clone);
+          if (current.bodyDiv.scrollHeight > maxBodyPx && current.bodyDiv.children.length > 1) {
+            clone.remove();
+            current = pushNewPage();
+            current.bodyDiv.appendChild(clone);
+          }
+        }
+
+        const nonEmpty = generated.filter((g) => g.bodyDiv.children.length > 0);
+        const total = nonEmpty.length;
+        const finalMinH = `${Math.max(180, Math.floor(maxPagePx) - 2)}px`;
+        nonEmpty.forEach((entry, idx) => {
+          entry.pageDiv.style.minHeight = finalMinH;
+          entry.bodyDiv.style.flex = '';
+          entry.pageDiv.appendChild(buildFooter(leftText, idx + 1, total));
+          allOutputPages.push(entry.pageDiv);
+        });
+
+        origPage.remove();
+        stage.replaceWith(...nonEmpty.map((g) => g.pageDiv));
+      }
+
+      allOutputPages.forEach((pg, idx) => {
+        if (idx < allOutputPages.length - 1) {
+          pg.classList.add('page-break');
+        } else {
+          pg.classList.remove('page-break');
+        }
+      });
+
+      document.body.style.width = '';
+    },
+    { maxPagePx: pageHeightPx, widthPx: contentWidthPx }
+  );
 }
 
 export async function generatePdfFile(options: ReportRenderOptions): Promise<{ fileId: string; filename: string; filePath: string }> {
@@ -796,6 +1073,9 @@ export async function generatePdfFile(options: ReportRenderOptions): Promise<{ f
   try {
     const page = await browser.newPage();
     await page.setContent(html, { waitUntil: 'load' });
+    if (options.templateType === 'MULOK') {
+      await paginateMulokDocument(page, resolvedMargins);
+    }
     const fileId = `rapor_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.pdf`;
     const filePath = path.resolve(TEMP_PDF_DIR, fileId);
     await page.pdf({
@@ -852,6 +1132,9 @@ export async function generateClassPerStudentPdfFiles(options: {
         margins: options.margins,
       });
       await page.setContent(html, { waitUntil: 'load' });
+      if (options.templateType === 'MULOK') {
+        await paginateMulokDocument(page, resolvedMargins);
+      }
       const fileId = `rapor_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.pdf`;
       const filePath = path.resolve(TEMP_PDF_DIR, fileId);
       await page.pdf({
