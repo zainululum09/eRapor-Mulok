@@ -387,11 +387,9 @@ export const HomeroomPage: React.FC<HomeroomPageProps> = ({ mode, user, onNotify
       };
     });
 
-    // Hitung Rank berdasarkan skor tertinggi (Rata-rata gabungan untuk gabungan, atau Jumlah nilai untuk tunggal)
+    // Hitung Rank berdasarkan Jumlah nilai tertinggi untuk semua mode (STS, Mulok, maupun Gabungan)
     const rankSorted = [...rawRows].sort((a, b) => {
-      const scoreA = isGabunganReady ? a.rataRata ?? -1 : a.jumlah;
-      const scoreB = isGabunganReady ? b.rataRata ?? -1 : b.jumlah;
-      if (scoreB !== scoreA) return scoreB - scoreA;
+      if (b.jumlah !== a.jumlah) return b.jumlah - a.jumlah;
       return a.nama.localeCompare(b.nama, 'id');
     });
 
@@ -399,7 +397,7 @@ export const HomeroomPage: React.FC<HomeroomPageProps> = ({ mode, user, onNotify
     let currentRank = 0;
     const rankMap = new Map<string, number>();
     rankSorted.forEach((item, idx) => {
-      const score = isGabunganReady ? item.rataRata ?? 0 : item.jumlah;
+      const score = item.jumlah;
       if (lastScore === null || score !== lastScore) {
         currentRank = idx + 1;
         lastScore = score;
@@ -415,9 +413,7 @@ export const HomeroomPage: React.FC<HomeroomPageProps> = ({ mode, user, onNotify
       if (sortBy === 'nama') {
         cmp = a.nama.localeCompare(b.nama, 'id');
       } else {
-        const valA = isGabunganReady ? a.rataRata ?? a.jumlah : a.jumlah;
-        const valB = isGabunganReady ? b.rataRata ?? b.jumlah : b.jumlah;
-        cmp = valA - valB;
+        cmp = a.jumlah - b.jumlah;
         if (cmp === 0) cmp = a.nama.localeCompare(b.nama, 'id');
       }
       return sortDir === 'asc' ? cmp : -cmp;
@@ -992,10 +988,10 @@ export const HomeroomPage: React.FC<HomeroomPageProps> = ({ mode, user, onNotify
                           Nama Murid
                         </th>
                         <th
-                          colSpan={legerColumns.length + 1}
-                          className="px-3 py-2 text-center font-bold text-white bg-[#065f46] border border-emerald-800"
+                          colSpan={3}
+                          className="px-3 py-2 text-center font-bold text-white bg-[#b45309] border border-amber-800"
                         >
-                          Muatan Lokal (Bobot {mulokWeightPct}%)
+                          Rekapitulasi Gabungan
                         </th>
                         <th
                           colSpan={eraporData.nationalSubjects.length + 1}
@@ -1004,47 +1000,64 @@ export const HomeroomPage: React.FC<HomeroomPageProps> = ({ mode, user, onNotify
                           Muatan Nasional eRapor Resmi (Bobot {nasionalWeightPct}%)
                         </th>
                         <th
-                          colSpan={3}
-                          className="px-3 py-2 text-center font-bold text-white bg-[#b45309] border border-amber-800"
+                          colSpan={legerColumns.length + 1}
+                          className="px-3 py-2 text-center font-bold text-white bg-[#065f46] border border-emerald-800"
                         >
-                          Rekapitulasi Gabungan
+                          Muatan Lokal (Bobot {mulokWeightPct}%)
                         </th>
                       </tr>
                       <tr>
-                        {legerColumns.map((col) => (
-                          <th
-                            key={col.key}
-                            className="px-2.5 py-2 text-center font-bold text-white bg-[#047857] border border-emerald-800 min-w-[88px]"
-                            title={col.label}
-                          >
-                            <div>{col.shortTitle}</div>
-                            <div className="text-[10px] font-normal text-amber-200">
-                              {col.isSubMapel ? col.parentLabel : `KKM ${col.kkm}`}
-                            </div>
-                          </th>
-                        ))}
-                        <th className="px-2.5 py-2 text-center font-bold text-white bg-[#064e3b] border border-emerald-900 min-w-[76px]">
-                          Rata Mulok
+                        <th className="px-2 py-2 text-center font-bold text-white bg-[#d97706] border border-amber-700 min-w-[68px]">
+                          Jumlah
+                        </th>
+                        <th className="px-2 py-2 text-center font-bold text-white bg-[#d97706] border border-amber-700 min-w-[70px]">
+                          Rata-rata
+                        </th>
+                        <th className="px-2 py-2 text-center font-bold text-white bg-[#b45309] border border-amber-800 min-w-[54px]">
+                          Rank
                         </th>
                         {eraporData.nationalSubjects.map((subjLabel) => (
                           <th
                             key={subjLabel}
-                            className="px-2.5 py-2 text-center font-bold text-white bg-[#1d4ed8] border border-blue-800 min-w-[82px]"
+                            className="px-1.5 py-2 text-center font-bold text-white bg-[#1d4ed8] border border-blue-800 w-[44px] min-w-[44px] align-bottom"
+                            title={subjLabel}
                           >
-                            {subjLabel}
+                            <div className="mx-auto flex items-end justify-center h-32">
+                              <span className="whitespace-nowrap text-[11px] leading-tight [writing-mode:vertical-rl] rotate-180 max-h-32 overflow-hidden text-ellipsis">
+                                {subjLabel}
+                              </span>
+                            </div>
                           </th>
                         ))}
-                        <th className="px-2.5 py-2 text-center font-bold text-white bg-[#1e40af] border border-blue-900 min-w-[76px]">
-                          Rata Nas.
+                        <th className="px-2 py-2 text-center font-bold text-white bg-[#1e40af] border border-blue-900 min-w-[58px] align-bottom">
+                          <div className="mx-auto flex items-end justify-center h-32">
+                            <span className="whitespace-nowrap text-[11px] leading-tight [writing-mode:vertical-rl] rotate-180">
+                              Rata Nas.
+                            </span>
+                          </div>
                         </th>
-                        <th className="px-2.5 py-2 text-center font-bold text-white bg-[#d97706] border border-amber-700 min-w-[72px]">
-                          Jumlah
-                        </th>
-                        <th className="px-2.5 py-2 text-center font-bold text-white bg-[#d97706] border border-amber-700 min-w-[76px]">
-                          Rata-rata
-                        </th>
-                        <th className="px-2.5 py-2 text-center font-bold text-white bg-[#b45309] border border-amber-800 min-w-[58px]">
-                          Rank
+                        {legerColumns.map((col) => (
+                          <th
+                            key={col.key}
+                            className="px-1.5 py-2 text-center font-bold text-white bg-[#047857] border border-emerald-800 w-[46px] min-w-[46px] align-bottom"
+                            title={col.label}
+                          >
+                            <div className="mx-auto flex items-end justify-center h-32">
+                              <div className="whitespace-nowrap text-[11px] leading-tight [writing-mode:vertical-rl] rotate-180 max-h-32 overflow-hidden text-ellipsis">
+                                <span>{col.shortTitle}</span>
+                                <span className="ml-1 text-[10px] font-normal text-amber-200">
+                                  ({col.isSubMapel ? col.parentLabel : `KKM ${col.kkm}`})
+                                </span>
+                              </div>
+                            </div>
+                          </th>
+                        ))}
+                        <th className="px-2 py-2 text-center font-bold text-white bg-[#064e3b] border border-emerald-900 min-w-[58px] align-bottom">
+                          <div className="mx-auto flex items-end justify-center h-32">
+                            <span className="whitespace-nowrap text-[11px] leading-tight [writing-mode:vertical-rl] rotate-180">
+                              Rata Mulok
+                            </span>
+                          </div>
                         </th>
                       </tr>
                     </>
@@ -1065,12 +1078,16 @@ export const HomeroomPage: React.FC<HomeroomPageProps> = ({ mode, user, onNotify
                       {legerColumns.map((col) => (
                         <th
                           key={col.key}
-                          className="px-2.5 py-2.5 text-center font-bold text-white bg-[#065f46] border border-emerald-800 min-w-[88px]"
+                          className="px-1.5 py-2.5 text-center font-bold text-white bg-[#065f46] border border-emerald-800 w-[46px] min-w-[46px] align-bottom"
                           title={col.label}
                         >
-                          <div>{col.shortTitle}</div>
-                          <div className="text-[10px] font-normal text-amber-200">
-                            {col.isSubMapel ? col.parentLabel : `KKM ${col.kkm}`}
+                          <div className="mx-auto flex items-end justify-center h-32">
+                            <div className="whitespace-nowrap text-[11px] leading-tight [writing-mode:vertical-rl] rotate-180 max-h-32 overflow-hidden text-ellipsis">
+                              <span>{col.shortTitle}</span>
+                              <span className="ml-1 text-[10px] font-normal text-amber-200">
+                                ({col.isSubMapel ? col.parentLabel : `KKM ${col.kkm}`})
+                              </span>
+                            </div>
                           </div>
                         </th>
                       ))}
@@ -1101,50 +1118,76 @@ export const HomeroomPage: React.FC<HomeroomPageProps> = ({ mode, user, onNotify
                       <td className="px-3 py-2 font-bold text-slate-900 border border-slate-200 whitespace-nowrap">
                         {row.nama}
                       </td>
-                      {legerColumns.map((col) => {
-                        const val = row.mulokValues[col.key] ?? '-';
-                        const below = val !== '-' && !Number.isNaN(Number(val)) && Number(val) < col.kkm;
-                        return (
-                          <td
-                            key={col.key}
-                            className={`px-2.5 py-2 text-center font-mono-tabular border border-slate-200 ${
-                              below ? 'text-amber-700 font-bold bg-amber-50/60' : 'text-slate-700'
-                            }`}
-                          >
-                            {val}
-                          </td>
-                        );
-                      })}
-                      {isGabunganReady && eraporData && (
+                      {isGabunganReady && eraporData ? (
                         <>
-                          <td className="px-2.5 py-2 text-center font-mono-tabular font-bold text-[#0c4a36] bg-emerald-50/50 border border-slate-200">
-                            {row.rataMulok !== null ? row.rataMulok : '-'}
+                          <td className="px-2.5 py-2 text-center font-mono-tabular font-bold text-slate-900 bg-amber-50/30 border border-slate-200">
+                            {row.jumlah}
+                          </td>
+                          <td className="px-2.5 py-2 text-center font-mono-tabular font-bold text-slate-900 bg-amber-50/30 border border-slate-200">
+                            {row.rataRata !== null ? row.rataRata : '-'}
+                          </td>
+                          <td className="px-2.5 py-2 text-center font-mono-tabular font-bold text-amber-900 bg-amber-50 border border-slate-200">
+                            {row.rank}
                           </td>
                           {eraporData.nationalSubjects.map((subjLabel) => {
                             const val = row.nasionalValues[subjLabel] ?? '-';
                             return (
                               <td
                                 key={subjLabel}
-                                className="px-2.5 py-2 text-center font-mono-tabular text-slate-700 border border-slate-200"
+                                className="px-2 py-2 text-center font-mono-tabular text-slate-700 border border-slate-200"
                               >
                                 {val}
                               </td>
                             );
                           })}
-                          <td className="px-2.5 py-2 text-center font-mono-tabular font-bold text-blue-800 bg-blue-50/40 border border-slate-200">
+                          <td className="px-2 py-2 text-center font-mono-tabular font-bold text-blue-800 bg-blue-50/40 border border-slate-200">
                             {row.rataNasional !== null ? row.rataNasional : '-'}
+                          </td>
+                          {legerColumns.map((col) => {
+                            const val = row.mulokValues[col.key] ?? '-';
+                            const below = val !== '-' && !Number.isNaN(Number(val)) && Number(val) < col.kkm;
+                            return (
+                              <td
+                                key={col.key}
+                                className={`px-2 py-2 text-center font-mono-tabular border border-slate-200 ${
+                                  below ? 'text-amber-700 font-bold bg-amber-50/60' : 'text-slate-700'
+                                }`}
+                              >
+                                {val}
+                              </td>
+                            );
+                          })}
+                          <td className="px-2 py-2 text-center font-mono-tabular font-bold text-[#0c4a36] bg-emerald-50/50 border border-slate-200">
+                            {row.rataMulok !== null ? row.rataMulok : '-'}
+                          </td>
+                        </>
+                      ) : (
+                        <>
+                          {legerColumns.map((col) => {
+                            const val = row.mulokValues[col.key] ?? '-';
+                            const below = val !== '-' && !Number.isNaN(Number(val)) && Number(val) < col.kkm;
+                            return (
+                              <td
+                                key={col.key}
+                                className={`px-2 py-2 text-center font-mono-tabular border border-slate-200 ${
+                                  below ? 'text-amber-700 font-bold bg-amber-50/60' : 'text-slate-700'
+                                }`}
+                              >
+                                {val}
+                              </td>
+                            );
+                          })}
+                          <td className="px-2.5 py-2 text-center font-mono-tabular font-bold text-slate-900 border border-slate-200">
+                            {row.jumlah}
+                          </td>
+                          <td className="px-2.5 py-2 text-center font-mono-tabular font-bold text-slate-900 border border-slate-200">
+                            {row.rataRata !== null ? row.rataRata : '-'}
+                          </td>
+                          <td className="px-2.5 py-2 text-center font-mono-tabular font-bold text-amber-900 bg-amber-50 border border-slate-200">
+                            {row.rank}
                           </td>
                         </>
                       )}
-                      <td className="px-2.5 py-2 text-center font-mono-tabular font-bold text-slate-900 border border-slate-200">
-                        {row.jumlah}
-                      </td>
-                      <td className="px-2.5 py-2 text-center font-mono-tabular font-bold text-slate-900 border border-slate-200">
-                        {row.rataRata !== null ? row.rataRata : '-'}
-                      </td>
-                      <td className="px-2.5 py-2 text-center font-mono-tabular font-bold text-amber-900 bg-amber-50 border border-slate-200">
-                        {row.rank}
-                      </td>
                     </tr>
                   ))}
                 </tbody>

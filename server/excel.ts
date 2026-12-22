@@ -602,15 +602,15 @@ export async function buildLegerExcelWorkbook(payload: LegerPdfPayload): Promise
 
   if (isGabungan) {
     const groupHeaderValues: Array<string> = ['No', 'NIS', 'NISN', 'Nama Murid'];
-    const mulokSpan = payload.mulokColumns.length + 1;
-    groupHeaderValues.push(`Muatan Lokal (Bobot ${mulokPct}%)`);
-    for (let i = 1; i < mulokSpan; i++) groupHeaderValues.push('');
+    groupHeaderValues.push('Rekapitulasi Gabungan', '', '');
 
     const nasSpan = payload.nasionalColumns.length + 1;
     groupHeaderValues.push(`Muatan Nasional eRapor Resmi (Bobot ${nasPct}%)`);
     for (let i = 1; i < nasSpan; i++) groupHeaderValues.push('');
 
-    groupHeaderValues.push('Rekapitulasi Gabungan', '', '');
+    const mulokSpan = payload.mulokColumns.length + 1;
+    groupHeaderValues.push(`Muatan Lokal (Bobot ${mulokPct}%)`);
+    for (let i = 1; i < mulokSpan; i++) groupHeaderValues.push('');
 
     const grpRow = ws.addRow(groupHeaderValues);
     grpRow.height = 24;
@@ -620,16 +620,16 @@ export async function buildLegerExcelWorkbook(payload: LegerPdfPayload): Promise
       '',
       '',
       '',
-      ...payload.mulokColumns.map((c) => (c.kkm !== undefined ? `${c.label}\n(KKM ${c.kkm})` : c.label)),
-      'Rata Mulok',
-      ...payload.nasionalColumns.map((c) => c.label),
-      'Rata Nas.',
       'Jumlah',
       'Rata-rata',
       'Rank',
+      ...payload.nasionalColumns.map((c) => c.label),
+      'Rata Nas.',
+      ...payload.mulokColumns.map((c) => (c.kkm !== undefined ? `${c.label} (KKM ${c.kkm})` : c.label)),
+      'Rata Mulok',
     ];
     const subRow = ws.addRow(subHeaderValues);
-    subRow.height = 30;
+    subRow.height = 105;
 
     // Merges for row 5 & 6
     ws.mergeCells('A5:A6');
@@ -637,21 +637,21 @@ export async function buildLegerExcelWorkbook(payload: LegerPdfPayload): Promise
     ws.mergeCells('C5:C6');
     ws.mergeCells('D5:D6');
 
-    const mulokStartCol = 5;
-    const mulokEndCol = mulokStartCol + mulokSpan - 1;
-    if (mulokEndCol > mulokStartCol) {
-      ws.mergeCells(5, mulokStartCol, 5, mulokEndCol);
-    }
+    const rekapStartCol = 5;
+    const rekapEndCol = 7;
+    ws.mergeCells(5, rekapStartCol, 5, rekapEndCol);
 
-    const nasStartCol = mulokEndCol + 1;
+    const nasStartCol = rekapEndCol + 1;
     const nasEndCol = nasStartCol + nasSpan - 1;
     if (nasEndCol > nasStartCol) {
       ws.mergeCells(5, nasStartCol, 5, nasEndCol);
     }
 
-    const rekapStartCol = nasEndCol + 1;
-    const rekapEndCol = rekapStartCol + 2;
-    ws.mergeCells(5, rekapStartCol, 5, rekapEndCol);
+    const mulokStartCol = nasEndCol + 1;
+    const mulokEndCol = mulokStartCol + mulokSpan - 1;
+    if (mulokEndCol > mulokStartCol) {
+      ws.mergeCells(5, mulokStartCol, 5, mulokEndCol);
+    }
 
     for (let col = 1; col <= totalCols; col++) {
       const topCell = grpRow.getCell(col);
@@ -659,22 +659,25 @@ export async function buildLegerExcelWorkbook(payload: LegerPdfPayload): Promise
       topCell.font = FONT_HEADER;
       botCell.font = FONT_HEADER;
       topCell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
-      botCell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
+      const isRotatedSubHeader = col >= nasStartCol && col <= mulokEndCol;
+      botCell.alignment = isRotatedSubHeader
+        ? { vertical: 'bottom', horizontal: 'center', textRotation: 90, wrapText: true }
+        : { vertical: 'middle', horizontal: 'center', wrapText: true };
       topCell.border = DARK_BORDER;
       botCell.border = DARK_BORDER;
 
       if (col <= 4) {
         topCell.fill = FILL_EMERALD;
         botCell.fill = FILL_EMERALD;
-      } else if (col <= mulokEndCol) {
-        topCell.fill = FILL_EMERALD_MID;
-        botCell.fill = FILL_EMERALD_SUB;
+      } else if (col <= rekapEndCol) {
+        topCell.fill = FILL_AMBER;
+        botCell.fill = FILL_AMBER_SUB;
       } else if (col <= nasEndCol) {
         topCell.fill = FILL_BLUE;
         botCell.fill = FILL_BLUE_SUB;
       } else {
-        topCell.fill = FILL_AMBER;
-        botCell.fill = FILL_AMBER_SUB;
+        topCell.fill = FILL_EMERALD_MID;
+        botCell.fill = FILL_EMERALD_SUB;
       }
     }
   } else {
@@ -683,17 +686,20 @@ export async function buildLegerExcelWorkbook(payload: LegerPdfPayload): Promise
       'NIS',
       'NISN',
       'Nama Murid',
-      ...payload.mulokColumns.map((c) => (c.kkm !== undefined ? `${c.label}\n(KKM ${c.kkm})` : c.label)),
+      ...payload.mulokColumns.map((c) => (c.kkm !== undefined ? `${c.label} (KKM ${c.kkm})` : c.label)),
       'Jumlah',
       'Rata-rata',
       'Rank',
     ];
     const hdrRow = ws.addRow(hdrValues);
-    hdrRow.height = 30;
+    hdrRow.height = 105;
     const mulokEndCol = 4 + payload.mulokColumns.length;
     hdrRow.eachCell((cell, col) => {
       cell.font = FONT_HEADER;
-      cell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
+      const isRotatedSubject = col > 4 && col <= mulokEndCol;
+      cell.alignment = isRotatedSubject
+        ? { vertical: 'bottom', horizontal: 'center', textRotation: 90, wrapText: true }
+        : { vertical: 'middle', horizontal: 'center', wrapText: true };
       cell.border = DARK_BORDER;
       if (col <= 4) {
         cell.fill = FILL_EMERALD;
@@ -706,25 +712,37 @@ export async function buildLegerExcelWorkbook(payload: LegerPdfPayload): Promise
   }
 
   // Data rows
+  const nasAvgCol = isGabungan ? 7 + payload.nasionalColumns.length + 1 : -1;
+  const mulokAvgCol = isGabungan ? totalCols : -1;
+  const rankColIdx = isGabungan ? 7 : totalCols;
+
   payload.rows.forEach((r, idx) => {
     const nisText = r.nis || (r.nisNisn ? r.nisNisn.split('/')[0]?.trim() : '') || '-';
     const nisnText = r.nisn || (r.nisNisn ? r.nisNisn.split('/')[1]?.trim() : '') || '-';
     const vals: Array<string | number> = [r.no, nisText, nisnText, r.nama];
-    for (const c of payload.mulokColumns) {
-      const v = r.mulokValues[c.key];
-      vals.push(v !== undefined && v !== null && v !== '-' ? v : '-');
-    }
     if (isGabungan) {
-      vals.push(r.rataMulok !== null ? roundUpScore(r.rataMulok) : '-');
+      vals.push(roundUpScore(r.jumlah));
+      vals.push(r.rataRata !== null ? roundUpScore(r.rataRata) : '-');
+      vals.push(r.rank);
       for (const c of payload.nasionalColumns) {
         const v = r.nasionalValues[c.key];
         vals.push(v !== undefined && v !== null && v !== '-' ? v : '-');
       }
       vals.push(r.rataNasional !== null ? roundUpScore(r.rataNasional) : '-');
+      for (const c of payload.mulokColumns) {
+        const v = r.mulokValues[c.key];
+        vals.push(v !== undefined && v !== null && v !== '-' ? v : '-');
+      }
+      vals.push(r.rataMulok !== null ? roundUpScore(r.rataMulok) : '-');
+    } else {
+      for (const c of payload.mulokColumns) {
+        const v = r.mulokValues[c.key];
+        vals.push(v !== undefined && v !== null && v !== '-' ? v : '-');
+      }
+      vals.push(roundUpScore(r.jumlah));
+      vals.push(r.rataRata !== null ? roundUpScore(r.rataRata) : '-');
+      vals.push(r.rank);
     }
-    vals.push(roundUpScore(r.jumlah));
-    vals.push(r.rataRata !== null ? roundUpScore(r.rataRata) : '-');
-    vals.push(r.rank);
 
     const row = ws.addRow(vals);
     row.height = 20;
@@ -732,12 +750,11 @@ export async function buildLegerExcelWorkbook(payload: LegerPdfPayload): Promise
     row.getCell(2).numFmt = '@';
     row.getCell(3).numFmt = '@';
     row.eachCell((cell, col) => {
-      const isBold =
-        col === 4 ||
-        col >= totalCols - 2 ||
-        (isGabungan && (col === 5 + payload.mulokColumns.length || col === totalCols - 3));
+      const isBold = isGabungan
+        ? col === 4 || (col >= 5 && col <= 7) || col === nasAvgCol || col === mulokAvgCol
+        : col === 4 || col >= totalCols - 2;
       cell.font = { ...FONT_TAHOMA, bold: isBold };
-      if (col === totalCols) {
+      if (col === rankColIdx) {
         cell.fill = FILL_RANK;
       } else if (idx % 2 === 1) {
         cell.fill = FILL_STRIPE;
@@ -749,12 +766,20 @@ export async function buildLegerExcelWorkbook(payload: LegerPdfPayload): Promise
 
   // Auto widths
   for (let col = 1; col <= totalCols; col++) {
-    if (col === 1) ws.getColumn(col).width = 6;
-    else if (col === 2) ws.getColumn(col).width = 14;
-    else if (col === 3) ws.getColumn(col).width = 16;
-    else if (col === 4) ws.getColumn(col).width = 30;
-    else if (col >= totalCols - 2) ws.getColumn(col).width = 12;
-    else ws.getColumn(col).width = 15;
+    if (col === 1) ws.getColumn(col).width = 5;
+    else if (col === 2) ws.getColumn(col).width = 13;
+    else if (col === 3) ws.getColumn(col).width = 15;
+    else if (col === 4) ws.getColumn(col).width = 28;
+    else if (isGabungan) {
+      if (col === 5 || col === 6) ws.getColumn(col).width = 10;
+      else if (col === 7) ws.getColumn(col).width = 7;
+      else if (col === nasAvgCol || col === mulokAvgCol) ws.getColumn(col).width = 9;
+      else ws.getColumn(col).width = 6;
+    } else {
+      if (col === totalCols - 2 || col === totalCols - 1) ws.getColumn(col).width = 10;
+      else if (col === totalCols) ws.getColumn(col).width = 7;
+      else ws.getColumn(col).width = 6;
+    }
   }
 
   const arrayBuffer = await wb.xlsx.writeBuffer();

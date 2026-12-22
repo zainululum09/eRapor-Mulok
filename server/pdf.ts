@@ -1214,38 +1214,46 @@ export async function generateLegerPdfFile(payload: LegerPdfPayload): Promise<{
   const groupHeaderHtml = isGabungan
     ? `
       <tr>
-        <th rowspan="2" class="hdr-base" style="width:26px;">No</th>
-        <th rowspan="2" class="hdr-base" style="width:68px;">NIS</th>
-        <th rowspan="2" class="hdr-base" style="width:74px;">NISN</th>
-        <th rowspan="2" class="hdr-base" style="min-width:140px;">Nama Murid</th>
-        <th colspan="${payload.mulokColumns.length + 1}" class="hdr-mulok">Muatan Lokal (Bobot ${mulokPct}%)</th>
-        <th colspan="${payload.nasionalColumns.length + 1}" class="hdr-nasional">Muatan Nasional eRapor Resmi (Bobot ${nasPct}%)</th>
+        <th rowspan="2" class="hdr-base" style="width:24px;">No</th>
+        <th rowspan="2" class="hdr-base" style="width:62px;">NIS</th>
+        <th rowspan="2" class="hdr-base" style="width:68px;">NISN</th>
+        <th rowspan="2" class="hdr-base" style="min-width:130px;">Nama Murid</th>
         <th colspan="3" class="hdr-rekap">Rekapitulasi Gabungan</th>
+        <th colspan="${payload.nasionalColumns.length + 1}" class="hdr-nasional">Muatan Nasional eRapor Resmi (Bobot ${nasPct}%)</th>
+        <th colspan="${payload.mulokColumns.length + 1}" class="hdr-mulok">Muatan Lokal (Bobot ${mulokPct}%)</th>
       </tr>
       <tr>
-        ${payload.mulokColumns
-          .map((c) => `<th class="hdr-mulok-sub">${escapeHtml(c.label)}${c.kkm !== undefined ? `<br/><span class="kkm-sub">KKM ${c.kkm}</span>` : ''}</th>`)
+        <th class="hdr-rekap-sub" style="width:38px;">Jumlah</th>
+        <th class="hdr-rekap-sub" style="width:42px;">Rata-rata</th>
+        <th class="hdr-rekap-sub" style="width:30px;">Rank</th>
+        ${payload.nasionalColumns
+          .map((c) => `<th class="hdr-nasional-sub th-rotate"><div class="th-rotate-inner">${escapeHtml(c.label)}</div></th>`)
           .join('')}
-        <th class="hdr-mulok-sub">Rata Mulok</th>
-        ${payload.nasionalColumns.map((c) => `<th class="hdr-nasional-sub">${escapeHtml(c.label)}</th>`).join('')}
-        <th class="hdr-nasional-sub">Rata Nas.</th>
-        <th class="hdr-rekap-sub">Jumlah</th>
-        <th class="hdr-rekap-sub">Rata-rata</th>
-        <th class="hdr-rekap-sub">Rank</th>
+        <th class="hdr-nasional-sub th-rotate" style="width:28px;"><div class="th-rotate-inner">Rata Nas.</div></th>
+        ${payload.mulokColumns
+          .map(
+            (c) =>
+              `<th class="hdr-mulok-sub th-rotate"><div class="th-rotate-inner">${escapeHtml(c.label)}${c.kkm !== undefined ? ` <span class="kkm-sub">(KKM ${c.kkm})</span>` : ''}</div></th>`
+          )
+          .join('')}
+        <th class="hdr-mulok-sub th-rotate" style="width:28px;"><div class="th-rotate-inner">Rata Mulok</div></th>
       </tr>
     `
     : `
       <tr>
-        <th class="hdr-base" style="width:26px;">No</th>
-        <th class="hdr-base" style="width:70px;">NIS</th>
-        <th class="hdr-base" style="width:76px;">NISN</th>
-        <th class="hdr-base" style="min-width:150px;">Nama Murid</th>
+        <th class="hdr-base" style="width:24px;">No</th>
+        <th class="hdr-base" style="width:66px;">NIS</th>
+        <th class="hdr-base" style="width:72px;">NISN</th>
+        <th class="hdr-base" style="min-width:140px;">Nama Murid</th>
         ${payload.mulokColumns
-          .map((c) => `<th class="hdr-mulok">${escapeHtml(c.label)}${c.kkm !== undefined ? `<br/><span class="kkm-sub">KKM ${c.kkm}</span>` : ''}</th>`)
+          .map(
+            (c) =>
+              `<th class="hdr-mulok th-rotate"><div class="th-rotate-inner">${escapeHtml(c.label)}${c.kkm !== undefined ? ` <span class="kkm-sub">(KKM ${c.kkm})</span>` : ''}</div></th>`
+          )
           .join('')}
-        <th class="hdr-rekap" style="width:56px;">Jumlah</th>
-        <th class="hdr-rekap" style="width:60px;">Rata-rata</th>
-        <th class="hdr-rekap" style="width:42px;">Rank</th>
+        <th class="hdr-rekap" style="width:46px;">Jumlah</th>
+        <th class="hdr-rekap" style="width:48px;">Rata-rata</th>
+        <th class="hdr-rekap" style="width:34px;">Rank</th>
       </tr>
     `;
 
@@ -1257,17 +1265,28 @@ export async function generateLegerPdfFile(payload: LegerPdfPayload): Promise<{
             const mulokCells = payload.mulokColumns
               .map((c) => `<td class="center num">${escapeHtml(String(row.mulokValues[c.key] ?? '-'))}</td>`)
               .join('');
-            const gabCells = isGabungan
-              ? `
-                <td class="center num bold">${row.rataMulok !== null ? roundUpScore(row.rataMulok) : '-'}</td>
-                ${payload.nasionalColumns
-                  .map((c) => `<td class="center num">${escapeHtml(String(row.nasionalValues[c.key] ?? '-'))}</td>`)
-                  .join('')}
-                <td class="center num bold">${row.rataNasional !== null ? roundUpScore(row.rataNasional) : '-'}</td>
-              `
-              : '';
             const nisText = row.nis || (row.nisNisn ? row.nisNisn.split('/')[0]?.trim() : '') || '-';
             const nisnText = row.nisn || (row.nisNisn ? row.nisNisn.split('/')[1]?.trim() : '') || '-';
+            if (isGabungan) {
+              const nasCells = payload.nasionalColumns
+                .map((c) => `<td class="center num">${escapeHtml(String(row.nasionalValues[c.key] ?? '-'))}</td>`)
+                .join('');
+              return `
+                <tr>
+                  <td class="center num">${row.no}</td>
+                  <td class="center num" style="font-size:7.5pt;">${escapeHtml(nisText)}</td>
+                  <td class="center num" style="font-size:7.5pt;">${escapeHtml(nisnText)}</td>
+                  <td class="left bold">${escapeHtml(row.nama)}</td>
+                  <td class="center num bold">${roundUpScore(row.jumlah)}</td>
+                  <td class="center num bold">${row.rataRata !== null ? roundUpScore(row.rataRata) : '-'}</td>
+                  <td class="center num bold rank-cell">${row.rank}</td>
+                  ${nasCells}
+                  <td class="center num bold">${row.rataNasional !== null ? roundUpScore(row.rataNasional) : '-'}</td>
+                  ${mulokCells}
+                  <td class="center num bold">${row.rataMulok !== null ? roundUpScore(row.rataMulok) : '-'}</td>
+                </tr>
+              `;
+            }
             return `
               <tr>
                 <td class="center num">${row.no}</td>
@@ -1275,7 +1294,6 @@ export async function generateLegerPdfFile(payload: LegerPdfPayload): Promise<{
                 <td class="center num" style="font-size:8pt;">${escapeHtml(nisnText)}</td>
                 <td class="left bold">${escapeHtml(row.nama)}</td>
                 ${mulokCells}
-                ${gabCells}
                 <td class="center num bold">${roundUpScore(row.jumlah)}</td>
                 <td class="center num bold">${row.rataRata !== null ? roundUpScore(row.rataRata) : '-'}</td>
                 <td class="center num bold rank-cell">${row.rank}</td>
@@ -1325,7 +1343,25 @@ export async function generateLegerPdfFile(payload: LegerPdfPayload): Promise<{
     .hdr-nasional-sub { background-color: #1d4ed8; color: #ffffff; }
     .hdr-rekap { background-color: #b45309; color: #ffffff; }
     .hdr-rekap-sub { background-color: #d97706; color: #ffffff; }
-    .kkm-sub { font-size: 7pt; font-weight: 400; color: #e2e8f0; }
+    .kkm-sub { font-size: 6.5pt; font-weight: 400; color: #fef08a; }
+    table.leger th.th-rotate {
+      padding: 6px 2px;
+      vertical-align: bottom;
+      width: 26px;
+      height: 112px;
+    }
+    .th-rotate-inner {
+      writing-mode: vertical-rl;
+      transform: rotate(180deg);
+      white-space: nowrap;
+      margin: 0 auto;
+      font-size: 7pt;
+      line-height: 1.1;
+      text-align: left;
+      max-height: 116px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
     table.leger tbody tr:nth-child(even) td { background-color: #f8fafc; }
     .center { text-align: center; }
     .left { text-align: left; }
