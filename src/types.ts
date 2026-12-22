@@ -60,6 +60,9 @@ export interface StudentRecord {
   nama: string;
   jk: 'L' | 'P';
   kelas_id: string | { _id: string; nama_kelas: string; tingkat: number } | null;
+  tempat_lahir?: string;
+  tanggal_lahir?: string;
+  nomor_ijazah?: string;
   is_active: boolean;
 }
 
@@ -178,6 +181,10 @@ export interface SchoolSetting {
   level_options?: string[];
   allow_wali_kelas_input_sts?: boolean;
   allow_wali_kelas_input_mulok?: boolean;
+  transkrip_nomor_surat?: string;
+  transkrip_tanggal_kelulusan?: string;
+  transkrip_tempat_cetak?: string;
+  transkrip_tanggal_cetak?: string;
 }
 
 export interface EkskulMaster {
@@ -246,5 +253,86 @@ export interface LoginLogEntry {
   waktu: string;
   pesan: string;
 }
+
+export interface TranskripSubjectRecord {
+  _id: string;
+  nama_mapel: string;
+  kategori: 'nasional' | 'mulok';
+  source_subject_ids: Array<string | { _id: string; nama_mapel: string; is_mulok: boolean }>;
+  aliases: string[];
+  urutan: number;
+  is_active: boolean;
+}
+
+export interface TranskripSemesterMeta {
+  key: string;
+  tahun_ajaran: string;
+  semester: SemesterType;
+  tingkat: number;
+  label: string;
+}
+
+export interface TranskripRecapStudent {
+  _id: string;
+  nisn: string;
+  nis: string;
+  nama: string;
+  jk: 'L' | 'P';
+  kelas_id: string;
+  kelasNama: string;
+  tempat_lahir: string;
+  tanggal_lahir: string;
+  nomor_ijazah: string;
+  semesterValues: Record<string, Record<string, number>>;
+  subjectAverages: Record<string, number | null>;
+  overallAverage: number | null;
+  filledSemesterCount: number;
+  filledSubjectCount: number;
+  totalSubjects: number;
+}
+
+export interface TranskripRecapResponse {
+  kelas9List: ClassRecord[];
+  subjects: TranskripSubjectRecord[];
+  semesters: TranskripSemesterMeta[];
+  students: TranskripRecapStudent[];
+}
+
+export interface TranskripSemesterBatch {
+  tahun_ajaran: string;
+  semester: SemesterType;
+  tingkat: number;
+  source: 'excel' | 'internal_mulok' | 'manual';
+  entryCount: number;
+  studentCount: number;
+  kelasLabels: string[];
+  lastUpdated: string;
+}
+
+export interface TranskripMetaResponse {
+  activePeriod: PeriodRecord | null;
+  isAsasActive: boolean;
+  kelas9List: ClassRecord[];
+  allClasses: ClassRecord[];
+  allPeriods: PeriodRecord[];
+  mulokSubjects: Array<{ _id: string; nama_mapel: string }>;
+  counts: {
+    subjectCount: number;
+    totalKelas9Students: number;
+    totalGradeEntries: number;
+  };
+  settings: {
+    nama_sekolah: string;
+    npsn: string;
+    nama_kepsek: string;
+    gelar_kepsek: string;
+    nip_kepsek: string;
+    transkrip_nomor_surat: string;
+    transkrip_tanggal_kelulusan: string;
+    transkrip_tempat_cetak: string;
+    transkrip_tanggal_cetak: string;
+  };
+}
+
 
 

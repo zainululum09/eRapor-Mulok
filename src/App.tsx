@@ -21,9 +21,11 @@ import {
   LogOut,
   Menu,
   MessageSquareText,
+  Settings,
   Shield,
   SlidersHorizontal,
   Sparkles,
+  Upload,
   UserCheck,
   Users,
   X,
@@ -40,6 +42,7 @@ import { CurriculumPages, CurriculumSection } from './components/CurriculumPages
 import { AdminPages } from './components/AdminPages';
 import { EkskulPages } from './components/EkskulPages';
 import { ProfilePage } from './components/ProfilePage';
+import { TranskripPage, TranskripTabId } from './components/TranskripPage';
 import { toastNotify } from './utils/notify';
 
 const DEFAULT_SCHOOL_LOGO = '/assets/aistudio/Logo_SMP_19759808.png';
@@ -54,6 +57,7 @@ interface NavItem {
 }
 
 const SECTION_ICONS: Record<string, React.FC<{ className?: string }>> = {
+  'Transkrip Nilai': GraduationCap,
   Pengajaran: ClipboardCheck,
   'Perwalian Kelas': Users,
   'Koordinator Ekskul': Award,
@@ -73,6 +77,7 @@ export default function App() {
     }
   });
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({
+    'Transkrip Nilai': false,
     Pengajaran: true,
     'Perwalian Kelas': true,
     'Koordinator Ekskul': true,
@@ -183,8 +188,17 @@ export default function App() {
     const hasMulokTeaching = Boolean(user.hasMulokAssignment);
     const isHomeroomWali = user.role === 'wali_kelas' || user.homeroomClassIds.length > 0;
     const canSeeMulok = isKurikulum || hasMulokTeaching || (isHomeroomWali && allowWaliMulok);
-    if (isStsActive && (activePage === 'nilai-mulok' || activePage.startsWith('ekskul-') || activePage === 'ekskul-wali')) {
+    if (
+      isStsActive &&
+      (activePage === 'nilai-mulok' ||
+        activePage.startsWith('ekskul-') ||
+        activePage === 'ekskul-wali' ||
+        activePage === 'transkrip-nilai' ||
+        activePage.startsWith('transkrip-'))
+    ) {
       setActivePage('beranda');
+    } else if (activePage === 'transkrip-nilai') {
+      setActivePage('transkrip-cetak');
     } else if (activePage === 'ekskul-pembina') {
       setActivePage('ekskul-daftar');
     } else if (isAsasActive && activePage === 'nilai-sts') {
@@ -219,6 +233,11 @@ export default function App() {
 
     return [
       { id: 'beranda', label: 'Beranda', section: 'Utama', icon: Home, visible: true },
+      { id: 'transkrip-cetak', label: 'Cetak Transkrip', section: 'Transkrip Nilai', icon: FileText, visible: isAsasActive },
+      { id: 'transkrip-rekap', label: 'Rekap Nilai Semester', section: 'Transkrip Nilai', icon: FileSpreadsheet, visible: isAsasActive },
+      { id: 'transkrip-upload', label: 'Upload Leger Semester', section: 'Transkrip Nilai', icon: Upload, visible: isAsasActive },
+      { id: 'transkrip-ijazah', label: 'Nomor Ijazah & TTL', section: 'Transkrip Nilai', icon: BookOpen, visible: isAsasActive },
+      { id: 'transkrip-mapping', label: 'Mapping & Pengaturan', section: 'Transkrip Nilai', icon: Settings, visible: isAsasActive },
       { id: 'nilai-sts', label: 'Input Nilai STS', section: 'Pengajaran', icon: ClipboardCheck, visible: canSeeSts && !isAsasActive },
       {
         id: 'nilai-mulok',
@@ -322,6 +341,22 @@ export default function App() {
         return <HomeroomPage mode="recap" user={user} onNotify={notify} />;
       case 'cetak-pdf':
         return <PrintReportPage user={user} onNotify={notify} />;
+      case 'transkrip-nilai':
+      case 'transkrip-cetak':
+      case 'transkrip-rekap':
+      case 'transkrip-upload':
+      case 'transkrip-ijazah':
+      case 'transkrip-mapping': {
+        const tabMap: Record<string, TranskripTabId> = {
+          'transkrip-nilai': 'cetak',
+          'transkrip-cetak': 'cetak',
+          'transkrip-rekap': 'rekap',
+          'transkrip-upload': 'upload',
+          'transkrip-ijazah': 'ijazah',
+          'transkrip-mapping': 'mapping',
+        };
+        return <TranskripPage user={user} activeTab={tabMap[activePage] || 'cetak'} onNotify={notify} />;
+      }
       case 'ekskul-dashboard':
       case 'ekskul-daftar':
       case 'ekskul-deskripsi':

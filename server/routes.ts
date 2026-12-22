@@ -31,6 +31,9 @@ import {
   Subject,
   SubSubjectWeight,
   TeacherSubject,
+  TranskripSemesterGrade,
+  TranskripSubject,
+  DEFAULT_TRANSKRIP_SUBJECTS,
   User,
 } from './models.js';
 import { AuthenticatedRequest, requireAuth, requireRoles, signAuthToken } from './auth.js';
@@ -46,11 +49,13 @@ import {
   TEMP_PDF_DIR,
   UPLOADS_DIR,
   buildReportHtml,
+  buildTranskripHtml,
   cleanupOldTempPdfs,
   ensureDirectories,
   generateClassPerStudentPdfFiles,
   generateLegerPdfFile,
   generatePdfFile,
+  generateTranskripPdfFile,
   listTempPdfFiles,
 } from './pdf.js';
 import { processSignatureTransparentPng } from './imageUtils.js';
@@ -60,9 +65,12 @@ import {
   buildGradesExcelWorkbook,
   buildHomeroomEkskulExcelWorkbook,
   buildLegerExcelWorkbook,
+  buildTranskripLegerTemplate,
+  buildTranskripNomorIjazahTemplate,
   matchStudentInList,
   normalizeSheetCompare,
   parseOfficialEraporLeger,
+  parseTranskripLegerWorkbook,
   readWorkbookSafe,
 } from './excel.js';
 import {
@@ -647,6 +655,10 @@ export function createApiRouter(): Router {
           'gelar_kepsek',
           'tempat_cetak',
           'titimangsa',
+          'transkrip_nomor_surat',
+          'transkrip_tanggal_kelulusan',
+          'transkrip_tempat_cetak',
+          'transkrip_tanggal_cetak',
         ] as const;
 
         const adminFields = [
@@ -4008,6 +4020,1045 @@ Aturan WAJIB:
       if (!res.headersSent) {
         res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal mengunduh PDF.' });
       }
+    }
+  });
+
+  // --- TRANSKRIP NILAI (KHUSUS KELAS 9 — AKTIF SAAT ASAS, SEMUA ROLE) ---
+  async function ensureDefaultTranskripSubjects() {
+    const count = await TranskripSubject.countDocuments();
+    if (count > 0) return;
+    const internalMulok = await Subject.find({ is_mulok: true, is_active: true }).select('_id nama_mapel');
+    const docs = DEFAULT_TRANSKRIP_SUBJECTS.map((def) => {
+      let sourceIds: mongoose.Types.ObjectId[] = [];
+      if (def.kategori === 'mulok') {
+        const lowerName = def.nama_mapel.toLowerCase();
+        const lowerAliases = def.aliases.map((a) => a.toLowerCase());
+        const matched = internalMulok.filter((m) => {
+          const mn = String(m.nama_mapel || '').toLowerCase();
+          return (
+            lowerName.includes(mn) ||
+            mn.includes(lowerName.replace(/^muatan lokal\s+/i, '').trim()) ||
+            lowerAliases.some((al) => al.length >= 3 && (mn === al || mn.includes(al)))
+          );
+        });
+        sourceIds = matched.map((m) => m._id as mongoose.Types.ObjectId);
+      }
+      return {
+        nama_mapel: def.nama_mapel,
+        kategori: def.kategori,
+        aliases: def.aliases,
+        urutan: def.urutan,
+        source_subject_ids: sourceIds,
+        is_active: true,
+      };
+    });
+    await TranskripSubject.insertMany(docs);
+  }
+
+  interface TranskripRecapRow {
+    _id: string;
+    nisn: string;
+    nis: string;
+    nama: string;
+    jk: 'L' | 'P';
+    kelas_id: string;
+    kelasNama: string;
+    tempat_lahir: string;
+    tanggal_lahir: string;
+    nomor_ijazah: string;
+    semesterValues: Record<string, Record<string, number>>;
+    subjectAverages: Record<string, number | null>;
+    overallAverage: number | null;
+    filledSemesterCount: number;
+    filledSubjectCount: number;
+    totalSubjects: number;
+  }
+
+  async function computeTranskripRecapData(opts: { kelasId?: string; studentId?: string } = {}) {
+    await ensureDefaultTranskripSubjects();
+    const [kelas9List, subjects] = await Promise.all([
+      ClassModel.find({ is_active: true, tingkat: 9 }).sort({ nama_kelas: 1 }),
+      TranskripSubject.find({ is_active: true }).sort({ urutan: 1, nama_mapel: 1 }),
+    ]);
+
+    const kelas9Ids = kelas9List.map((k) => String(k._id));
+    const kelasNameMap = new Map(kelas9List.map((k) => [String(k._id), k.nama_kelas]));
+
+    let targetClassIds = kelas9Ids;
+    if (opts.kelasId && opts.kelasId !== 'ALL') {
+      if (!kelas9Ids.includes(opts.kelasId)) {
+        return {
+          kelas9List,
+          subjects,
+          semesters: [] as Array<{ key: string; tahun_ajaran: string; semester: string; tingkat: number; label: string }>,
+          students: [] as TranskripRecapRow[],
+        };
+      }
+      targetClassIds = [opts.kelasId];
+    }
+
+    const studentQuery: Record<string, unknown> = {
+      is_active: true,
+      kelas_id: { $in: targetClassIds },
+    };
+    if (opts.studentId) {
+      studentQuery._id = opts.studentId;
+    }
+
+    const students = await Student.find(studentQuery).sort({ nama: 1 });
+    const studentIds = students.map((s) => s._id);
+    const grades =
+      studentIds.length > 0
+        ? await TranskripSemesterGrade.find({ student_id: { $in: studentIds } })
+        : [];
+
+    const semMetaMap = new Map<
+      string,
+      { key: string; tahun_ajaran: string; semester: string; tingkatCounts: Map<number, number> }
+    >();
+    const gradesByStudent = new Map<string, typeof grades>();
+
+    for (const g of grades) {
+      const sid = String(g.student_id);
+      if (!gradesByStudent.has(sid)) gradesByStudent.set(sid, []);
+      gradesByStudent.get(sid)!.push(g);
+
+      const semKey = `${g.tahun_ajaran}__${g.semester}`;
+      if (!semMetaMap.has(semKey)) {
+        semMetaMap.set(semKey, {
+          key: semKey,
+          tahun_ajaran: g.tahun_ajaran,
+          semester: g.semester,
+          tingkatCounts: new Map<number, number>(),
+        });
+      }
+      const meta = semMetaMap.get(semKey)!;
+      meta.tingkatCounts.set(g.tingkat, (meta.tingkatCounts.get(g.tingkat) || 0) + 1);
+    }
+
+    const semesters = Array.from(semMetaMap.values())
+      .map((m) => {
+        let bestTingkat = 7;
+        let bestCount = -1;
+        for (const [t, c] of m.tingkatCounts.entries()) {
+          if (c > bestCount) {
+            bestCount = c;
+            bestTingkat = t;
+          }
+        }
+        return {
+          key: m.key,
+          tahun_ajaran: m.tahun_ajaran,
+          semester: m.semester,
+          tingkat: bestTingkat,
+          label: `Kls ${bestTingkat} · ${m.tahun_ajaran} ${m.semester}`,
+        };
+      })
+      .sort((a, b) => {
+        if (a.tahun_ajaran !== b.tahun_ajaran) return a.tahun_ajaran.localeCompare(b.tahun_ajaran);
+        return a.semester === b.semester ? 0 : a.semester === 'Ganjil' ? -1 : 1;
+      });
+
+    const studentRows: TranskripRecapRow[] = students.map((st) => {
+      const sid = String(st._id);
+      const stGrades = gradesByStudent.get(sid) || [];
+      const semesterValues: Record<string, Record<string, number>> = {};
+      const subjectBuckets = new Map<string, number[]>();
+
+      for (const g of stGrades) {
+        const semKey = `${g.tahun_ajaran}__${g.semester}`;
+        const subjId = String(g.transkrip_subject_id);
+        if (!semesterValues[semKey]) semesterValues[semKey] = {};
+        semesterValues[semKey][subjId] = g.nilai;
+        if (!subjectBuckets.has(subjId)) subjectBuckets.set(subjId, []);
+        subjectBuckets.get(subjId)!.push(g.nilai);
+      }
+
+      const subjectAverages: Record<string, number | null> = {};
+      const validSubjAvgs: number[] = [];
+      let filledSubjectCount = 0;
+
+      for (const subj of subjects) {
+        const subId = String(subj._id);
+        const vals = subjectBuckets.get(subId) || [];
+        if (vals.length === 0) {
+          subjectAverages[subId] = null;
+        } else {
+          const avg = vals.reduce((acc, v) => acc + v, 0) / vals.length;
+          const rounded = Math.round(avg * 100) / 100;
+          subjectAverages[subId] = rounded;
+          validSubjAvgs.push(rounded);
+          filledSubjectCount++;
+        }
+      }
+
+      const overallAverage =
+        validSubjAvgs.length > 0
+          ? Math.round((validSubjAvgs.reduce((acc, v) => acc + v, 0) / validSubjAvgs.length) * 100) / 100
+          : null;
+
+      return {
+        _id: sid,
+        nisn: st.nisn || '',
+        nis: st.nis || '',
+        nama: st.nama,
+        jk: st.jk,
+        kelas_id: st.kelas_id ? String(st.kelas_id) : '',
+        kelasNama: kelasNameMap.get(String(st.kelas_id)) || '-',
+        tempat_lahir: st.tempat_lahir || '',
+        tanggal_lahir: st.tanggal_lahir || '',
+        nomor_ijazah: st.nomor_ijazah || '',
+        semesterValues,
+        subjectAverages,
+        overallAverage,
+        filledSemesterCount: Object.keys(semesterValues).length,
+        filledSubjectCount,
+        totalSubjects: subjects.length,
+      };
+    });
+
+    return { kelas9List, subjects, semesters, students: studentRows };
+  }
+
+  router.get('/transkrip/meta', requireAuth, async (_req: Request, res: Response) => {
+    try {
+      await ensureDefaultTranskripSubjects();
+      const [activePeriod, settings, kelas9List, allClasses, allPeriods, subjectCount, mulokSubjects, totalGradeEntries] =
+        await Promise.all([
+          Period.findOne({ is_active: true }),
+          Setting.findOne(),
+          ClassModel.find({ is_active: true, tingkat: 9 }).sort({ nama_kelas: 1 }),
+          ClassModel.find({ is_active: true }).sort({ tingkat: 1, nama_kelas: 1 }),
+          Period.find().sort({ tahun_ajaran: -1, semester: -1, type: -1 }),
+          TranskripSubject.countDocuments({ is_active: true }),
+          Subject.find({ is_active: true, is_mulok: true }).sort({ urutan: 1, nama_mapel: 1 }).select('_id nama_mapel'),
+          TranskripSemesterGrade.countDocuments(),
+        ]);
+
+      const kelas9Ids = kelas9List.map((k) => k._id);
+      const totalKelas9Students =
+        kelas9Ids.length > 0 ? await Student.countDocuments({ is_active: true, kelas_id: { $in: kelas9Ids } }) : 0;
+
+      res.json({
+        activePeriod,
+        isAsasActive: activePeriod?.type === 'ASAS',
+        kelas9List,
+        allClasses,
+        allPeriods,
+        mulokSubjects,
+        counts: {
+          subjectCount,
+          totalKelas9Students,
+          totalGradeEntries,
+        },
+        settings: {
+          nama_sekolah: settings?.nama_sekolah || '',
+          npsn: settings?.npsn || '',
+          nama_kepsek: settings?.nama_kepsek || '',
+          gelar_kepsek: settings?.gelar_kepsek || '',
+          nip_kepsek: settings?.nip_kepsek || '',
+          transkrip_nomor_surat: settings?.transkrip_nomor_surat || '',
+          transkrip_tanggal_kelulusan: settings?.transkrip_tanggal_kelulusan || '',
+          transkrip_tempat_cetak: settings?.transkrip_tempat_cetak || settings?.tempat_cetak || '',
+          transkrip_tanggal_cetak: settings?.transkrip_tanggal_cetak || settings?.titimangsa || '',
+        },
+      });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal memuat metadata transkrip.' });
+    }
+  });
+
+  // Mapping Mapel Transkrip (terpisah dari STS & Mulok)
+  router.get('/transkrip/subjects', requireAuth, async (_req: Request, res: Response) => {
+    try {
+      await ensureDefaultTranskripSubjects();
+      const list = await TranskripSubject.find()
+        .sort({ urutan: 1, nama_mapel: 1 })
+        .populate('source_subject_ids', 'nama_mapel is_mulok');
+      res.json(list);
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal memuat mapping mapel transkrip.' });
+    }
+  });
+
+  router.post(
+    '/transkrip/subjects',
+    requireAuth,
+    requireRoles('admin', 'kurikulum'),
+    async (req: Request, res: Response) => {
+      try {
+        const nama_mapel = String(req.body?.nama_mapel || '').trim();
+        if (!nama_mapel) {
+          res.status(400).json({ error: 'Nama mata pelajaran transkrip wajib diisi.' });
+          return;
+        }
+        const kategori = req.body?.kategori === 'mulok' ? 'mulok' : 'nasional';
+        const urutan = Number.isFinite(Number(req.body?.urutan)) ? Math.max(1, Number(req.body.urutan)) : 1;
+        const aliases = Array.isArray(req.body?.aliases)
+          ? req.body.aliases.map((a: unknown) => String(a || '').trim()).filter(Boolean)
+          : String(req.body?.aliases || '')
+              .split(',')
+              .map((a) => a.trim())
+              .filter(Boolean);
+        const source_subject_ids = Array.isArray(req.body?.source_subject_ids)
+          ? req.body.source_subject_ids.filter((id: unknown) => mongoose.isValidObjectId(String(id)))
+          : [];
+        const is_active = req.body?.is_active !== false;
+
+        const created = await TranskripSubject.create({
+          nama_mapel,
+          kategori,
+          urutan,
+          aliases,
+          source_subject_ids,
+          is_active,
+        });
+        res.status(201).json(created);
+      } catch (err) {
+        res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal menambahkan mapel transkrip.' });
+      }
+    }
+  );
+
+  router.put(
+    '/transkrip/subjects/:id',
+    requireAuth,
+    requireRoles('admin', 'kurikulum'),
+    async (req: Request, res: Response) => {
+      try {
+        const doc = await TranskripSubject.findById(req.params.id);
+        if (!doc) {
+          res.status(404).json({ error: 'Mapping mapel transkrip tidak ditemukan.' });
+          return;
+        }
+        if (typeof req.body?.nama_mapel === 'string' && req.body.nama_mapel.trim()) {
+          doc.nama_mapel = req.body.nama_mapel.trim();
+        }
+        if (req.body?.kategori === 'mulok' || req.body?.kategori === 'nasional') {
+          doc.kategori = req.body.kategori;
+        }
+        if (req.body?.urutan !== undefined && Number.isFinite(Number(req.body.urutan))) {
+          doc.urutan = Math.max(1, Number(req.body.urutan));
+        }
+        if (req.body?.aliases !== undefined) {
+          doc.aliases = Array.isArray(req.body.aliases)
+            ? req.body.aliases.map((a: unknown) => String(a || '').trim()).filter(Boolean)
+            : String(req.body.aliases || '')
+                .split(',')
+                .map((a) => a.trim())
+                .filter(Boolean);
+        }
+        if (Array.isArray(req.body?.source_subject_ids)) {
+          doc.source_subject_ids = req.body.source_subject_ids.filter((id: unknown) =>
+            mongoose.isValidObjectId(String(id))
+          );
+        }
+        if (typeof req.body?.is_active === 'boolean') {
+          doc.is_active = req.body.is_active;
+        }
+        await doc.save();
+        res.json(doc);
+      } catch (err) {
+        res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal memperbarui mapel transkrip.' });
+      }
+    }
+  );
+
+  router.delete(
+    '/transkrip/subjects/:id',
+    requireAuth,
+    requireRoles('admin', 'kurikulum'),
+    async (req: Request, res: Response) => {
+      try {
+        const deleted = await TranskripSubject.findByIdAndDelete(req.params.id);
+        if (!deleted) {
+          res.status(404).json({ error: 'Mapping mapel transkrip tidak ditemukan.' });
+          return;
+        }
+        await TranskripSemesterGrade.deleteMany({ transkrip_subject_id: deleted._id });
+        res.json({ deleted: true });
+      } catch (err) {
+        res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal menghapus mapel transkrip.' });
+      }
+    }
+  );
+
+  router.post(
+    '/transkrip/subjects/reset-defaults',
+    requireAuth,
+    requireRoles('admin', 'kurikulum'),
+    async (_req: Request, res: Response) => {
+      try {
+        const existing = await TranskripSubject.find();
+        const existingKeys = new Set(existing.map((e) => e.nama_mapel.trim().toLowerCase()));
+        const internalMulok = await Subject.find({ is_mulok: true, is_active: true }).select('_id nama_mapel');
+        let added = 0;
+        for (const def of DEFAULT_TRANSKRIP_SUBJECTS) {
+          if (existingKeys.has(def.nama_mapel.toLowerCase())) continue;
+          let sourceIds: mongoose.Types.ObjectId[] = [];
+          if (def.kategori === 'mulok') {
+            const lowerName = def.nama_mapel.toLowerCase();
+            const lowerAliases = def.aliases.map((a) => a.toLowerCase());
+            sourceIds = internalMulok
+              .filter((m) => {
+                const mn = String(m.nama_mapel || '').toLowerCase();
+                return (
+                  lowerName.includes(mn) ||
+                  mn.includes(lowerName.replace(/^muatan lokal\s+/i, '').trim()) ||
+                  lowerAliases.some((al) => al.length >= 3 && (mn === al || mn.includes(al)))
+                );
+              })
+              .map((m) => m._id as mongoose.Types.ObjectId);
+          }
+          await TranskripSubject.create({
+            nama_mapel: def.nama_mapel,
+            kategori: def.kategori,
+            aliases: def.aliases,
+            urutan: def.urutan,
+            source_subject_ids: sourceIds,
+            is_active: true,
+          });
+          added++;
+        }
+        res.json({ added, message: `${added} mapel default transkrip ditambahkan.` });
+      } catch (err) {
+        res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal menambahkan default mapel.' });
+      }
+    }
+  );
+
+  // Siswa Kelas 9 + Nomor Ijazah & TTL
+  router.get('/transkrip/students', requireAuth, async (req: Request, res: Response) => {
+    try {
+      const kelasId = typeof req.query.kelas_id === 'string' ? req.query.kelas_id : '';
+      const kelas9List = await ClassModel.find({ is_active: true, tingkat: 9 }).sort({ nama_kelas: 1 });
+      const kelasMap = new Map(kelas9List.map((k) => [String(k._id), k.nama_kelas]));
+      const allowedIds = kelas9List.map((k) => String(k._id));
+      const filterIds =
+        kelasId && kelasId !== 'ALL' ? allowedIds.filter((id) => id === kelasId) : allowedIds;
+
+      const students =
+        filterIds.length > 0
+          ? await Student.find({ is_active: true, kelas_id: { $in: filterIds } }).sort({ nama: 1 })
+          : [];
+
+      res.json(
+        students.map((st) => ({
+          _id: String(st._id),
+          nisn: st.nisn || '',
+          nis: st.nis || '',
+          nama: st.nama,
+          jk: st.jk,
+          kelas_id: st.kelas_id ? String(st.kelas_id) : '',
+          kelasNama: kelasMap.get(String(st.kelas_id)) || '-',
+          tempat_lahir: st.tempat_lahir || '',
+          tanggal_lahir: st.tanggal_lahir || '',
+          nomor_ijazah: st.nomor_ijazah || '',
+        }))
+      );
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal memuat daftar murid kelas 9.' });
+    }
+  });
+
+  router.put(
+    '/transkrip/students/:id',
+    requireAuth,
+    requireRoles('admin', 'kurikulum', 'wali_kelas'),
+    async (req: Request, res: Response) => {
+      try {
+        const student = await Student.findById(req.params.id);
+        if (!student) {
+          res.status(404).json({ error: 'Data murid tidak ditemukan.' });
+          return;
+        }
+        if (typeof req.body?.tempat_lahir === 'string') {
+          student.tempat_lahir = req.body.tempat_lahir.trim();
+        }
+        if (typeof req.body?.tanggal_lahir === 'string') {
+          student.tanggal_lahir = req.body.tanggal_lahir.trim();
+        }
+        if (typeof req.body?.nomor_ijazah === 'string') {
+          student.nomor_ijazah = req.body.nomor_ijazah.trim();
+        }
+        await student.save();
+        res.json({
+          _id: String(student._id),
+          tempat_lahir: student.tempat_lahir || '',
+          tanggal_lahir: student.tanggal_lahir || '',
+          nomor_ijazah: student.nomor_ijazah || '',
+        });
+      } catch (err) {
+        res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal menyimpan data ijazah/TTL murid.' });
+      }
+    }
+  );
+
+  router.get('/transkrip/ijazah-template', requireAuth, async (req: Request, res: Response) => {
+    try {
+      const kelasId = typeof req.query.kelas_id === 'string' ? req.query.kelas_id : '';
+      const kelas9List = await ClassModel.find({ is_active: true, tingkat: 9 }).sort({ nama_kelas: 1 });
+      const kelasMap = new Map(kelas9List.map((k) => [String(k._id), k.nama_kelas]));
+      const allowedIds = kelas9List.map((k) => String(k._id));
+      const filterIds = kelasId && kelasId !== 'ALL' ? allowedIds.filter((id) => id === kelasId) : allowedIds;
+
+      const students =
+        filterIds.length > 0
+          ? await Student.find({ is_active: true, kelas_id: { $in: filterIds } }).sort({ nama: 1 })
+          : [];
+
+      const buffer = await buildTranskripNomorIjazahTemplate(
+        students.map((st) => ({
+          nisn: st.nisn || '',
+          nis: st.nis || '',
+          nama: st.nama,
+          kelasNama: kelasMap.get(String(st.kelas_id)) || '-',
+          tempat_lahir: st.tempat_lahir || '',
+          tanggal_lahir: st.tanggal_lahir || '',
+          nomor_ijazah: st.nomor_ijazah || '',
+        }))
+      );
+
+      res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      res.setHeader('Content-Disposition', 'attachment; filename="Template_Nomor_Ijazah_TTL_Kelas_9.xlsx"');
+      res.status(200).end(buffer);
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal membuat template nomor ijazah.' });
+    }
+  });
+
+  router.post(
+    '/transkrip/ijazah-import',
+    requireAuth,
+    requireRoles('admin', 'kurikulum', 'wali_kelas'),
+    uploadExcel.single('file'),
+    async (req: Request, res: Response) => {
+      try {
+        if (!req.file) {
+          res.status(400).json({ error: 'File Excel (.xlsx/.xls) wajib diunggah.' });
+          return;
+        }
+        const kelas9List = await ClassModel.find({ is_active: true, tingkat: 9 }).select('_id');
+        const kelas9Ids = kelas9List.map((k) => k._id);
+        const students = await Student.find({ is_active: true, kelas_id: { $in: kelas9Ids } });
+
+        const wb = readWorkbookSafe(req.file.buffer);
+        const targetSheet =
+          wb.SheetNames.find((n) => n.toLowerCase().includes('ijazah') || n.toLowerCase().includes('data')) ||
+          wb.SheetNames.find((n) => !['panduan', 'petunjuk', 'info'].includes(n.toLowerCase())) ||
+          wb.SheetNames[0];
+        const ws = wb.Sheets[targetSheet];
+        const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(ws, { defval: '' });
+
+        let updatedCount = 0;
+        let unmatchedCount = 0;
+        const getField = (row: Record<string, unknown>, keys: string[]) => {
+          for (const k of Object.keys(row)) {
+            const norm = String(k || '').trim().toLowerCase();
+            if (keys.includes(norm)) return String(row[k] ?? '').trim();
+          }
+          return '';
+        };
+
+        for (const row of rows) {
+          const st = matchStudentInList(row, students);
+          if (!st) {
+            const hasAnyId = getField(row, ['nisn', 'nis', 'nama', 'nama murid', 'nama siswa']);
+            if (hasAnyId) unmatchedCount++;
+            continue;
+          }
+          const tempat = getField(row, ['tempat lahir', 'tempat_lahir', 'tempat']);
+          const tanggal = getField(row, ['tanggal lahir', 'tanggal_lahir', 'tgl lahir', 'tgl_lahir']);
+          const ijazah = getField(row, ['nomor ijazah', 'no ijazah', 'no. ijazah', 'nomor_ijazah', 'no_ijazah', 'ijazah']);
+
+          let changed = false;
+          if (tempat) {
+            st.tempat_lahir = tempat;
+            changed = true;
+          }
+          if (tanggal) {
+            st.tanggal_lahir = tanggal;
+            changed = true;
+          }
+          if (ijazah) {
+            st.nomor_ijazah = ijazah;
+            changed = true;
+          }
+          if (changed) {
+            await st.save();
+            updatedCount++;
+          }
+        }
+
+        res.json({
+          updatedCount,
+          unmatchedCount,
+          message: `Berhasil memperbarui Nomor Ijazah/TTL untuk ${updatedCount} murid kelas 9${
+            unmatchedCount > 0 ? ` (${unmatchedCount} baris tidak cocok)` : ''
+          }.`,
+        });
+      } catch (err) {
+        res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal mengimpor file Excel nomor ijazah.' });
+      }
+    }
+  );
+
+  // Template & Upload Leger Semester (mendukung TA sebelumnya & multi-sheet)
+  router.get('/transkrip/leger-template', requireAuth, async (req: Request, res: Response) => {
+    try {
+      await ensureDefaultTranskripSubjects();
+      const tahunAjaran = String(req.query.tahun_ajaran || '2025/2026').trim();
+      const semester = req.query.semester === 'Genap' ? 'Genap' : 'Ganjil';
+      const tingkat = Number(req.query.tingkat) || 9;
+      const kelasLabel = String(req.query.kelas_label || '').trim();
+      const kelasId = typeof req.query.kelas_id === 'string' ? req.query.kelas_id : '';
+
+      const kelas9List = await ClassModel.find({ is_active: true, tingkat: 9 }).sort({ nama_kelas: 1 });
+      const kelasMap = new Map(kelas9List.map((k) => [String(k._id), k.nama_kelas]));
+      const allowedIds = kelas9List.map((k) => String(k._id));
+      const filterIds = kelasId && kelasId !== 'ALL' ? allowedIds.filter((id) => id === kelasId) : allowedIds;
+
+      const [students, subjects] = await Promise.all([
+        filterIds.length > 0
+          ? Student.find({ is_active: true, kelas_id: { $in: filterIds } }).sort({ nama: 1 })
+          : Promise.resolve([]),
+        TranskripSubject.find({ is_active: true }).sort({ urutan: 1, nama_mapel: 1 }),
+      ]);
+
+      const buffer = await buildTranskripLegerTemplate({
+        tahunAjaran,
+        semester,
+        tingkat,
+        kelasLabel: kelasLabel || undefined,
+        students: students.map((st) => ({
+          nisn: st.nisn || '',
+          nis: st.nis || '',
+          nama: st.nama,
+          kelasNama: kelasMap.get(String(st.kelas_id)) || '-',
+        })),
+        subjects: subjects.map((s) => ({ nama_mapel: s.nama_mapel, kategori: s.kategori })),
+      });
+
+      const safeTa = tahunAjaran.replace(/[^a-zA-Z0-9_-]/g, '-');
+      res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="Template_Leger_Transkrip_TA_${safeTa}_${semester}_Kls${tingkat}.xlsx"`
+      );
+      res.status(200).end(buffer);
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal membuat template leger transkrip.' });
+    }
+  });
+
+  router.post(
+    '/transkrip/upload-leger',
+    requireAuth,
+    requireRoles('admin', 'kurikulum', 'wali_kelas'),
+    uploadExcel.single('file'),
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        await ensureDefaultTranskripSubjects();
+        if (!req.file) {
+          res.status(400).json({ error: 'File Excel leger (.xlsx/.xls) wajib diunggah.' });
+          return;
+        }
+        const tahunAjaran = String(req.body?.tahun_ajaran || '').trim();
+        const semester = req.body?.semester === 'Genap' ? 'Genap' : req.body?.semester === 'Ganjil' ? 'Ganjil' : '';
+        const tingkat = Number(req.body?.tingkat);
+        const kelasLabelOverride = String(req.body?.kelas_label || '').trim();
+        const preferredSheetName = String(req.body?.sheet_name || '').trim() || undefined;
+
+        if (!tahunAjaran || !semester || ![7, 8, 9].includes(tingkat)) {
+          res.status(400).json({ error: 'Tahun ajaran, semester (Ganjil/Genap), dan tingkat (7/8/9) wajib diisi.' });
+          return;
+        }
+
+        const [students, subjects] = await Promise.all([
+          Student.find({ is_active: true }).sort({ nama: 1 }),
+          TranskripSubject.find({ is_active: true }).sort({ urutan: 1, nama_mapel: 1 }),
+        ]);
+
+        const parsed = parseTranskripLegerWorkbook({
+          buffer: req.file.buffer,
+          students,
+          subjects,
+          preferredSheetName,
+        });
+
+        if (parsed.entries.length === 0) {
+          res.status(400).json({
+            error:
+              'Tidak ada nilai murid yang cocok tersimpan. Pastikan NISN/NIS/Nama murid dan nama kolom mata pelajaran sesuai mapping transkrip.',
+            unmatchedColumns: parsed.unmatchedColumns,
+            unmatchedStudentSamples: parsed.unmatchedStudentSamples,
+          });
+          return;
+        }
+
+        const ops = parsed.entries.map((e) => ({
+          updateOne: {
+            filter: {
+              student_id: new mongoose.Types.ObjectId(e.student_id),
+              tahun_ajaran: tahunAjaran,
+              semester,
+              transkrip_subject_id: new mongoose.Types.ObjectId(e.transkrip_subject_id),
+            },
+            update: {
+              $set: {
+                nisn: e.nisn,
+                nama: e.nama,
+                tingkat,
+                kelas_label: kelasLabelOverride || e.kelas_label,
+                nilai: e.nilai,
+                source: 'excel',
+                updated_by: req.user?.id ? new mongoose.Types.ObjectId(req.user.id) : null,
+              },
+            },
+            upsert: true,
+          },
+        }));
+
+        await TranskripSemesterGrade.bulkWrite(ops);
+
+        res.json({
+          savedCount: parsed.entries.length,
+          matchedStudents: parsed.matchedStudents,
+          totalRows: parsed.totalRows,
+          sheetNamesProcessed: parsed.sheetNamesProcessed,
+          matchedSubjectLabels: parsed.matchedSubjectLabels,
+          unmatchedColumns: parsed.unmatchedColumns,
+          unmatchedStudentSamples: parsed.unmatchedStudentSamples,
+          message: `Berhasil menyimpan ${parsed.entries.length} nilai (${parsed.matchedStudents} murid) untuk TA ${tahunAjaran} ${semester} (Kelas ${tingkat}).`,
+        });
+      } catch (err) {
+        res.status(400).json({ error: err instanceof Error ? err.message : 'Gagal membaca file Excel leger.' });
+      }
+    }
+  );
+
+  // Tarik nilai Mulok internal (rata-rata sub-mapel per mapel induk Mulok)
+  router.post(
+    '/transkrip/pull-mulok',
+    requireAuth,
+    requireRoles('admin', 'kurikulum', 'wali_kelas'),
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        await ensureDefaultTranskripSubjects();
+        const periodId = String(req.body?.period_id || '').trim();
+        const kelasId = String(req.body?.kelas_id || 'ALL').trim();
+        if (!periodId || !mongoose.isValidObjectId(periodId)) {
+          res.status(400).json({ error: 'Periode internal wajib dipilih.' });
+          return;
+        }
+        const period = await Period.findById(periodId);
+        if (!period) {
+          res.status(404).json({ error: 'Periode tidak ditemukan.' });
+          return;
+        }
+
+        const tahunAjaran = String(req.body?.tahun_ajaran || period.tahun_ajaran).trim();
+        const semester =
+          req.body?.semester === 'Genap' || req.body?.semester === 'Ganjil'
+            ? req.body.semester
+            : period.semester;
+
+        const targetClasses =
+          kelasId && kelasId !== 'ALL'
+            ? await ClassModel.find({ _id: kelasId, is_active: true })
+            : await ClassModel.find({ is_active: true }).sort({ tingkat: 1, nama_kelas: 1 });
+
+        if (targetClasses.length === 0) {
+          res.status(404).json({ error: 'Kelas tidak ditemukan.' });
+          return;
+        }
+
+        const [transkripMulokSubjects, allInternalSubjects] = await Promise.all([
+          TranskripSubject.find({ is_active: true, kategori: 'mulok' }).sort({ urutan: 1 }),
+          Subject.find({ is_active: true }),
+        ]);
+
+        const linkedSubjects = transkripMulokSubjects.filter(
+          (ts) => Array.isArray(ts.source_subject_ids) && ts.source_subject_ids.length > 0
+        );
+        if (linkedSubjects.length === 0) {
+          res.status(400).json({
+            error:
+              'Belum ada mapel Muatan Lokal di Mapping Transkrip yang ditautkan ke mapel Mulok aplikasi. Silakan atur tautannya di tab Mapping & Pengaturan.',
+          });
+          return;
+        }
+
+        const internalSubjectMap = new Map(allInternalSubjects.map((s) => [String(s._id), s]));
+        const ops: Parameters<typeof TranskripSemesterGrade.bulkWrite>[0] = [];
+        const touchedStudents = new Set<string>();
+
+        for (const kelas of targetClasses) {
+          const students = await Student.find({ kelas_id: kelas._id, is_active: true });
+          if (students.length === 0) continue;
+          const studentIds = students.map((s) => s._id);
+          const grades = await Grade.find({ period_id: period._id, student_id: { $in: studentIds } });
+          const gradesByStudent = new Map<string, typeof grades>();
+          for (const g of grades) {
+            const sid = String(g.student_id);
+            if (!gradesByStudent.has(sid)) gradesByStudent.set(sid, []);
+            gradesByStudent.get(sid)!.push(g);
+          }
+
+          const resolvedTingkat =
+            [7, 8, 9].includes(Number(req.body?.tingkat)) ? Number(req.body.tingkat) : kelas.tingkat || 9;
+
+          for (const st of students) {
+            const stGrades = gradesByStudent.get(String(st._id)) || [];
+            if (stGrades.length === 0) continue;
+
+            for (const ts of linkedSubjects) {
+              const parentAverages: number[] = [];
+
+              for (const srcId of ts.source_subject_ids) {
+                const parentDoc = internalSubjectMap.get(String(srcId));
+                if (!parentDoc) continue;
+
+                const activeSubs = filterActiveSubMapelForTingkat<ISubSubject>(
+                  parentDoc.sub_mapel || [],
+                  kelas.tingkat
+                );
+                const parentGrades = stGrades.filter((g) => String(g.subject_id) === String(parentDoc._id));
+                if (parentGrades.length === 0) continue;
+
+                if (activeSubs.length > 0) {
+                  const subIdSet = new Set(activeSubs.map((s) => String(s._id)));
+                  const numericVals = parentGrades
+                    .filter(
+                      (g) =>
+                        g.sub_subject_id &&
+                        subIdSet.has(String(g.sub_subject_id)) &&
+                        g.nilai_angka !== null &&
+                        g.nilai_angka !== undefined &&
+                        Number.isFinite(Number(g.nilai_angka))
+                    )
+                    .map((g) => Number(g.nilai_angka));
+                  if (numericVals.length > 0) {
+                    const avgSub = numericVals.reduce((acc, v) => acc + v, 0) / numericVals.length;
+                    parentAverages.push(avgSub);
+                  }
+                } else {
+                  const directVals = parentGrades
+                    .filter(
+                      (g) =>
+                        !g.sub_subject_id &&
+                        g.nilai_angka !== null &&
+                        g.nilai_angka !== undefined &&
+                        Number.isFinite(Number(g.nilai_angka))
+                    )
+                    .map((g) => Number(g.nilai_angka));
+                  if (directVals.length > 0) {
+                    const avgDirect = directVals.reduce((acc, v) => acc + v, 0) / directVals.length;
+                    parentAverages.push(avgDirect);
+                  }
+                }
+              }
+
+              if (parentAverages.length === 0) continue;
+              const finalVal =
+                Math.round((parentAverages.reduce((acc, v) => acc + v, 0) / parentAverages.length) * 100) / 100;
+
+              touchedStudents.add(String(st._id));
+              ops.push({
+                updateOne: {
+                  filter: {
+                    student_id: st._id,
+                    tahun_ajaran: tahunAjaran,
+                    semester,
+                    transkrip_subject_id: ts._id,
+                  },
+                  update: {
+                    $set: {
+                      nisn: st.nisn || '',
+                      nama: st.nama,
+                      tingkat: resolvedTingkat,
+                      kelas_label: kelas.nama_kelas,
+                      nilai: finalVal,
+                      source: 'internal_mulok',
+                      updated_by: req.user?.id ? new mongoose.Types.ObjectId(req.user.id) : null,
+                    },
+                  },
+                  upsert: true,
+                },
+              });
+            }
+          }
+        }
+
+        if (ops.length === 0) {
+          res.status(400).json({
+            error: 'Tidak ditemukan nilai angka Mulok pada periode/kelas yang dipilih.',
+          });
+          return;
+        }
+
+        await TranskripSemesterGrade.bulkWrite(ops);
+        res.json({
+          savedCount: ops.length,
+          matchedStudents: touchedStudents.size,
+          message: `Berhasil menarik ${ops.length} nilai rata-rata Mulok (${touchedStudents.size} murid) untuk TA ${tahunAjaran} ${semester}.`,
+        });
+      } catch (err) {
+        res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal menarik nilai Mulok internal.' });
+      }
+    }
+  );
+
+  router.get('/transkrip/semesters', requireAuth, async (_req: Request, res: Response) => {
+    try {
+      const grouped = await TranskripSemesterGrade.aggregate([
+        {
+          $group: {
+            _id: {
+              tahun_ajaran: '$tahun_ajaran',
+              semester: '$semester',
+              tingkat: '$tingkat',
+              source: '$source',
+            },
+            entryCount: { $sum: 1 },
+            studentIds: { $addToSet: '$student_id' },
+            kelasLabels: { $addToSet: '$kelas_label' },
+            lastUpdated: { $max: '$updatedAt' },
+          },
+        },
+        {
+          $project: {
+            _id: 0,
+            tahun_ajaran: '$_id.tahun_ajaran',
+            semester: '$_id.semester',
+            tingkat: '$_id.tingkat',
+            source: '$_id.source',
+            entryCount: 1,
+            studentCount: { $size: '$studentIds' },
+            kelasLabels: 1,
+            lastUpdated: 1,
+          },
+        },
+        { $sort: { tahun_ajaran: 1, semester: 1, tingkat: 1, source: 1 } },
+      ]);
+      res.json(grouped);
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal memuat riwayat upload semester.' });
+    }
+  });
+
+  router.delete(
+    '/transkrip/semesters',
+    requireAuth,
+    requireRoles('admin', 'kurikulum'),
+    async (req: Request, res: Response) => {
+      try {
+        const tahunAjaran = String(req.query.tahun_ajaran || req.body?.tahun_ajaran || '').trim();
+        const semester = String(req.query.semester || req.body?.semester || '').trim();
+        const tingkat = Number(req.query.tingkat || req.body?.tingkat);
+        const source = String(req.query.source || req.body?.source || '').trim();
+
+        if (!tahunAjaran || !semester || !Number.isFinite(tingkat)) {
+          res.status(400).json({ error: 'Parameter tahun_ajaran, semester, dan tingkat wajib diisi.' });
+          return;
+        }
+        const filter: Record<string, unknown> = { tahun_ajaran: tahunAjaran, semester, tingkat };
+        if (source && ['excel', 'internal_mulok', 'manual'].includes(source)) {
+          filter.source = source;
+        }
+        const result = await TranskripSemesterGrade.deleteMany(filter);
+        res.json({ deletedCount: result.deletedCount });
+      } catch (err) {
+        res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal menghapus data semester.' });
+      }
+    }
+  );
+
+  // Rekap multi-semester + rata-rata akhir transkrip (aktif untuk semua role)
+  router.get('/transkrip/recap', requireAuth, async (req: Request, res: Response) => {
+    try {
+      const kelasId = typeof req.query.kelas_id === 'string' ? req.query.kelas_id : 'ALL';
+      const data = await computeTranskripRecapData({ kelasId });
+      res.json(data);
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal memuat rekap nilai transkrip.' });
+    }
+  });
+
+  async function buildTranskripPayload(kelasId?: string, studentId?: string) {
+    const [settings, recap] = await Promise.all([
+      Setting.findOne(),
+      computeTranskripRecapData({ kelasId, studentId }),
+    ]);
+
+    if (recap.students.length === 0) {
+      throw new Error('Tidak ada murid kelas 9 aktif untuk dicetak pada pilihan ini.');
+    }
+
+    const kepsekName = formatNamaDenganGelar(settings?.nama_kepsek || 'Kepala Sekolah', settings?.gelar_kepsek);
+    const studentsPayload = recap.students.map((st) => ({
+      nama: st.nama,
+      nisn: st.nisn,
+      tempat_lahir: st.tempat_lahir,
+      tanggal_lahir: st.tanggal_lahir,
+      nomor_ijazah: st.nomor_ijazah,
+      kelasNama: st.kelasNama,
+      rows: recap.subjects.map((subj, idx) => ({
+        no: idx + 1,
+        nama_mapel: subj.nama_mapel,
+        nilai: st.subjectAverages[String(subj._id)] ?? null,
+      })),
+      rataRata: st.overallAverage,
+    }));
+
+    const safeName =
+      studentId && recap.students.length === 1
+        ? `Transkrip_${recap.students[0].nama.replace(/[^a-zA-Z0-9_-]/g, '_')}`
+        : kelasId && kelasId !== 'ALL'
+        ? `Transkrip_Kelas_${(recap.students[0]?.kelasNama || '9').replace(/[^a-zA-Z0-9_-]/g, '_')}`
+        : 'Transkrip_Nilai_Semua_Kelas_9';
+
+    return {
+      schoolName: settings?.nama_sekolah || 'SMP IBNU AQIL',
+      npsn: settings?.npsn || '',
+      alamat: settings?.alamat || '',
+      kontak: settings?.kontak || '',
+      akreditasi: settings?.status_akreditasi || '',
+      logoPath: settings?.logo_path || '',
+      kopPath: settings?.kop_path || '',
+      ttdKepsekPath: settings?.ttd_kepsek_path || '',
+      kepsekName,
+      kepsekNip: settings?.nip_kepsek || '',
+      nomorSurat: settings?.transkrip_nomor_surat || '',
+      tanggalKelulusan: settings?.transkrip_tanggal_kelulusan || '',
+      tempatCetak: settings?.transkrip_tempat_cetak || settings?.tempat_cetak || '',
+      tanggalCetak: settings?.transkrip_tanggal_cetak || settings?.titimangsa || '',
+      students: studentsPayload,
+      filenameBase: safeName,
+    };
+  }
+
+  router.post('/transkrip/preview', requireAuth, async (req: Request, res: Response) => {
+    try {
+      const kelasId = typeof req.body?.kelas_id === 'string' ? req.body.kelas_id : 'ALL';
+      const studentId = typeof req.body?.student_id === 'string' && req.body.student_id ? req.body.student_id : undefined;
+      const payload = await buildTranskripPayload(kelasId, studentId);
+      const html = buildTranskripHtml(payload);
+      res.json({ html, filename: `${payload.filenameBase}.pdf`, count: payload.students.length });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Gagal membuat pratinjau transkrip.' });
+    }
+  });
+
+  router.post('/transkrip/generate', requireAuth, async (req: Request, res: Response) => {
+    try {
+      const kelasId = typeof req.body?.kelas_id === 'string' ? req.body.kelas_id : 'ALL';
+      const studentId = typeof req.body?.student_id === 'string' && req.body.student_id ? req.body.student_id : undefined;
+      const payload = await buildTranskripPayload(kelasId, studentId);
+      const { fileId, filename } = await generateTranskripPdfFile(payload);
+      res.json({ fileId, filename, count: payload.students.length });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal membuat file PDF transkrip nilai.' });
     }
   });
 

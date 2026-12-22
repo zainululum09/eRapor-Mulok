@@ -1,6 +1,6 @@
 import ExcelJS from 'exceljs';
 import * as XLSX from 'xlsx';
-import { IAttendance, IClass, IExtracurricular, IGrade, IStudent, ISubject } from './models.js';
+import { IAttendance, IClass, IExtracurricular, IGrade, IStudent, ISubject, ITranskripSubject } from './models.js';
 import { LegerPdfPayload } from './pdf.js';
 import { filterActiveSubMapelForTingkat, roundUpScore } from './utils.js';
 
@@ -1207,3 +1207,477 @@ export function parseOfficialEraporLeger(
     scoresByStudent,
   };
 }
+
+// --- TRANSKRIP NILAI EXCEL HELPERS ---
+
+export async function buildTranskripNomorIjazahTemplate(
+  students: Array<{
+    nisn: string;
+    nis: string;
+    nama: string;
+    kelasNama: string;
+    tempat_lahir?: string;
+    tanggal_lahir?: string;
+    nomor_ijazah?: string;
+  }>
+): Promise<Buffer> {
+  const wb = new ExcelJS.Workbook();
+  wb.creator = 'e-Rapor Transkrip Nilai';
+
+  addInstructionSheet(wb, 'Panduan Import Nomor Ijazah & Tempat Tanggal Lahir (TTL)', [
+    ['1. Sheet Data', 'Isi kolom Tempat Lahir, Tanggal Lahir, dan Nomor Ijazah pada sheet "Data_Ijazah".'],
+    ['2. Pencocokan Murid', 'Sistem mencocokkan murid berdasarkan NISN, lalu NIS, lalu Nama Murid. Jangan ubah kolom NISN/NIS.'],
+    ['3. Format Tanggal Lahir', 'Tulis teks persis seperti yang ingin dicetak pada transkrip, contoh: 30 MARET 2011 atau 30 Maret 2011.'],
+    ['4. Nomor Ijazah', 'Format sebagai teks (contoh: 121202658276560) agar digit panjang tidak berubah menjadi notasi ilmiah.'],
+    ['5. Kolom Kosong', 'Sel yang dikosongkan tidak akan menghapus data lama yang sudah tersimpan.'],
+  ]);
+
+  const ws = wb.addWorksheet('Data_Ijazah');
+  const headers = ['No', 'NISN', 'NIS', 'Nama Murid', 'Kelas', 'Tempat Lahir', 'Tanggal Lahir', 'Nomor Ijazah'];
+  ws.getRow(1).values = headers;
+  ws.getRow(1).height = 26;
+  headers.forEach((_, idx) => {
+    const cell = ws.getRow(1).getCell(idx + 1);
+    cell.font = FONT_HEADER;
+    cell.fill = FILL_EMERALD;
+    cell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
+    cell.border = DARK_BORDER;
+  });
+
+  students.forEach((st, idx) => {
+    const r = idx + 2;
+    const row = ws.getRow(r);
+    row.values = [
+      idx + 1,
+      st.nisn || '',
+      st.nis || '',
+      st.nama || '',
+      st.kelasNama || '',
+      st.tempat_lahir || '',
+      st.tanggal_lahir || '',
+      st.nomor_ijazah || '',
+    ];
+    row.height = 20;
+    for (let c = 1; c <= headers.length; c++) {
+      const cell = row.getCell(c);
+      cell.font = FONT_TAHOMA;
+      cell.border = THIN_BORDER;
+      if (idx % 2 === 1) cell.fill = FILL_STRIPE;
+      cell.alignment = {
+        vertical: 'middle',
+        horizontal: c === 1 || c === 5 ? 'center' : 'left',
+      };
+      if (c === 2 || c === 3 || c === 7 || c === 8) {
+        cell.numFmt = '@';
+      }
+    }
+  });
+
+  ws.columns = [
+    { width: 6 },
+    { width: 15 },
+    { width: 12 },
+    { width: 32 },
+    { width: 10 },
+    { width: 18 },
+    { width: 20 },
+    { width: 24 },
+  ];
+
+  const arrayBuffer = await wb.xlsx.writeBuffer();
+  return Buffer.from(arrayBuffer);
+}
+
+export async function buildTranskripLegerTemplate(params: {
+  tahunAjaran: string;
+  semester: string;
+  tingkat: number;
+  kelasLabel?: string;
+  students: Array<{ nisn: string; nis: string; nama: string; kelasNama: string }>;
+  subjects: Array<{ nama_mapel: string; kategori: 'nasional' | 'mulok' }>;
+}): Promise<Buffer> {
+  const wb = new ExcelJS.Workbook();
+  wb.creator = 'e-Rapor Transkrip Nilai';
+
+  addInstructionSheet(wb, 'Panduan Upload Leger Semester untuk Transkrip Kelas 9', [
+    ['1. Informasi Semester', `TA ${params.tahunAjaran} · Semester ${params.semester} · Tingkat Kelas ${params.tingkat}${params.kelasLabel ? ` · Kelas ${params.kelasLabel}` : ''}`],
+    ['2. Leger TA Sebelumnya', 'Anda dapat mengunggah template ini ATAU langsung mengunggah file Leger eRapor resmi dari TA sebelumnya (Kelas 7/8/9).'],
+    ['3. Pencocokan Murid', 'Sistem otomatis mencocokkan murid aktif Kelas 9 berdasarkan NISN, NIS, atau Nama Murid, meskipun kelas saat naik kelas berubah.'],
+    ['4. Format Nilai', 'Gunakan angka 0–100 (boleh desimal hingga 2 angka, contoh: 78,45 atau 78.45). Nilai kosong akan dilewati.'],
+    ['5. Multi-Sheet', 'Jika file memiliki beberapa sheet kelas sekaligus, sistem otomatis membaca seluruh sheet data.'],
+  ]);
+
+  const sheetTitle = params.kelasLabel
+    ? sanitizeSheetName(`Kelas ${params.kelasLabel}`, new Set(['panduan']))
+    : sanitizeSheetName(`TA_${params.tahunAjaran.replace('/', '-')}_${params.semester}`, new Set(['panduan']));
+  const ws = wb.addWorksheet(sheetTitle);
+
+  ws.mergeCells(1, 1, 1, Math.max(5, 5 + params.subjects.length));
+  const titleCell = ws.getCell(1, 1);
+  titleCell.value = `LEGER NILAI TRANSKRIP — TA ${params.tahunAjaran} SEMESTER ${params.semester.toUpperCase()} (KELAS ${params.tingkat}${params.kelasLabel ? ` / ${params.kelasLabel}` : ''})`;
+  titleCell.font = { name: 'Tahoma', size: 11, bold: true, color: { argb: 'FF0C4A36' } };
+  titleCell.alignment = { vertical: 'middle', horizontal: 'left' };
+  ws.getRow(1).height = 24;
+
+  const headers = ['No', 'NISN', 'NIS', 'Nama Murid', 'Kelas Saat Ini', ...params.subjects.map((s) => s.nama_mapel)];
+  const hdrRow = ws.getRow(3);
+  hdrRow.values = headers;
+  hdrRow.height = 46;
+  headers.forEach((_, idx) => {
+    const cell = hdrRow.getCell(idx + 1);
+    const subj = idx >= 5 ? params.subjects[idx - 5] : null;
+    cell.font = FONT_HEADER;
+    cell.fill = subj ? (subj.kategori === 'mulok' ? FILL_EMERALD_MID : FILL_BLUE) : FILL_EMERALD;
+    cell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
+    cell.border = DARK_BORDER;
+  });
+
+  params.students.forEach((st, idx) => {
+    const r = idx + 4;
+    const row = ws.getRow(r);
+    row.values = [idx + 1, st.nisn || '', st.nis || '', st.nama || '', st.kelasNama || ''];
+    row.height = 20;
+    for (let c = 1; c <= headers.length; c++) {
+      const cell = row.getCell(c);
+      cell.font = FONT_TAHOMA;
+      cell.border = THIN_BORDER;
+      if (idx % 2 === 1) cell.fill = FILL_STRIPE;
+      cell.alignment = {
+        vertical: 'middle',
+        horizontal: c === 1 || c === 5 || c >= 6 ? 'center' : 'left',
+      };
+      if (c === 2 || c === 3) cell.numFmt = '@';
+      if (c >= 6) cell.numFmt = '0.00';
+    }
+  });
+
+  ws.getColumn(1).width = 6;
+  ws.getColumn(2).width = 14;
+  ws.getColumn(3).width = 12;
+  ws.getColumn(4).width = 32;
+  ws.getColumn(5).width = 14;
+  params.subjects.forEach((_, idx) => {
+    ws.getColumn(6 + idx).width = 16;
+  });
+
+  const arrayBuffer = await wb.xlsx.writeBuffer();
+  return Buffer.from(arrayBuffer);
+}
+
+function normalizeMapelKey(raw: string): string {
+  return String(raw ?? '')
+    .toLowerCase()
+    .replace(/['’`]/g, '')
+    .replace(/\([^)]*\)/g, (m) => ` ${m.slice(1, -1)} `)
+    .replace(/[^a-z0-9]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function matchColumnToTranskripSubject(
+  rawHeader: string,
+  subjects: Array<Pick<ITranskripSubject, '_id' | 'nama_mapel' | 'aliases' | 'kategori'>>
+): Pick<ITranskripSubject, '_id' | 'nama_mapel' | 'aliases' | 'kategori'> | undefined {
+  const normHeader = normalizeMapelKey(rawHeader);
+  if (!normHeader) return undefined;
+  const headerCompact = normHeader.replace(/\s+/g, '');
+
+  // Strip common "muatan lokal" prefix for secondary comparison
+  const stripMulokPrefix = (s: string) => s.replace(/^(muatan lokal|mulok)\s+/i, '').trim();
+  const normHeaderStripped = stripMulokPrefix(normHeader);
+
+  // 1. Exact match on nama_mapel or alias (including stripped mulok prefix)
+  for (const subj of subjects) {
+    const candidates = [subj.nama_mapel, ...(Array.isArray(subj.aliases) ? subj.aliases : [])];
+    for (const cand of candidates) {
+      const nc = normalizeMapelKey(cand);
+      if (!nc) continue;
+      if (nc === normHeader || nc.replace(/\s+/g, '') === headerCompact) return subj;
+      if (stripMulokPrefix(nc) === normHeaderStripped && normHeaderStripped.length >= 3) return subj;
+    }
+  }
+
+  // 2. Partial match ONLY for distinctive phrases (>= 6 chars, avoiding generic "bahasa" / "pendidikan")
+  let bestMatch: { subj: Pick<ITranskripSubject, '_id' | 'nama_mapel' | 'aliases' | 'kategori'>; score: number } | undefined;
+  for (const subj of subjects) {
+    const candidates = [subj.nama_mapel, ...(Array.isArray(subj.aliases) ? subj.aliases : [])];
+    for (const cand of candidates) {
+      const nc = stripMulokPrefix(normalizeMapelKey(cand));
+      if (nc.length < 5) continue;
+      if (normHeaderStripped.includes(nc) || (normHeaderStripped.length >= 6 && nc.includes(normHeaderStripped))) {
+        const score = Math.min(nc.length, normHeaderStripped.length);
+        if (!bestMatch || score > bestMatch.score) {
+          bestMatch = { subj, score };
+        }
+      }
+    }
+  }
+
+  return bestMatch?.subj;
+}
+
+export function parseTranskripLegerWorkbook(params: {
+  buffer: Buffer;
+  students: IStudent[];
+  subjects: ITranskripSubject[];
+  preferredSheetName?: string;
+}): {
+  sheetNamesProcessed: string[];
+  matchedStudents: number;
+  totalRows: number;
+  matchedSubjectLabels: Array<{ column: string; transkripSubjectId: string; namaMapel: string }>;
+  unmatchedColumns: string[];
+  unmatchedStudentSamples: string[];
+  entries: Array<{
+    student_id: string;
+    nisn: string;
+    nama: string;
+    kelas_label: string;
+    transkrip_subject_id: string;
+    nilai: number;
+  }>;
+} {
+  const wb = readWorkbookSafe(params.buffer);
+  if (wb.SheetNames.length === 0) {
+    throw new Error('File Excel Leger tidak memiliki sheet.');
+  }
+
+  const ignoreSheetNames = new Set(['panduan', 'petunjuk', 'info', 'readme', 'petunjuk pengisian']);
+  let targetSheets = wb.SheetNames.filter((name) => !ignoreSheetNames.has(name.trim().toLowerCase()));
+  if (params.preferredSheetName) {
+    const normPref = normalizeSheetCompare(params.preferredSheetName);
+    const filtered = targetSheets.filter((name) => normalizeSheetCompare(name).includes(normPref));
+    if (filtered.length > 0) targetSheets = filtered;
+  }
+  if (targetSheets.length === 0) {
+    targetSheets = [wb.SheetNames[0]];
+  }
+
+  const stripLeadingZeros = (v: string) => v.replace(/^0+/, '');
+  const matchedStudentIds = new Set<string>();
+  const matchedColMap = new Map<string, { column: string; transkripSubjectId: string; namaMapel: string }>();
+  const unmatchedColSet = new Set<string>();
+  const unmatchedStudentSamples: string[] = [];
+  const entryMap = new Map<
+    string,
+    { student_id: string; nisn: string; nama: string; kelas_label: string; transkrip_subject_id: string; nilai: number }
+  >();
+  let totalRows = 0;
+  const sheetNamesProcessed: string[] = [];
+
+  const headerKeywordSet = new Set([
+    'no', 'no.', 'nomor', 'nama', 'nama murid', 'nama siswa', 'nama peserta didik', 'nama lengkap',
+    'nisn', 'nis', 'sakit', 'izin', 'ijin', 'alpa', 'alpha', 'ketidakhadiran', 'kehadiran', 'mata pelajaran',
+  ]);
+  const bannerSkipSet = new Set([
+    'mata pelajaran', 'muatan pelajaran', 'mapel', 'muatan nasional', 'muatan lokal', 'mulok',
+    'ketidakhadiran', 'kehadiran', 'absensi', 'nilai rapor', 'nilai', 'rekapitulasi',
+  ]);
+  const skipSet = new Set([
+    'no', 'no.', 'nomor', 'nis', 'nisn', 'nis / nisn', 'nis/nisn', 'nama', 'nama murid', 'nama siswa',
+    'nama peserta didik', 'nama lengkap', 'jk', 'l/p', 'jenis kelamin', 'kelas', 'kelas saat ini', 'rombel',
+    'jumlah', 'jumlah nilai', 'total', 'jml', 'rata-rata', 'rata rata', 'rata2', 'rerata', 'rerata nilai',
+    'nilai rata-rata', 'rank', 'ranking', 'peringkat', 'sakit', 'izin', 'ijin', 'alpa', 'alpha',
+    'tanpa keterangan', 'absen', 'absensi', 'kehadiran', 'ketidakhadiran', 'ket', 'keterangan', 'predikat',
+    'sikap', 'angka', 'deskripsi', 'catatan', 'ranking kelas',
+  ]);
+
+  for (const sheetName of targetSheets) {
+    const ws = wb.Sheets[sheetName];
+    if (!ws) continue;
+    const grid = XLSX.utils.sheet_to_json<Array<unknown>>(ws, { header: 1, defval: '' });
+    if (grid.length < 2) continue;
+
+    let headerRowIdx = -1;
+    for (let r = 0; r < Math.min(25, grid.length); r++) {
+      const rowCells = (grid[r] || []).map((c) =>
+        String(c ?? '').replace(/[\r\n]+/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase()
+      );
+      const hasNameCol = rowCells.some((c) =>
+        ['nama', 'nama murid', 'nama siswa', 'nama peserta didik', 'nama lengkap'].includes(c)
+      );
+      if (hasNameCol && rowCells.filter(Boolean).length >= 3) {
+        headerRowIdx = r;
+        break;
+      }
+    }
+    if (headerRowIdx === -1) continue;
+    sheetNamesProcessed.push(sheetName);
+
+    const detectedClass = extractDetectedClassFromSheet(grid, headerRowIdx) || sheetName;
+    const topHeaderCells = (grid[headerRowIdx] || []).map((c) =>
+      String(c ?? '').replace(/[\r\n]+/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase()
+    );
+    const colIdxNoHint = topHeaderCells.findIndex((c) => ['no', 'no.', 'nomor'].includes(c));
+    const colIdxNamaHint = topHeaderCells.findIndex((c) =>
+      ['nama', 'nama murid', 'nama siswa', 'nama peserta didik', 'nama lengkap'].includes(c)
+    );
+    const colIdxNisnHint = topHeaderCells.findIndex((c) => ['nisn', 'nis / nisn', 'nis/nisn'].includes(c));
+    const colIdxNisHint = topHeaderCells.findIndex((c) => c === 'nis');
+
+    let dataStartRowIdx = headerRowIdx + 1;
+    for (let r = headerRowIdx + 1; r < Math.min(grid.length, headerRowIdx + 12); r++) {
+      const row = grid[r] || [];
+      const namaCell = colIdxNamaHint >= 0 ? String(row[colIdxNamaHint] ?? '').trim() : '';
+      const lowNama = namaCell.toLowerCase();
+      const nisnCell = colIdxNisnHint >= 0 ? String(row[colIdxNisnHint] ?? '').trim() : '';
+      const nisCell = colIdxNisHint >= 0 ? String(row[colIdxNisHint] ?? '').trim() : '';
+      const noCell = colIdxNoHint >= 0 ? String(row[colIdxNoHint] ?? '').trim() : String(row[0] ?? '').trim();
+      if (!namaCell || headerKeywordSet.has(lowNama)) continue;
+      const numericCells = row.filter((v) => {
+        const s = String(v ?? '').replace(',', '.').trim();
+        return s !== '' && !Number.isNaN(Number(s));
+      }).length;
+      const hasNumericNo = /^\d+$/.test(noCell);
+      const hasStudentId =
+        (nisnCell && !headerKeywordSet.has(nisnCell.toLowerCase())) ||
+        (nisCell && !headerKeywordSet.has(nisCell.toLowerCase()));
+      if (hasNumericNo || hasStudentId || numericCells >= 2) {
+        dataStartRowIdx = r;
+        break;
+      }
+    }
+
+    const headerEndRowIdx = Math.max(headerRowIdx, dataStartRowIdx - 1);
+    const merges: XLSX.Range[] = Array.isArray(ws['!merges']) ? (ws['!merges'] as XLSX.Range[]) : [];
+    const isHorizontalBannerCell = (r: number, c: number): boolean =>
+      merges.some((m) => r >= m.s.r && r <= m.e.r && c >= m.s.c && c <= m.e.c && m.e.c > m.s.c);
+
+    let maxCols = 0;
+    for (let r = headerRowIdx; r <= headerEndRowIdx; r++) {
+      maxCols = Math.max(maxCols, (grid[r] || []).length);
+    }
+
+    let colIdxNisn = -1;
+    let colIdxNis = -1;
+    let colIdxNama = -1;
+    const mappedColumns: Array<{ colIndex: number; label: string; subject: ITranskripSubject }> = [];
+
+    for (let colIndex = 0; colIndex < maxCols; colIndex++) {
+      let rawLabel = '';
+      for (let r = headerEndRowIdx; r >= headerRowIdx; r--) {
+        if (isHorizontalBannerCell(r, colIndex)) continue;
+        const candidate = String((grid[r] || [])[colIndex] ?? '')
+          .replace(/[\r\n]+/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim();
+        if (!candidate) continue;
+        if (bannerSkipSet.has(candidate.toLowerCase())) continue;
+        rawLabel = candidate;
+        break;
+      }
+      const low = rawLabel.toLowerCase();
+      if (!low) continue;
+      if (low === 'nisn' || low === 'nis / nisn' || low === 'nis/nisn') {
+        colIdxNisn = colIndex;
+        continue;
+      }
+      if (low === 'nis') {
+        colIdxNis = colIndex;
+        continue;
+      }
+      if (['nama', 'nama murid', 'nama siswa', 'nama peserta didik', 'nama lengkap'].includes(low)) {
+        colIdxNama = colIndex;
+        continue;
+      }
+      if (skipSet.has(low) || low.startsWith('rata') || low.startsWith('jumlah') || low.startsWith('ketidakhadiran')) {
+        continue;
+      }
+
+      const matched = matchColumnToTranskripSubject(rawLabel, params.subjects);
+      if (matched) {
+        const subjDoc = params.subjects.find((s) => String(s._id) === String(matched._id));
+        if (subjDoc) {
+          mappedColumns.push({ colIndex, label: rawLabel, subject: subjDoc });
+          matchedColMap.set(`${rawLabel}__${String(subjDoc._id)}`, {
+            column: rawLabel,
+            transkripSubjectId: String(subjDoc._id),
+            namaMapel: subjDoc.nama_mapel,
+          });
+        }
+      } else {
+        unmatchedColSet.add(rawLabel);
+      }
+    }
+
+    if (mappedColumns.length === 0) continue;
+
+    for (let r = dataStartRowIdx; r < grid.length; r++) {
+      const row = grid[r] || [];
+      const namaRaw = colIdxNama >= 0 ? String(row[colIdxNama] ?? '').replace(/\s+/g, ' ').trim() : '';
+      const nisnRaw = colIdxNisn >= 0 ? String(row[colIdxNisn] ?? '').trim() : '';
+      const nisRaw = colIdxNis >= 0 ? String(row[colIdxNis] ?? '').trim() : '';
+      if (!namaRaw && !nisnRaw && !nisRaw) continue;
+      const lowName = namaRaw.toLowerCase();
+      if (
+        ['jumlah', 'jumlah nilai', 'rata-rata', 'rata rata', 'nilai rata-rata', 'nilai tertinggi', 'nilai terendah', 'tertinggi', 'terendah'].includes(lowName)
+      ) {
+        continue;
+      }
+
+      totalRows++;
+      const nisnNoZero = stripLeadingZeros(nisnRaw);
+      const nisNoZero = stripLeadingZeros(nisRaw);
+
+      const student =
+        (nisnRaw
+          ? params.students.find((s) => {
+              const sNisn = String(s.nisn || '').trim();
+              if (!sNisn) return false;
+              return sNisn === nisnRaw || (nisnNoZero.length >= 6 && stripLeadingZeros(sNisn) === nisnNoZero);
+            })
+          : undefined) ||
+        (nisRaw
+          ? params.students.find((s) => {
+              const sNis = String(s.nis || '').trim();
+              if (!sNis) return false;
+              return sNis === nisRaw || (nisNoZero.length >= 4 && stripLeadingZeros(sNis) === nisNoZero);
+            })
+          : undefined) ||
+        (namaRaw
+          ? params.students.find((s) => String(s.nama || '').trim().replace(/\s+/g, ' ').toLowerCase() === lowName)
+          : undefined);
+
+      if (!student) {
+        if (unmatchedStudentSamples.length < 15 && namaRaw) {
+          unmatchedStudentSamples.push(nisnRaw ? `${namaRaw} (${nisnRaw})` : namaRaw);
+        }
+        continue;
+      }
+      matchedStudentIds.add(String(student._id));
+
+      for (const mc of mappedColumns) {
+        const rawVal = row[mc.colIndex];
+        if (rawVal === '' || rawVal === null || rawVal === undefined || rawVal === '-') continue;
+        const cleaned = String(rawVal).replace(',', '.').trim();
+        const num = Number(cleaned);
+        if (!Number.isFinite(num) || num < 0 || num > 100) continue;
+        const rounded = Math.round(num * 100) / 100;
+        const key = `${String(student._id)}__${String(mc.subject._id)}`;
+        entryMap.set(key, {
+          student_id: String(student._id),
+          nisn: student.nisn || nisnRaw || '',
+          nama: student.nama,
+          kelas_label: detectedClass,
+          transkrip_subject_id: String(mc.subject._id),
+          nilai: rounded,
+        });
+      }
+    }
+  }
+
+  if (sheetNamesProcessed.length === 0) {
+    throw new Error('Tidak ditemukan tabel leger yang valid pada file Excel yang diunggah. Pastikan memuat kolom Nama/NISN dan kolom mata pelajaran.');
+  }
+
+  return {
+    sheetNamesProcessed,
+    matchedStudents: matchedStudentIds.size,
+    totalRows,
+    matchedSubjectLabels: Array.from(matchedColMap.values()),
+    unmatchedColumns: Array.from(unmatchedColSet),
+    unmatchedStudentSamples,
+    entries: Array.from(entryMap.values()),
+  };
+}
+

@@ -89,6 +89,9 @@ export interface IStudent extends Document {
   nis: string;
   nama: string;
   jk: 'L' | 'P';
+  tempat_lahir?: string;
+  tanggal_lahir?: string;
+  nomor_ijazah?: string;
   kelas_id: Types.ObjectId | null;
   dapodik_id?: string;
   is_active: boolean;
@@ -100,6 +103,9 @@ const StudentSchema = new Schema<IStudent>(
     nis: { type: String, default: '', trim: true },
     nama: { type: String, required: true, trim: true },
     jk: { type: String, enum: ['L', 'P'], default: 'L' },
+    tempat_lahir: { type: String, default: '', trim: true },
+    tanggal_lahir: { type: String, default: '', trim: true },
+    nomor_ijazah: { type: String, default: '', trim: true },
     kelas_id: { type: Schema.Types.ObjectId, ref: 'Class', default: null },
     dapodik_id: { type: String, default: '' },
     is_active: { type: Boolean, default: true },
@@ -332,6 +338,10 @@ export interface ISetting extends Document {
   level_options: string[];
   allow_wali_kelas_input_sts: boolean;
   allow_wali_kelas_input_mulok: boolean;
+  transkrip_nomor_surat: string;
+  transkrip_tanggal_kelulusan: string;
+  transkrip_tempat_cetak: string;
+  transkrip_tanggal_cetak: string;
 }
 
 const SettingSchema = new Schema<ISetting>(
@@ -387,6 +397,10 @@ const SettingSchema = new Schema<ISetting>(
     },
     allow_wali_kelas_input_sts: { type: Boolean, default: true },
     allow_wali_kelas_input_mulok: { type: Boolean, default: true },
+    transkrip_nomor_surat: { type: String, default: '', trim: true },
+    transkrip_tanggal_kelulusan: { type: String, default: '', trim: true },
+    transkrip_tempat_cetak: { type: String, default: '', trim: true },
+    transkrip_tanggal_cetak: { type: String, default: '', trim: true },
   },
   { timestamps: true }
 );
@@ -469,6 +483,149 @@ const LoginLogSchema = new Schema<ILoginLog>(
   { timestamps: true }
 );
 
+export interface ITranskripSubject extends Document {
+  nama_mapel: string;
+  kategori: 'nasional' | 'mulok';
+  source_subject_ids: Types.ObjectId[];
+  aliases: string[];
+  urutan: number;
+  is_active: boolean;
+}
+
+const TranskripSubjectSchema = new Schema<ITranskripSubject>(
+  {
+    nama_mapel: { type: String, required: true, trim: true },
+    kategori: { type: String, enum: ['nasional', 'mulok'], default: 'nasional' },
+    source_subject_ids: { type: [{ type: Schema.Types.ObjectId, ref: 'Subject' }], default: [] },
+    aliases: { type: [String], default: [] },
+    urutan: { type: Number, default: 1 },
+    is_active: { type: Boolean, default: true },
+  },
+  { timestamps: true }
+);
+
+export const DEFAULT_TRANSKRIP_SUBJECTS: Array<{
+  nama_mapel: string;
+  kategori: 'nasional' | 'mulok';
+  aliases: string[];
+  urutan: number;
+}> = [
+  {
+    nama_mapel: 'Pendidikan Agama Islam dan Budi Pekerti',
+    kategori: 'nasional',
+    aliases: ['PAI', 'Pendidikan Agama Islam', 'Pend. Agama Islam', 'Agama'],
+    urutan: 1,
+  },
+  {
+    nama_mapel: 'Pendidikan Pancasila dan Kewarganegaraan',
+    kategori: 'nasional',
+    aliases: ['PPKn', 'PKn', 'Pendidikan Pancasila', 'Pend. Pancasila'],
+    urutan: 2,
+  },
+  {
+    nama_mapel: 'Bahasa Indonesia',
+    kategori: 'nasional',
+    aliases: ['B. Indonesia', 'B.Indo', 'BINDO', 'Bhs Indonesia', 'Bhs. Indonesia'],
+    urutan: 3,
+  },
+  {
+    nama_mapel: 'Matematika',
+    kategori: 'nasional',
+    aliases: ['MTK', 'MAT', 'Matematika (Umum)'],
+    urutan: 4,
+  },
+  {
+    nama_mapel: 'Ilmu Pengetahuan Alam',
+    kategori: 'nasional',
+    aliases: ['IPA', 'Ilmu Pengetahuan Alam (IPA)'],
+    urutan: 5,
+  },
+  {
+    nama_mapel: 'Ilmu Pengetahuan Sosial',
+    kategori: 'nasional',
+    aliases: ['IPS', 'Ilmu Pengetahuan Sosial (IPS)'],
+    urutan: 6,
+  },
+  {
+    nama_mapel: 'Bahasa Inggris',
+    kategori: 'nasional',
+    aliases: ['B. Inggris', 'B.Ing', 'BING', 'Bhs Inggris', 'Bhs. Inggris'],
+    urutan: 7,
+  },
+  {
+    nama_mapel: 'Pendidikan Jasmani, Olahraga dan Kesehatan',
+    kategori: 'nasional',
+    aliases: ['PJOK', 'Penjas', 'Penjasorkes', 'Pendidikan Jasmani', 'Pendidikan Jasmani, Olahraga, dan Kesehatan'],
+    urutan: 8,
+  },
+  {
+    nama_mapel: 'Seni dan Budaya',
+    kategori: 'nasional',
+    aliases: ['SBK', 'SBdP', 'Seni Budaya', 'Seni', 'Seni Rupa', 'Seni Musik'],
+    urutan: 9,
+  },
+  {
+    nama_mapel: 'Informatika',
+    kategori: 'nasional',
+    aliases: ['TIK', 'INF', 'Komputer', 'Prakarya'],
+    urutan: 10,
+  },
+  {
+    nama_mapel: 'Muatan Lokal Bahasa Sunda',
+    kategori: 'mulok',
+    aliases: ['Bahasa Sunda', 'B. Sunda', 'Bhs Sunda', 'Bhs. Sunda', 'Sunda'],
+    urutan: 11,
+  },
+  {
+    nama_mapel: "Muatan Lokal Baca Tulis Al-Qur'an",
+    kategori: 'mulok',
+    aliases: ["Baca Tulis Al-Qur'an", 'Baca Tulis Al Quran', 'BTQ', 'BTA', 'Al-Quran', "Al-Qur'an"],
+    urutan: 12,
+  },
+  {
+    nama_mapel: 'Muatan Lokal Pendidikan Keterampilan Keberagamaan (PKKa)',
+    kategori: 'mulok',
+    aliases: ['PKKa', 'PKKA', 'Pendidikan Keterampilan Keberagamaan', 'Keagamaan', 'Mulok PKKa'],
+    urutan: 13,
+  },
+];
+
+export interface ITranskripSemesterGrade extends Document {
+  student_id: Types.ObjectId;
+  nisn: string;
+  nama: string;
+  tahun_ajaran: string;
+  semester: SemesterType;
+  tingkat: number;
+  kelas_label: string;
+  transkrip_subject_id: Types.ObjectId;
+  nilai: number;
+  source: 'excel' | 'internal_mulok' | 'manual';
+  updated_by?: Types.ObjectId | null;
+}
+
+const TranskripSemesterGradeSchema = new Schema<ITranskripSemesterGrade>(
+  {
+    student_id: { type: Schema.Types.ObjectId, ref: 'Student', required: true },
+    nisn: { type: String, default: '', trim: true },
+    nama: { type: String, default: '', trim: true },
+    tahun_ajaran: { type: String, required: true, trim: true },
+    semester: { type: String, enum: ['Ganjil', 'Genap'], required: true },
+    tingkat: { type: Number, required: true, default: 7 },
+    kelas_label: { type: String, default: '', trim: true },
+    transkrip_subject_id: { type: Schema.Types.ObjectId, ref: 'TranskripSubject', required: true },
+    nilai: { type: Number, required: true, min: 0, max: 100 },
+    source: { type: String, enum: ['excel', 'internal_mulok', 'manual'], default: 'excel' },
+    updated_by: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+  },
+  { timestamps: true }
+);
+TranskripSemesterGradeSchema.index(
+  { student_id: 1, tahun_ajaran: 1, semester: 1, transkrip_subject_id: 1 },
+  { unique: true }
+);
+TranskripSemesterGradeSchema.index({ tahun_ajaran: 1, semester: 1, tingkat: 1 });
+
 export const User = mongoose.models.User || mongoose.model<IUser>('User', UserSchema);
 export const Period = mongoose.models.Period || mongoose.model<IPeriod>('Period', PeriodSchema);
 export const ClassModel = mongoose.models.Class || mongoose.model<IClass>('Class', ClassSchema);
@@ -485,5 +642,11 @@ export const EkskulList = mongoose.models.EkskulList || mongoose.model<IEkskulLi
 export const SubSubjectWeight =
   mongoose.models.SubSubjectWeight || mongoose.model<ISubSubjectWeight>('SubSubjectWeight', SubSubjectWeightSchema);
 export const LoginLog = mongoose.models.LoginLog || mongoose.model<ILoginLog>('LoginLog', LoginLogSchema);
+export const TranskripSubject =
+  mongoose.models.TranskripSubject || mongoose.model<ITranskripSubject>('TranskripSubject', TranskripSubjectSchema);
+export const TranskripSemesterGrade =
+  mongoose.models.TranskripSemesterGrade ||
+  mongoose.model<ITranskripSemesterGrade>('TranskripSemesterGrade', TranskripSemesterGradeSchema);
+
 
 

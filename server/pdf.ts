@@ -1445,3 +1445,392 @@ export async function generateLegerPdfFile(payload: LegerPdfPayload): Promise<{
     await browser.close();
   }
 }
+
+export interface TranskripStudentEntry {
+  nama: string;
+  nisn: string;
+  tempat_lahir: string;
+  tanggal_lahir: string;
+  nomor_ijazah: string;
+  kelasNama?: string;
+  rows: Array<{
+    no: number;
+    nama_mapel: string;
+    nilai: number | null;
+  }>;
+  rataRata: number | null;
+}
+
+export interface TranskripRenderPayload {
+  schoolName: string;
+  npsn: string;
+  alamat?: string;
+  kontak?: string;
+  akreditasi?: string;
+  logoPath?: string;
+  kopPath?: string;
+  ttdKepsekPath?: string;
+  kepsekName: string;
+  kepsekNip: string;
+  nomorSurat: string;
+  tanggalKelulusan: string;
+  tempatCetak: string;
+  tanggalCetak: string;
+  students: TranskripStudentEntry[];
+  filenameBase?: string;
+}
+
+function formatTranskripScore(val: number | null | undefined): string {
+  if (val === null || val === undefined || !Number.isFinite(Number(val))) return '-';
+  return Number(val).toFixed(2).replace('.', ',');
+}
+
+export function buildTranskripHtml(payload: TranskripRenderPayload): string {
+  const logoUri = imageToDataUri(payload.logoPath) || defaultPublicLogoDataUri();
+  const kopUri = imageToDataUri(payload.kopPath);
+  const ttdKepsekUri = imageToDataUri(payload.ttdKepsekPath);
+
+  const renderKop = () => {
+    if (kopUri) {
+      return `<div class="kop-banner"><img src="${kopUri}" alt="Kop Sekolah" /></div>`;
+    }
+    return `
+      <div class="kop-header">
+        ${logoUri ? `<img src="${logoUri}" class="kop-logo" alt="Logo" />` : `<div class="kop-logo-box">LOGO</div>`}
+        <div class="kop-text">
+          <div class="kop-school">${escapeHtml(payload.schoolName || 'SMP IBNU AQIL')}</div>
+          <div class="kop-meta">NPSN: ${escapeHtml(payload.npsn || '-')}${
+            payload.akreditasi ? ` &middot; Status: <strong>${escapeHtml(payload.akreditasi)}</strong>` : ''
+          }</div>
+          ${payload.alamat ? `<div class="kop-addr">${escapeHtml(payload.alamat)}</div>` : ''}
+          ${payload.kontak ? `<div class="kop-addr">${escapeHtml(payload.kontak)}</div>` : ''}
+        </div>
+      </div>
+    `;
+  };
+
+  const nipClean = String(payload.kepsekNip || '').trim();
+  const nipLine = nipClean ? `NIP. ${escapeHtml(nipClean)}` : 'NIP.';
+
+  const pagesHtml = payload.students
+    .map((st, pageIdx) => {
+      const ttlParts = [String(st.tempat_lahir || '').trim(), String(st.tanggal_lahir || '').trim()].filter(Boolean);
+      const ttlDisplay = ttlParts.length > 0 ? ttlParts.join(', ').toUpperCase() : '-';
+
+      const gradeRowsHtml = st.rows
+        .map(
+          (row) => `
+          <tr>
+            <td class="col-no">${row.no}.</td>
+            <td class="col-mapel">${escapeHtml(row.nama_mapel)}</td>
+            <td class="col-nilai">${formatTranskripScore(row.nilai)}</td>
+          </tr>`
+        )
+        .join('');
+
+      const isLast = pageIdx === payload.students.length - 1;
+      return `
+      <div class="transkrip-page${isLast ? ' last-page' : ''}">
+        ${renderKop()}
+        <div class="title-block">
+          <div class="doc-title">TRANSKRIP NILAI</div>
+          <div class="doc-number">Nomor : ${escapeHtml(payload.nomorSurat || '-')}</div>
+        </div>
+
+        <table class="identity-table">
+          <tr>
+            <td class="id-label">Satuan Pendidikan</td>
+            <td class="id-sep">:</td>
+            <td class="id-val">${escapeHtml(payload.schoolName || '-')}</td>
+          </tr>
+          <tr>
+            <td class="id-label">Nomor Pokok Sekolah Nasional</td>
+            <td class="id-sep">:</td>
+            <td class="id-val">${escapeHtml(payload.npsn || '-')}</td>
+          </tr>
+          <tr>
+            <td class="id-label">Nama Lengkap</td>
+            <td class="id-sep">:</td>
+            <td class="id-val">${escapeHtml((st.nama || '-').toUpperCase())}</td>
+          </tr>
+          <tr>
+            <td class="id-label">Tempat, Tanggal Lahir</td>
+            <td class="id-sep">:</td>
+            <td class="id-val">${escapeHtml(ttlDisplay)}</td>
+          </tr>
+          <tr>
+            <td class="id-label">Nomor Induk Siswa Nasional</td>
+            <td class="id-sep">:</td>
+            <td class="id-val">${escapeHtml(st.nisn || '-')}</td>
+          </tr>
+          <tr>
+            <td class="id-label">Nomor Ijazah</td>
+            <td class="id-sep">:</td>
+            <td class="id-val">${escapeHtml(st.nomor_ijazah || '-')}</td>
+          </tr>
+          <tr>
+            <td class="id-label">Tanggal Kelulusan</td>
+            <td class="id-sep">:</td>
+            <td class="id-val">${escapeHtml(payload.tanggalKelulusan || '-')}</td>
+          </tr>
+        </table>
+
+        <table class="grades-table">
+          <thead>
+            <tr>
+              <th class="col-no">No.</th>
+              <th class="col-mapel-head">Mata Pelajaran</th>
+              <th class="col-nilai-head">Nilai</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${gradeRowsHtml}
+            <tr class="avg-row">
+              <td colspan="2" class="avg-label">Rata-rata</td>
+              <td class="avg-val">${formatTranskripScore(st.rataRata)}</td>
+            </tr>
+          </tbody>
+        </table>
+
+        <div class="signature-wrap">
+          <div class="signature-box">
+            <div class="sig-date">${escapeHtml(payload.tempatCetak || '-')}, ${escapeHtml(payload.tanggalCetak || '-')}</div>
+            <div class="sig-role">Kepala,</div>
+            <div class="sig-space">
+              ${ttdKepsekUri ? `<img src="${ttdKepsekUri}" class="sig-img" alt="TTD Kepala Sekolah" />` : ''}
+            </div>
+            <div class="sig-name">${escapeHtml(payload.kepsekName || 'Kepala Sekolah')}</div>
+            <div class="sig-nip">${nipLine}</div>
+          </div>
+        </div>
+      </div>`;
+    })
+    .join('');
+
+  return `<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <title>Transkrip Nilai</title>
+  <style>
+    @page { size: A4 portrait; margin: 10mm 16mm 14mm 16mm; }
+    * { box-sizing: border-box; }
+    body {
+      font-family: Tahoma, Arial, Helvetica, sans-serif;
+      font-size: 10.5pt;
+      color: #000000;
+      margin: 0;
+      padding: 0;
+      background: #ffffff;
+    }
+    .transkrip-page {
+      width: 100%;
+      page-break-after: always;
+      padding-bottom: 4mm;
+    }
+    .transkrip-page.last-page {
+      page-break-after: auto;
+    }
+    .kop-banner {
+      width: 100%;
+      margin-bottom: 14px;
+    }
+    .kop-banner img {
+      width: 100%;
+      height: auto;
+      display: block;
+    }
+    .kop-header {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      border-bottom: 3px double #000000;
+      padding-bottom: 10px;
+      margin-bottom: 14px;
+    }
+    .kop-logo {
+      width: 72px;
+      height: 72px;
+      object-fit: contain;
+      flex-shrink: 0;
+    }
+    .kop-logo-box {
+      width: 72px;
+      height: 72px;
+      border: 1px solid #999;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 8pt;
+      color: #666;
+    }
+    .kop-text { flex: 1; text-align: center; }
+    .kop-school { font-size: 16pt; font-weight: 700; letter-spacing: 0.5px; text-transform: uppercase; color: #0c4a36; }
+    .kop-meta { font-size: 9pt; margin-top: 2px; color: #111; }
+    .kop-addr { font-size: 8.5pt; margin-top: 2px; color: #222; }
+    .title-block {
+      text-align: center;
+      margin: 8px 0 18px 0;
+    }
+    .doc-title {
+      font-size: 14.5pt;
+      font-weight: 700;
+      text-decoration: underline;
+      letter-spacing: 0.4px;
+    }
+    .doc-number {
+      font-size: 10.5pt;
+      margin-top: 3px;
+    }
+    .identity-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 0 0 18px 0;
+      font-size: 10.5pt;
+    }
+    .identity-table td {
+      padding: 4px 2px;
+      vertical-align: top;
+      line-height: 1.3;
+    }
+    .id-label { width: 41%; }
+    .id-sep { width: 2.5%; text-align: center; }
+    .id-val { width: 56.5%; }
+    .grades-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 10.2pt;
+      margin-top: 4px;
+    }
+    .grades-table th,
+    .grades-table td {
+      border: 1px solid #000000;
+      padding: 6px 8px;
+      line-height: 1.28;
+    }
+    .grades-table th {
+      font-weight: 700;
+      text-align: center;
+      font-size: 10.5pt;
+      background: #ffffff;
+    }
+    .col-no {
+      width: 8%;
+      text-align: center;
+      font-variant-numeric: tabular-nums;
+    }
+    .col-mapel-head { width: 76%; text-align: center; }
+    .col-nilai-head { width: 16%; text-align: center; }
+    .col-mapel { width: 76%; text-align: left; }
+    .col-nilai {
+      width: 16%;
+      text-align: center;
+      font-variant-numeric: tabular-nums;
+    }
+    .avg-row td {
+      font-weight: 700;
+      padding: 7px 10px;
+    }
+    .avg-label {
+      text-align: right;
+      padding-right: 16px !important;
+    }
+    .avg-val {
+      text-align: center;
+      font-variant-numeric: tabular-nums;
+    }
+    .signature-wrap {
+      margin-top: 26px;
+      width: 100%;
+      display: flex;
+      justify-content: flex-end;
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+    .signature-box {
+      width: 40%;
+      text-align: left;
+      font-size: 10.2pt;
+      line-height: 1.35;
+    }
+    .sig-space {
+      height: 68px;
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+    .sig-img {
+      max-height: 66px;
+      max-width: 170px;
+      object-fit: contain;
+      display: block;
+    }
+    .sig-name {
+      font-weight: 700;
+      text-decoration: underline;
+    }
+    @media screen {
+      body { background: #e2e8f0; padding: 16px; }
+      .transkrip-page {
+        background: #ffffff;
+        max-width: 210mm;
+        min-height: 297mm;
+        margin: 0 auto 16px auto;
+        padding: 12mm 16mm 14mm 16mm;
+        box-shadow: 0 2px 10px rgba(15, 23, 42, 0.14);
+      }
+    }
+    @media print {
+      body { background: #ffffff; padding: 0; }
+      .transkrip-page { box-shadow: none; margin: 0; padding: 0; }
+    }
+  </style>
+</head>
+<body>
+  ${pagesHtml}
+</body>
+</html>`;
+}
+
+export async function generateTranskripPdfFile(payload: TranskripRenderPayload): Promise<{
+  fileId: string;
+  filename: string;
+  filePath: string;
+}> {
+  ensureDirectories();
+  const html = buildTranskripHtml(payload);
+  const executablePath = findChromeExecutable();
+  if (!executablePath) {
+    throw new Error(
+      'Executable Chromium/Chrome tidak ditemukan. Set PUPPETEER_EXECUTABLE_PATH di .env atau instal Chromium.'
+    );
+  }
+
+  const browser = await puppeteer.launch({
+    executablePath,
+    headless: true,
+    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--disable-gpu'],
+  });
+
+  try {
+    const page = await browser.newPage();
+    await page.setContent(html, { waitUntil: 'load' });
+    const fileId = `rapor_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.pdf`;
+    const filePath = path.resolve(TEMP_PDF_DIR, fileId);
+    await page.pdf({
+      path: filePath,
+      format: 'A4',
+      printBackground: true,
+      margin: { top: '10mm', right: '16mm', bottom: '14mm', left: '16mm' },
+    });
+    const safeBase = (payload.filenameBase || 'Transkrip_Nilai_Kelas_9').replace(/[^a-zA-Z0-9_-]/g, '_');
+    return {
+      fileId,
+      filename: `${safeBase}.pdf`,
+      filePath,
+    };
+  } finally {
+    await browser.close();
+  }
+}
+
