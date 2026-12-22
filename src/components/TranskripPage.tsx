@@ -115,6 +115,7 @@ export const TranskripPage: React.FC<TranskripPageProps> = ({ user, activeTab, o
     kategori: 'nasional' as 'nasional' | 'mulok',
     urutan: 1,
     aliasesText: '',
+    tingkat: [] as number[],
     source_subject_ids: [] as string[],
     is_active: true,
   });
@@ -412,6 +413,7 @@ export const TranskripPage: React.FC<TranskripPageProps> = ({ user, activeTab, o
       kategori: 'nasional',
       urutan: subjects.length + 1,
       aliasesText: '',
+      tingkat: [],
       source_subject_ids: [],
       is_active: true,
     });
@@ -425,6 +427,7 @@ export const TranskripPage: React.FC<TranskripPageProps> = ({ user, activeTab, o
       kategori: subj.kategori,
       urutan: subj.urutan,
       aliasesText: (subj.aliases || []).join(', '),
+      tingkat: Array.isArray(subj.tingkat) ? subj.tingkat : [],
       source_subject_ids: getSourceIdList(subj),
       is_active: subj.is_active !== false,
     });
@@ -445,6 +448,7 @@ export const TranskripPage: React.FC<TranskripPageProps> = ({ user, activeTab, o
         .split(',')
         .map((a) => a.trim())
         .filter(Boolean),
+      tingkat: subjectForm.tingkat,
       source_subject_ids: subjectForm.kategori === 'mulok' ? subjectForm.source_subject_ids : [],
       is_active: subjectForm.is_active,
     };
@@ -1189,9 +1193,9 @@ export const TranskripPage: React.FC<TranskripPageProps> = ({ user, activeTab, o
         <div className="bg-white border border-emerald-200 rounded-xl overflow-hidden shadow-xs">
           <div className="px-5 py-4 border-b border-emerald-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
-              <h3 className="text-sm font-bold text-slate-900">Import Nomor Ijazah &amp; Tempat Tanggal Lahir</h3>
+              <h3 className="text-sm font-bold text-slate-900">Nomor Ijazah &amp; Tempat Tanggal Lahir</h3>
               <p className="text-xs text-slate-500 mt-0.5">
-                Unduh template Excel murid kelas 9, isi Nomor Ijazah beserta Tempat/Tanggal Lahir, lalu impor kembali. Anda juga dapat mengedit langsung di tabel.
+                TTL diambil otomatis dari database dan tetap dapat diedit manual di tabel ini. Template Excel tetap menyertakan kolom TTL, namun saat import tidak akan menimpa TTL yang sudah ada di database.
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -1418,7 +1422,7 @@ export const TranskripPage: React.FC<TranskripPageProps> = ({ user, activeTab, o
               <div>
                 <h3 className="text-sm font-bold text-slate-900">Mapping Mata Pelajaran Transkrip</h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Mapping ini <strong>terpisah</strong> dari Rapor STS dan Rapor Mulok. Gunakan kolom Alias untuk mencocokkan nama kolom berbeda dari file Excel TA sebelumnya.
+                  Mapping ini <strong>terpisah</strong> dari Rapor STS dan Rapor Mulok. Transkrip <strong>hanya menampilkan mapel yang berlaku untuk Kelas 9</strong> (kosongkan tingkat untuk berlaku semua tingkat termasuk Kelas 9).
                 </p>
               </div>
               {isAdminOrKurikulum && (
@@ -1450,6 +1454,7 @@ export const TranskripPage: React.FC<TranskripPageProps> = ({ user, activeTab, o
                     <th className="px-3 py-2.5 text-center w-14">Urutan</th>
                     <th className="px-3 py-2.5">Nama Mata Pelajaran di Transkrip</th>
                     <th className="px-3 py-2.5 text-center">Kategori</th>
+                    <th className="px-3 py-2.5 text-center">Tingkat</th>
                     <th className="px-3 py-2.5">Alias Header Excel</th>
                     <th className="px-3 py-2.5">Tautan Mulok Internal</th>
                     <th className="px-3 py-2.5 text-center">Status</th>
@@ -1461,12 +1466,19 @@ export const TranskripPage: React.FC<TranskripPageProps> = ({ user, activeTab, o
                     const linkedNames = (subj.source_subject_ids || [])
                       .map((item) => (typeof item === 'string' ? '' : item.nama_mapel))
                       .filter(Boolean);
+                    const tList = Array.isArray(subj.tingkat) ? subj.tingkat : [];
+                    const appliesTo9 = tList.length === 0 || tList.includes(9);
                     return (
                       <tr key={subj._id} className="hover:bg-emerald-50/40">
                         <td className="px-3 py-2 text-center font-mono-tabular font-semibold">{subj.urutan}</td>
                         <td className="px-3 py-2 font-semibold text-slate-900">{subj.nama_mapel}</td>
                         <td className="px-3 py-2 text-center">
                           {subj.kategori === 'mulok' ? 'Muatan Lokal' : 'Nasional'}
+                        </td>
+                        <td className="px-3 py-2 text-center">
+                          <span className={appliesTo9 ? 'text-slate-700' : 'text-amber-700 font-semibold'}>
+                            {tList.length === 0 ? 'Semua' : `Kelas ${tList.join(', ')}`}
+                          </span>
                         </td>
                         <td className="px-3 py-2 text-slate-600">{(subj.aliases || []).join(', ') || '-'}</td>
                         <td className="px-3 py-2 text-slate-600">
@@ -1570,6 +1582,38 @@ export const TranskripPage: React.FC<TranskripPageProps> = ({ user, activeTab, o
                   className="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg"
                 />
               </label>
+
+              <div>
+                <div className="font-semibold text-slate-700 mb-1.5">
+                  Berlaku untuk Tingkat (kosongkan = Semua Tingkat termasuk Kelas 9)
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {[7, 8, 9].map((lvl) => {
+                    const checked = subjectForm.tingkat.includes(lvl);
+                    return (
+                      <button
+                        key={lvl}
+                        type="button"
+                        onClick={() =>
+                          setSubjectForm((p) => ({
+                            ...p,
+                            tingkat: p.tingkat.includes(lvl)
+                              ? p.tingkat.filter((t) => t !== lvl)
+                              : [...p.tingkat, lvl].sort((a, b) => a - b),
+                          }))
+                        }
+                        className={`px-3 py-1 rounded-lg border font-semibold transition-colors ${
+                          checked
+                            ? 'bg-[#0c4a36] text-white border-[#0c4a36]'
+                            : 'bg-white text-slate-700 border-slate-300 hover:bg-emerald-50'
+                        }`}
+                      >
+                        Kelas {lvl}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
 
               {subjectForm.kategori === 'mulok' && (
                 <div>

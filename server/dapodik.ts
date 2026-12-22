@@ -12,6 +12,8 @@ interface DapodikStudentPayload {
   rombongan_belajar_id?: string;
   nama_rombel?: string;
   tingkat_pendidikan_id?: string | number;
+  tempat_lahir?: string | null;
+  tanggal_lahir?: string | null;
 }
 
 interface DapodikAnggotaRombelPayload {
@@ -802,10 +804,33 @@ export async function pullFromDapodik(options?: {
       const existing =
         studentOrFilter.length > 0 ? await Student.findOne({ $or: studentOrFilter }) : null;
 
+      const rawTempatLahir = cleanStr(s.tempat_lahir);
+      const rawTanggalLahir = cleanStr(s.tanggal_lahir);
+      const formatBirthDateId = (raw: string): string => {
+        if (!raw) return '';
+        const m = raw.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+        if (!m) return raw;
+        const months = [
+          'JANUARI', 'FEBRUARI', 'MARET', 'APRIL', 'MEI', 'JUNI',
+          'JULI', 'AGUSTUS', 'SEPTEMBER', 'OKTOBER', 'NOVEMBER', 'DESEMBER',
+        ];
+        const day = m[3].padStart(2, '0');
+        const monthIdx = Number(m[2]) - 1;
+        const monthName = months[monthIdx] || m[2];
+        return `${day} ${monthName} ${m[1]}`;
+      };
+      const formattedTglLahir = formatBirthDateId(rawTanggalLahir);
+
       if (existing) {
         if (!existing.dapodik_id && pdId) existing.dapodik_id = pdId;
         if (!existing.nis && cleanNis) existing.nis = cleanNis;
         if (!existing.nisn && cleanNisn) existing.nisn = cleanNisn;
+        if (!String(existing.tempat_lahir || '').trim() && rawTempatLahir) {
+          existing.tempat_lahir = rawTempatLahir.toUpperCase();
+        }
+        if (!String(existing.tanggal_lahir || '').trim() && formattedTglLahir) {
+          existing.tanggal_lahir = formattedTglLahir;
+        }
         if (String(existing.kelas_id) !== kelasId) {
           existing.kelas_id = kelasId as unknown as typeof existing.kelas_id;
         }
@@ -817,6 +842,8 @@ export async function pullFromDapodik(options?: {
           nis: cleanNis,
           nama: namaStudent.toUpperCase(),
           jk: cleanStr(s.jenis_kelamin).toUpperCase() === 'P' ? 'P' : 'L',
+          tempat_lahir: rawTempatLahir.toUpperCase(),
+          tanggal_lahir: formattedTglLahir,
           kelas_id: kelasId,
           dapodik_id: pdId,
           is_active: true,

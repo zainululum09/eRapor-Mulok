@@ -488,6 +488,7 @@ export interface ITranskripSubject extends Document {
   kategori: 'nasional' | 'mulok';
   source_subject_ids: Types.ObjectId[];
   aliases: string[];
+  tingkat?: number[];
   urutan: number;
   is_active: boolean;
 }
@@ -498,6 +499,7 @@ const TranskripSubjectSchema = new Schema<ITranskripSubject>(
     kategori: { type: String, enum: ['nasional', 'mulok'], default: 'nasional' },
     source_subject_ids: { type: [{ type: Schema.Types.ObjectId, ref: 'Subject' }], default: [] },
     aliases: { type: [String], default: [] },
+    tingkat: { type: [Number], default: [] },
     urutan: { type: Number, default: 1 },
     is_active: { type: Boolean, default: true },
   },

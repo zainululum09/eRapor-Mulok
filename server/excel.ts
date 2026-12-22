@@ -1225,11 +1225,11 @@ export async function buildTranskripNomorIjazahTemplate(
   wb.creator = 'e-Rapor Transkrip Nilai';
 
   addInstructionSheet(wb, 'Panduan Import Nomor Ijazah & Tempat Tanggal Lahir (TTL)', [
-    ['1. Sheet Data', 'Isi kolom Tempat Lahir, Tanggal Lahir, dan Nomor Ijazah pada sheet "Data_Ijazah".'],
+    ['1. Sheet Data', 'Isi kolom Nomor Ijazah (serta Tempat Lahir / Tanggal Lahir bila masih kosong) pada sheet "Data_Ijazah".'],
     ['2. Pencocokan Murid', 'Sistem mencocokkan murid berdasarkan NISN, lalu NIS, lalu Nama Murid. Jangan ubah kolom NISN/NIS.'],
-    ['3. Format Tanggal Lahir', 'Tulis teks persis seperti yang ingin dicetak pada transkrip, contoh: 30 MARET 2011 atau 30 Maret 2011.'],
-    ['4. Nomor Ijazah', 'Format sebagai teks (contoh: 121202658276560) agar digit panjang tidak berubah menjadi notasi ilmiah.'],
-    ['5. Kolom Kosong', 'Sel yang dikosongkan tidak akan menghapus data lama yang sudah tersimpan.'],
+    ['3. Perlindungan TTL', 'Jika Tempat Lahir atau Tanggal Lahir sudah terisi di database, proses import Excel TIDAK akan menimpa data di database.'],
+    ['4. Format Tanggal Lahir', 'Jika mengisi TTL yang kosong, tulis teks persis seperti yang ingin dicetak, contoh: 30 MARET 2011.'],
+    ['5. Nomor Ijazah', 'Format sebagai teks (contoh: 121202658276560) agar digit panjang tidak berubah menjadi notasi ilmiah.'],
   ]);
 
   const ws = wb.addWorksheet('Data_Ijazah');

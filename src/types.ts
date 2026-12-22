@@ -260,6 +260,7 @@ export interface TranskripSubjectRecord {
   kategori: 'nasional' | 'mulok';
   source_subject_ids: Array<string | { _id: string; nama_mapel: string; is_mulok: boolean }>;
   aliases: string[];
+  tingkat?: number[];
   urutan: number;
   is_active: boolean;
 }

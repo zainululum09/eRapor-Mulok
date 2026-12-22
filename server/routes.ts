@@ -4074,12 +4074,40 @@ Aturan WAJIB:
     totalSubjects: number;
   }
 
+  function isTranskripSubjectForKelas9(
+    ts: { is_active?: boolean; tingkat?: number[]; kategori?: string; source_subject_ids?: unknown[] },
+    internalSubjectMap: Map<string, { sub_mapel?: ISubSubject[] }>
+  ): boolean {
+    if (ts.is_active === false) return false;
+    if (Array.isArray(ts.tingkat) && ts.tingkat.length > 0 && !ts.tingkat.includes(9)) {
+      return false;
+    }
+    if (ts.kategori === 'mulok' && Array.isArray(ts.source_subject_ids) && ts.source_subject_ids.length > 0) {
+      const linkedDocs = ts.source_subject_ids
+        .map((id) => internalSubjectMap.get(String(id)))
+        .filter((d): d is { sub_mapel?: ISubSubject[] } => Boolean(d));
+      if (linkedDocs.length > 0) {
+        const allHaveSubMapel = linkedDocs.every((d) => Array.isArray(d.sub_mapel) && d.sub_mapel.length > 0);
+        if (allHaveSubMapel) {
+          const hasAnyForKelas9 = linkedDocs.some(
+            (d) => filterActiveSubMapelForTingkat<ISubSubject>(d.sub_mapel || [], 9).length > 0
+          );
+          if (!hasAnyForKelas9) return false;
+        }
+      }
+    }
+    return true;
+  }
+
   async function computeTranskripRecapData(opts: { kelasId?: string; studentId?: string } = {}) {
     await ensureDefaultTranskripSubjects();
-    const [kelas9List, subjects] = await Promise.all([
+    const [kelas9List, allActiveSubjects, allInternalSubjects] = await Promise.all([
       ClassModel.find({ is_active: true, tingkat: 9 }).sort({ nama_kelas: 1 }),
       TranskripSubject.find({ is_active: true }).sort({ urutan: 1, nama_mapel: 1 }),
+      Subject.find({ is_active: true }).select('_id sub_mapel'),
     ]);
+    const internalSubjMap = new Map(allInternalSubjects.map((s) => [String(s._id), s]));
+    const subjects = allActiveSubjects.filter((ts) => isTranskripSubjectForKelas9(ts, internalSubjMap));
 
     const kelas9Ids = kelas9List.map((k) => String(k._id));
     const kelasNameMap = new Map(kelas9List.map((k) => [String(k._id), k.nama_kelas]));
@@ -4223,17 +4251,20 @@ Aturan WAJIB:
   router.get('/transkrip/meta', requireAuth, async (_req: Request, res: Response) => {
     try {
       await ensureDefaultTranskripSubjects();
-      const [activePeriod, settings, kelas9List, allClasses, allPeriods, subjectCount, mulokSubjects, totalGradeEntries] =
+      const [activePeriod, settings, kelas9List, allClasses, allPeriods, activeTSubjects, mulokSubjects, totalGradeEntries] =
         await Promise.all([
           Period.findOne({ is_active: true }),
           Setting.findOne(),
           ClassModel.find({ is_active: true, tingkat: 9 }).sort({ nama_kelas: 1 }),
           ClassModel.find({ is_active: true }).sort({ tingkat: 1, nama_kelas: 1 }),
           Period.find().sort({ tahun_ajaran: -1, semester: -1, type: -1 }),
-          TranskripSubject.countDocuments({ is_active: true }),
-          Subject.find({ is_active: true, is_mulok: true }).sort({ urutan: 1, nama_mapel: 1 }).select('_id nama_mapel'),
+          TranskripSubject.find({ is_active: true }),
+          Subject.find({ is_active: true, is_mulok: true }).sort({ urutan: 1, nama_mapel: 1 }).select('_id nama_mapel sub_mapel'),
           TranskripSemesterGrade.countDocuments(),
         ]);
+
+      const mulokMap = new Map(mulokSubjects.map((s) => [String(s._id), s]));
+      const subjectCount = activeTSubjects.filter((ts) => isTranskripSubjectForKelas9(ts, mulokMap)).length;
 
       const kelas9Ids = kelas9List.map((k) => k._id);
       const totalKelas9Students =
@@ -4303,6 +4334,7 @@ Aturan WAJIB:
         const source_subject_ids = Array.isArray(req.body?.source_subject_ids)
           ? req.body.source_subject_ids.filter((id: unknown) => mongoose.isValidObjectId(String(id)))
           : [];
+        const tingkat = sanitizeTingkatList(req.body?.tingkat);
         const is_active = req.body?.is_active !== false;
 
         const created = await TranskripSubject.create({
@@ -4310,6 +4342,7 @@ Aturan WAJIB:
           kategori,
           urutan,
           aliases,
+          tingkat,
           source_subject_ids,
           is_active,
         });
@@ -4347,6 +4380,9 @@ Aturan WAJIB:
                 .split(',')
                 .map((a) => a.trim())
                 .filter(Boolean);
+        }
+        if (req.body?.tingkat !== undefined) {
+          doc.tingkat = sanitizeTingkatList(req.body.tingkat);
         }
         if (Array.isArray(req.body?.source_subject_ids)) {
           doc.source_subject_ids = req.body.source_subject_ids.filter((id: unknown) =>
@@ -4552,6 +4588,7 @@ Aturan WAJIB:
 
         let updatedCount = 0;
         let unmatchedCount = 0;
+        let ttlPreservedTotal = 0;
         const getField = (row: Record<string, unknown>, keys: string[]) => {
           for (const k of Object.keys(row)) {
             const norm = String(k || '').trim().toLowerCase();
@@ -4572,18 +4609,29 @@ Aturan WAJIB:
           const ijazah = getField(row, ['nomor ijazah', 'no ijazah', 'no. ijazah', 'nomor_ijazah', 'no_ijazah', 'ijazah']);
 
           let changed = false;
+          let ttlPreserved = 0;
+          // TTL tidak menimpa data yang sudah ada di database
           if (tempat) {
-            st.tempat_lahir = tempat;
-            changed = true;
+            if (!String(st.tempat_lahir || '').trim()) {
+              st.tempat_lahir = tempat;
+              changed = true;
+            } else if (String(st.tempat_lahir || '').trim().toLowerCase() !== tempat.toLowerCase()) {
+              ttlPreserved++;
+            }
           }
           if (tanggal) {
-            st.tanggal_lahir = tanggal;
-            changed = true;
+            if (!String(st.tanggal_lahir || '').trim()) {
+              st.tanggal_lahir = tanggal;
+              changed = true;
+            } else if (String(st.tanggal_lahir || '').trim().toLowerCase() !== tanggal.toLowerCase()) {
+              ttlPreserved++;
+            }
           }
           if (ijazah) {
             st.nomor_ijazah = ijazah;
             changed = true;
           }
+          if (ttlPreserved > 0) ttlPreservedTotal += ttlPreserved;
           if (changed) {
             await st.save();
             updatedCount++;
@@ -4593,9 +4641,10 @@ Aturan WAJIB:
         res.json({
           updatedCount,
           unmatchedCount,
-          message: `Berhasil memperbarui Nomor Ijazah/TTL untuk ${updatedCount} murid kelas 9${
-            unmatchedCount > 0 ? ` (${unmatchedCount} baris tidak cocok)` : ''
-          }.`,
+          ttlPreservedCount: ttlPreservedTotal,
+          message: `Berhasil memperbarui data untuk ${updatedCount} murid kelas 9${
+            ttlPreservedTotal > 0 ? ` (${ttlPreservedTotal} kolom TTL di database dipertahankan dan tidak ditimpa)` : ''
+          }${unmatchedCount > 0 ? ` (${unmatchedCount} baris tidak cocok)` : ''}.`,
         });
       } catch (err) {
         res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal mengimpor file Excel nomor ijazah.' });
@@ -4618,12 +4667,15 @@ Aturan WAJIB:
       const allowedIds = kelas9List.map((k) => String(k._id));
       const filterIds = kelasId && kelasId !== 'ALL' ? allowedIds.filter((id) => id === kelasId) : allowedIds;
 
-      const [students, subjects] = await Promise.all([
+      const [students, rawSubjects, internalSubjects] = await Promise.all([
         filterIds.length > 0
           ? Student.find({ is_active: true, kelas_id: { $in: filterIds } }).sort({ nama: 1 })
           : Promise.resolve([]),
         TranskripSubject.find({ is_active: true }).sort({ urutan: 1, nama_mapel: 1 }),
+        Subject.find({ is_active: true }).select('_id sub_mapel'),
       ]);
+      const internalSubjMap = new Map(internalSubjects.map((s) => [String(s._id), s]));
+      const subjects = rawSubjects.filter((ts) => isTranskripSubjectForKelas9(ts, internalSubjMap));
 
       const buffer = await buildTranskripLegerTemplate({
         tahunAjaran,
@@ -4778,18 +4830,20 @@ Aturan WAJIB:
           Subject.find({ is_active: true }),
         ]);
 
+        const internalSubjectMap = new Map(allInternalSubjects.map((s) => [String(s._id), s]));
         const linkedSubjects = transkripMulokSubjects.filter(
-          (ts) => Array.isArray(ts.source_subject_ids) && ts.source_subject_ids.length > 0
+          (ts) =>
+            isTranskripSubjectForKelas9(ts, internalSubjectMap) &&
+            Array.isArray(ts.source_subject_ids) &&
+            ts.source_subject_ids.length > 0
         );
         if (linkedSubjects.length === 0) {
           res.status(400).json({
             error:
-              'Belum ada mapel Muatan Lokal di Mapping Transkrip yang ditautkan ke mapel Mulok aplikasi. Silakan atur tautannya di tab Mapping & Pengaturan.',
+              'Belum ada mapel Muatan Lokal berlaku untuk Kelas 9 di Mapping Transkrip yang ditautkan ke mapel Mulok aplikasi.',
           });
           return;
         }
-
-        const internalSubjectMap = new Map(allInternalSubjects.map((s) => [String(s._id), s]));
         const ops: Parameters<typeof TranskripSemesterGrade.bulkWrite>[0] = [];
         const touchedStudents = new Set<string>();
 
