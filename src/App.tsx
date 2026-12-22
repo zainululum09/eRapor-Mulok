@@ -240,6 +240,7 @@ export default function App() {
     return [
       { id: 'beranda', label: 'Beranda', section: 'Utama', icon: Home, visible: true },
       { id: 'transkrip-cetak', label: 'Cetak Transkrip', section: 'Transkrip Nilai', icon: FileText, visible: isAsasActive },
+      { id: 'transkrip-cetak-detail', label: 'Cetak Transkrip Detail', section: 'Transkrip Nilai', icon: Layers, visible: isAsasActive },
       { id: 'transkrip-rekap', label: 'Rekap Nilai Semester', section: 'Transkrip Nilai', icon: FileSpreadsheet, visible: isAsasActive },
       { id: 'transkrip-upload', label: 'Upload Leger Semester', section: 'Transkrip Nilai', icon: Upload, visible: isAsasActive },
       { id: 'transkrip-ijazah', label: 'Nomor Ijazah & TTL', section: 'Transkrip Nilai', icon: BookOpen, visible: isAsasActive },
@@ -349,6 +350,7 @@ export default function App() {
         return <PrintReportPage user={user} onNotify={notify} />;
       case 'transkrip-nilai':
       case 'transkrip-cetak':
+      case 'transkrip-cetak-detail':
       case 'transkrip-rekap':
       case 'transkrip-upload':
       case 'transkrip-ijazah':
@@ -356,6 +358,7 @@ export default function App() {
         const tabMap: Record<string, TranskripTabId> = {
           'transkrip-nilai': 'cetak',
           'transkrip-cetak': 'cetak',
+          'transkrip-cetak-detail': 'cetak-detail',
           'transkrip-rekap': 'rekap',
           'transkrip-upload': 'upload',
           'transkrip-ijazah': 'ijazah',

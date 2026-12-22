@@ -39,7 +39,7 @@ import {
 } from '../types';
 import { askConfirm, hideLoading, reportError, reportSuccess, showLoading } from '../utils/notify';
 
-export type TranskripTabId = 'cetak' | 'rekap' | 'upload' | 'ijazah' | 'mapping';
+export type TranskripTabId = 'cetak' | 'cetak-detail' | 'rekap' | 'upload' | 'ijazah' | 'mapping';
 
 interface TranskripPageProps {
   user: AuthUser;
@@ -59,6 +59,8 @@ function getSourceIdList(subj: TranskripSubjectRecord): string[] {
 export const TranskripPage: React.FC<TranskripPageProps> = ({ user, activeTab, onNotify }) => {
   const isAdminOrKurikulum = user.role === 'admin' || user.role === 'kurikulum';
   const canEditData = isAdminOrKurikulum || user.role === 'wali_kelas';
+  const isCetakView = activeTab === 'cetak' || activeTab === 'cetak-detail';
+  const printLayout: 'summary' | 'detail' = activeTab === 'cetak-detail' ? 'detail' : 'summary';
 
   const [meta, setMeta] = useState<TranskripMetaResponse | null>(null);
   const [recap, setRecap] = useState<TranskripRecapResponse | null>(null);
@@ -76,6 +78,7 @@ export const TranskripPage: React.FC<TranskripPageProps> = ({ user, activeTab, o
   const [previewHtml, setPreviewHtml] = useState('');
   const [previewTitle, setPreviewTitle] = useState('');
   const [previewStudentId, setPreviewStudentId] = useState<string>('');
+  const [previewLayout, setPreviewLayout] = useState<'summary' | 'detail'>('summary');
   const [margins, setMargins] = useState({ top: 10, right: 16, bottom: 14, left: 16 });
   const [savingMargins, setSavingMargins] = useState(false);
   const [exportingBulk, setExportingBulk] = useState(false);
@@ -267,8 +270,17 @@ export const TranskripPage: React.FC<TranskripPageProps> = ({ user, activeTab, o
     }
   };
 
-  const handlePreview = async (studentId?: string, label?: string) => {
-    showLoading('Menyiapkan pratinjau transkrip...');
+  const handlePreview = async (
+    studentId?: string,
+    label?: string,
+    overrideLayout?: 'summary' | 'detail'
+  ) => {
+    const chosenLayout = overrideLayout || printLayout;
+    showLoading(
+      chosenLayout === 'detail'
+        ? 'Menyiapkan pratinjau transkrip detail per semester...'
+        : 'Menyiapkan pratinjau transkrip...'
+    );
     try {
       const res = await apiRequest<{ html: string; filename: string; count: number }>('/api/transkrip/preview', {
         method: 'POST',
@@ -276,11 +288,22 @@ export const TranskripPage: React.FC<TranskripPageProps> = ({ user, activeTab, o
           kelas_id: selectedKelasId,
           student_id: studentId || '',
           margins,
+          layout: chosenLayout,
         }),
       });
       setPreviewHtml(res.html);
       setPreviewStudentId(studentId || '');
-      setPreviewTitle(label || (studentId ? 'Pratinjau Transkrip' : `Pratinjau Massal (${res.count} murid)`));
+      setPreviewLayout(chosenLayout);
+      setPreviewTitle(
+        label ||
+          (studentId
+            ? chosenLayout === 'detail'
+              ? 'Pratinjau Transkrip Detail'
+              : 'Pratinjau Transkrip'
+            : chosenLayout === 'detail'
+            ? `Pratinjau Massal Detail (${res.count} murid)`
+            : `Pratinjau Massal (${res.count} murid)`)
+      );
     } catch (err) {
       reportError('Gagal Pratinjau', err instanceof Error ? err.message : 'Gagal membuat pratinjau transkrip.');
     } finally {
@@ -288,10 +311,19 @@ export const TranskripPage: React.FC<TranskripPageProps> = ({ user, activeTab, o
     }
   };
 
-  const handleDownloadPdf = async (studentId?: string) => {
+  const handleDownloadPdf = async (studentId?: string, overrideLayout?: 'summary' | 'detail') => {
+    const chosenLayout = overrideLayout || printLayout;
     if (!studentId && exportingBulk) return;
     if (!studentId) setExportingBulk(true);
-    showLoading(studentId ? 'Membuat PDF transkrip murid...' : 'Membuat PDF transkrip massal...');
+    showLoading(
+      studentId
+        ? chosenLayout === 'detail'
+          ? 'Membuat PDF transkrip detail murid...'
+          : 'Membuat PDF transkrip murid...'
+        : chosenLayout === 'detail'
+        ? 'Membuat PDF transkrip detail massal...'
+        : 'Membuat PDF transkrip massal...'
+    );
     try {
       const res = await apiRequest<{ fileId: string; filename: string; count: number }>('/api/transkrip/generate', {
         method: 'POST',
@@ -299,6 +331,7 @@ export const TranskripPage: React.FC<TranskripPageProps> = ({ user, activeTab, o
           kelas_id: selectedKelasId,
           student_id: studentId || '',
           margins,
+          layout: chosenLayout,
         }),
       });
       await downloadAuthenticatedPdf(res.fileId, res.filename, false);
@@ -316,10 +349,15 @@ export const TranskripPage: React.FC<TranskripPageProps> = ({ user, activeTab, o
     }
   };
 
-  const handleDownloadZip = async () => {
+  const handleDownloadZip = async (overrideLayout?: 'summary' | 'detail') => {
+    const chosenLayout = overrideLayout || printLayout;
     if (exportingBulk) return;
     setExportingBulk(true);
-    showLoading('Membuat file ZIP berisi PDF transkrip per murid...');
+    showLoading(
+      chosenLayout === 'detail'
+        ? 'Membuat file ZIP berisi PDF transkrip detail per murid...'
+        : 'Membuat file ZIP berisi PDF transkrip per murid...'
+    );
     try {
       const res = await apiRequest<{ fileId: string; filename: string; count: number }>(
         '/api/transkrip/generate-zip',
@@ -328,6 +366,7 @@ export const TranskripPage: React.FC<TranskripPageProps> = ({ user, activeTab, o
           body: JSON.stringify({
             kelas_id: selectedKelasId,
             margins,
+            layout: chosenLayout,
           }),
         }
       );
@@ -704,8 +743,8 @@ export const TranskripPage: React.FC<TranskripPageProps> = ({ user, activeTab, o
         </div>
       </div>
 
-      {/* Filter Kelas 9 Bar (shared for Cetak, Rekap, Ijazah) */}
-      {(activeTab === 'cetak' || activeTab === 'rekap' || activeTab === 'ijazah') && (
+      {/* Filter Kelas 9 Bar (shared for Cetak, Cetak Detail, Rekap, Ijazah) */}
+      {(isCetakView || activeTab === 'rekap' || activeTab === 'ijazah') && (
         <div className="bg-white border border-emerald-200 rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-3">
             <label className="text-xs font-semibold text-slate-700">
@@ -750,14 +789,21 @@ export const TranskripPage: React.FC<TranskripPageProps> = ({ user, activeTab, o
         </div>
       )}
 
-      {/* TAB 1: CETAK TRANSKRIP */}
-      {activeTab === 'cetak' && (
+      {/* TAB 1: CETAK TRANSKRIP (RINGKAS / DETAIL PER SEMESTER) */}
+      {isCetakView && (
         <div className="space-y-4">
           <div className="bg-white border border-emerald-200 rounded-xl overflow-hidden shadow-xs">
             <div className="px-5 py-4 border-b border-emerald-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
-                <h3 className="text-sm font-bold text-slate-900">Daftar Murid Kelas 9</h3>
+                <h3 className="text-sm font-bold text-slate-900">
+                  {activeTab === 'cetak-detail'
+                    ? 'Daftar Murid Kelas 9 — Transkrip Detail (Semester I–VI)'
+                    : 'Daftar Murid Kelas 9 — Transkrip Ringkas'}
+                </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
+                  {activeTab === 'cetak-detail'
+                    ? 'Menampilkan nilai setiap semester (I s.d. VI) beserta Nilai Rata-Rata per mata pelajaran. '
+                    : ''}
                   Nomor Surat: <strong>{meta?.settings.transkrip_nomor_surat || '(belum diatur)'}</strong> · Tanggal Kelulusan:{' '}
                   <strong>{meta?.settings.transkrip_tanggal_kelulusan || '(belum diatur)'}</strong>
                 </p>
@@ -766,7 +812,14 @@ export const TranskripPage: React.FC<TranskripPageProps> = ({ user, activeTab, o
                 <button
                   type="button"
                   disabled={filteredStudents.length === 0}
-                  onClick={() => handlePreview(undefined, 'Pratinjau Transkrip Massal')}
+                  onClick={() =>
+                    handlePreview(
+                      undefined,
+                      activeTab === 'cetak-detail'
+                        ? 'Pratinjau Transkrip Detail Massal'
+                        : 'Pratinjau Transkrip Massal'
+                    )
+                  }
                   className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border border-emerald-300 bg-emerald-50 text-[#0c4a36] hover:bg-emerald-100 disabled:opacity-50"
                 >
                   <Eye className="w-3.5 h-3.5" />
@@ -878,7 +931,14 @@ export const TranskripPage: React.FC<TranskripPageProps> = ({ user, activeTab, o
                             <div className="inline-flex items-center gap-1.5">
                               <button
                                 type="button"
-                                onClick={() => handlePreview(st._id, `Transkrip — ${st.nama}`)}
+                                onClick={() =>
+                                  handlePreview(
+                                    st._id,
+                                    activeTab === 'cetak-detail'
+                                      ? `Transkrip Detail — ${st.nama}`
+                                      : `Transkrip — ${st.nama}`
+                                  )
+                                }
                                 className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-emerald-300 bg-emerald-50 text-[#0c4a36] hover:bg-emerald-100 font-semibold"
                               >
                                 <Eye className="w-3 h-3" />
@@ -1030,14 +1090,24 @@ export const TranskripPage: React.FC<TranskripPageProps> = ({ user, activeTab, o
                   </select>
                 </label>
                 {detailStudent && (
-                  <button
-                    type="button"
-                    onClick={() => handlePreview(detailStudent._id, `Transkrip — ${detailStudent.nama}`)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-[#0c4a36] text-white hover:bg-[#083828]"
-                  >
-                    <Eye className="w-3.5 h-3.5" />
-                    Pratinjau Transkrip Murid Ini
-                  </button>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handlePreview(detailStudent._id, `Transkrip — ${detailStudent.nama}`, 'summary')}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-emerald-300 bg-emerald-50 text-[#0c4a36] hover:bg-emerald-100"
+                    >
+                      <Eye className="w-3.5 h-3.5" />
+                      Pratinjau Ringkas
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handlePreview(detailStudent._id, `Transkrip Detail — ${detailStudent.nama}`, 'detail')}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-[#0c4a36] text-white hover:bg-[#083828]"
+                    >
+                      <Layers className="w-3.5 h-3.5" />
+                      Pratinjau Detail Semester
+                    </button>
+                  </div>
                 )}
               </div>
 
@@ -1211,7 +1281,28 @@ export const TranskripPage: React.FC<TranskripPageProps> = ({ user, activeTab, o
                   className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border border-emerald-300 bg-emerald-50 text-[#0c4a36] hover:bg-emerald-100"
                 >
                   <Download className="w-3.5 h-3.5" />
-                  Unduh Template Excel
+                  Template Per Semester
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const baseTa = uploadBaseTaKelas9.trim() || meta?.activePeriod?.tahun_ajaran || '2026/2027';
+                    const qs = new URLSearchParams({
+                      base_ta_kelas_9: baseTa,
+                      kelas_id: selectedKelasId,
+                      kelas_label: uploadKelasLabel.trim(),
+                    });
+                    downloadWithAuth(
+                      `/api/transkrip/leger-all-template?${qs.toString()}`,
+                      `Template_Leger_6_Semester_${baseTa.replace(/[^a-zA-Z0-9_-]/g, '-')}.xlsx`
+                    ).catch((err) =>
+                      onNotify(err instanceof Error ? err.message : 'Gagal mengunduh template 6 semester.', true)
+                    );
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border border-sky-300 bg-sky-50 text-sky-900 hover:bg-sky-100"
+                >
+                  <FileSpreadsheet className="w-3.5 h-3.5" />
+                  Template 6 Semester
                 </button>
                 {canEditData && (
                   <>
@@ -2208,7 +2299,7 @@ export const TranskripPage: React.FC<TranskripPageProps> = ({ user, activeTab, o
               </button>
               <button
                 type="button"
-                onClick={() => handleDownloadPdf(previewStudentId || undefined)}
+                onClick={() => handleDownloadPdf(previewStudentId || undefined, previewLayout)}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-[#0c4a36] text-white hover:bg-[#083828]"
               >
                 <Download className="w-3.5 h-3.5" />

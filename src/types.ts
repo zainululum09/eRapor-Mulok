@@ -289,6 +289,7 @@ export interface TranskripRecapStudent {
   tanggal_lahir: string;
   nomor_ijazah: string;
   semesterValues: Record<string, Record<string, number>>;
+  slotValues?: Record<string, Array<number | null>>;
   subjectAverages: Record<string, number | null>;
   overallAverage: number | null;
   filledSemesterCount: number;

@@ -1476,6 +1476,7 @@ export interface TranskripStudentEntry {
     no: number;
     nama_mapel: string;
     nilai: number | null;
+    semesterScores?: Array<number | null>;
   }>;
   rataRata: number | null;
 }
@@ -1497,6 +1498,7 @@ export interface TranskripRenderPayload {
   tanggalCetak: string;
   students: TranskripStudentEntry[];
   filenameBase?: string;
+  layout?: 'summary' | 'detail';
   margins?: {
     top?: number;
     right?: number;
@@ -1508,6 +1510,13 @@ export interface TranskripRenderPayload {
 function formatTranskripScore(val: number | null | undefined): string {
   if (val === null || val === undefined || !Number.isFinite(Number(val))) return '-';
   return Number(val).toFixed(2).replace('.', ',');
+}
+
+function formatTranskripSemesterCell(val: number | null | undefined): string {
+  if (val === null || val === undefined || !Number.isFinite(Number(val))) return '-';
+  const num = Number(val);
+  if (Math.abs(num - Math.round(num)) < 0.005) return String(Math.round(num));
+  return num.toFixed(2).replace(/0$/, '').replace('.', ',');
 }
 
 function resolveTranskripMargins(margins?: TranskripRenderPayload['margins']) {
@@ -1552,6 +1561,7 @@ export function buildTranskripHtml(
     `;
   };
 
+  const isDetailLayout = payload.layout === 'detail';
   const nipClean = String(payload.kepsekNip || '').trim();
   const nipLine = nipClean ? `NIP. ${escapeHtml(nipClean)}` : 'NIP.';
 
@@ -1560,23 +1570,82 @@ export function buildTranskripHtml(
       const ttlParts = [String(st.tempat_lahir || '').trim(), String(st.tanggal_lahir || '').trim()].filter(Boolean);
       const ttlDisplay = ttlParts.length > 0 ? ttlParts.join(', ').toUpperCase() : '-';
 
-      const gradeRowsHtml = st.rows
-        .map(
-          (row) => `
-          <tr>
-            <td class="col-no">${row.no}.</td>
-            <td class="col-mapel">${escapeHtml(row.nama_mapel)}</td>
-            <td class="col-nilai">${formatTranskripScore(row.nilai)}</td>
-          </tr>`
-        )
-        .join('');
+      const tableHtml = isDetailLayout
+        ? `
+        <table class="grades-table grades-table-detail">
+          <thead>
+            <tr>
+              <th rowspan="2" class="col-no-d">No.</th>
+              <th rowspan="2" class="col-mapel-d">Mata Pelajaran</th>
+              <th colspan="6" class="col-smt-group">Nilai Semester</th>
+              <th rowspan="2" class="col-avg-d">Nilai<br/>Rata-Rata</th>
+            </tr>
+            <tr>
+              <th class="col-smt">I</th>
+              <th class="col-smt">II</th>
+              <th class="col-smt">III</th>
+              <th class="col-smt">IV</th>
+              <th class="col-smt">V</th>
+              <th class="col-smt">VI</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${st.rows
+              .map((row) => {
+                const slots = row.semesterScores || [null, null, null, null, null, null];
+                return `
+            <tr>
+              <td class="col-no-d">${row.no}.</td>
+              <td class="col-mapel-d-body">${escapeHtml(row.nama_mapel)}</td>
+              <td class="col-smt-val">${formatTranskripSemesterCell(slots[0])}</td>
+              <td class="col-smt-val">${formatTranskripSemesterCell(slots[1])}</td>
+              <td class="col-smt-val">${formatTranskripSemesterCell(slots[2])}</td>
+              <td class="col-smt-val">${formatTranskripSemesterCell(slots[3])}</td>
+              <td class="col-smt-val">${formatTranskripSemesterCell(slots[4])}</td>
+              <td class="col-smt-val">${formatTranskripSemesterCell(slots[5])}</td>
+              <td class="col-avg-d-val"><strong>${formatTranskripScore(row.nilai)}</strong></td>
+            </tr>`;
+              })
+              .join('')}
+            <tr class="avg-row">
+              <td colspan="8" class="avg-label">Rata-rata</td>
+              <td class="avg-val">${formatTranskripScore(st.rataRata)}</td>
+            </tr>
+          </tbody>
+        </table>`
+        : `
+        <table class="grades-table">
+          <thead>
+            <tr>
+              <th class="col-no">No.</th>
+              <th class="col-mapel-head">Mata Pelajaran</th>
+              <th class="col-nilai-head">Nilai</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${st.rows
+              .map(
+                (row) => `
+            <tr>
+              <td class="col-no">${row.no}.</td>
+              <td class="col-mapel">${escapeHtml(row.nama_mapel)}</td>
+              <td class="col-nilai">${formatTranskripScore(row.nilai)}</td>
+            </tr>`
+              )
+              .join('')}
+            <tr class="avg-row">
+              <td colspan="2" class="avg-label">Rata-rata</td>
+              <td class="avg-val">${formatTranskripScore(st.rataRata)}</td>
+            </tr>
+          </tbody>
+        </table>`;
 
       const isLast = pageIdx === payload.students.length - 1;
       return `
       <div class="transkrip-page${isLast ? ' last-page' : ''}">
         ${renderKop()}
         <div class="title-block">
-          <div class="doc-title">TRANSKRIP NILAI</div>
+          <div class="doc-title${isDetailLayout ? ' doc-title-detail' : ''}">TRANSKRIP NILAI</div>
           <div class="doc-number">Nomor : ${escapeHtml(payload.nomorSurat || '-')}</div>
         </div>
 
@@ -1618,22 +1687,7 @@ export function buildTranskripHtml(
           </tr>
         </table>
 
-        <table class="grades-table">
-          <thead>
-            <tr>
-              <th class="col-no">No.</th>
-              <th class="col-mapel-head">Mata Pelajaran</th>
-              <th class="col-nilai-head">Nilai</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${gradeRowsHtml}
-            <tr class="avg-row">
-              <td colspan="2" class="avg-label">Rata-rata</td>
-              <td class="avg-val">${formatTranskripScore(st.rataRata)}</td>
-            </tr>
-          </tbody>
-        </table>
+        ${tableHtml}
 
         <div class="signature-wrap">
           <div class="signature-box">
@@ -1721,6 +1775,9 @@ export function buildTranskripHtml(
       text-decoration: underline;
       letter-spacing: 0.4px;
     }
+    .doc-title-detail {
+      text-decoration: none;
+    }
     .doc-number {
       font-size: 10.5pt;
       margin-top: 3px;
@@ -1756,6 +1813,43 @@ export function buildTranskripHtml(
       text-align: center;
       font-size: 10.5pt;
       background: #ffffff;
+    }
+    .grades-table-detail th,
+    .grades-table-detail td {
+      padding: 5.5px 5px;
+      font-size: 9.8pt;
+    }
+    .col-no-d {
+      width: 6%;
+      text-align: center;
+      font-variant-numeric: tabular-nums;
+    }
+    .col-mapel-d {
+      width: 34%;
+      text-align: center;
+    }
+    .col-mapel-d-body {
+      width: 34%;
+      text-align: left;
+      padding-left: 7px !important;
+    }
+    .col-smt-group {
+      text-align: center;
+    }
+    .col-smt,
+    .col-smt-val {
+      width: 7.5%;
+      text-align: center;
+      font-variant-numeric: tabular-nums;
+    }
+    .col-avg-d {
+      width: 15%;
+      text-align: center;
+    }
+    .col-avg-d-val {
+      width: 15%;
+      text-align: center;
+      font-variant-numeric: tabular-nums;
     }
     .col-no {
       width: 8%;

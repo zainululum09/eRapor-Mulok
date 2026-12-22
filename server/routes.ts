@@ -66,6 +66,7 @@ import {
   buildGradesExcelWorkbook,
   buildHomeroomEkskulExcelWorkbook,
   buildLegerExcelWorkbook,
+  buildTranskripAllSemestersTemplate,
   buildTranskripLegerTemplate,
   buildTranskripNomorIjazahTemplate,
   inspectTranskripLegerWorkbook,
@@ -4074,6 +4075,7 @@ Aturan WAJIB:
     tanggal_lahir: string;
     nomor_ijazah: string;
     semesterValues: Record<string, Record<string, number>>;
+    slotValues: Record<string, Array<number | null>>;
     subjectAverages: Record<string, number | null>;
     overallAverage: number | null;
     filledSemesterCount: number;
@@ -4198,6 +4200,8 @@ Aturan WAJIB:
       const sid = String(st._id);
       const stGrades = gradesByStudent.get(sid) || [];
       const semesterValues: Record<string, Record<string, number>> = {};
+      const slotValues: Record<string, Array<number | null>> = {};
+      const slotYearTracker: Record<string, string[]> = {};
       const subjectBuckets = new Map<string, number[]>();
 
       for (const g of stGrades) {
@@ -4207,6 +4211,18 @@ Aturan WAJIB:
         semesterValues[semKey][subjId] = g.nilai;
         if (!subjectBuckets.has(subjId)) subjectBuckets.set(subjId, []);
         subjectBuckets.get(subjId)!.push(g.nilai);
+
+        if (g.tingkat >= 7 && g.tingkat <= 9) {
+          const slotIdx = (g.tingkat - 7) * 2 + (g.semester === 'Genap' ? 1 : 0);
+          if (!slotValues[subjId]) {
+            slotValues[subjId] = [null, null, null, null, null, null];
+            slotYearTracker[subjId] = ['', '', '', '', '', ''];
+          }
+          if (!slotYearTracker[subjId][slotIdx] || g.tahun_ajaran.localeCompare(slotYearTracker[subjId][slotIdx]) >= 0) {
+            slotValues[subjId][slotIdx] = g.nilai;
+            slotYearTracker[subjId][slotIdx] = g.tahun_ajaran;
+          }
+        }
       }
 
       const subjectAverages: Record<string, number | null> = {};
@@ -4244,6 +4260,7 @@ Aturan WAJIB:
         tanggal_lahir: st.tanggal_lahir || '',
         nomor_ijazah: st.nomor_ijazah || '',
         semesterValues,
+        slotValues,
         subjectAverages,
         overallAverage,
         filledSemesterCount: Object.keys(semesterValues).length,
@@ -4711,6 +4728,62 @@ Aturan WAJIB:
       res.status(200).end(buffer);
     } catch (err) {
       res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal membuat template leger transkrip.' });
+    }
+  });
+
+  // Template Excel semua mapel × semua semester (Smt1 s.d. Smt6 + rerata)
+  router.get('/transkrip/leger-all-template', requireAuth, async (req: Request, res: Response) => {
+    try {
+      await ensureDefaultTranskripSubjects();
+      const baseTaKelas9 = String(req.query.base_ta_kelas_9 || '2026/2027').trim();
+      const kelasId = typeof req.query.kelas_id === 'string' ? req.query.kelas_id : 'ALL';
+      const kelasLabelQuery = String(req.query.kelas_label || '').trim();
+
+      const [settings, recap] = await Promise.all([
+        Setting.findOne(),
+        computeTranskripRecapData({ kelasId }),
+      ]);
+
+      const selectedKelasNama =
+        kelasLabelQuery ||
+        (kelasId && kelasId !== 'ALL'
+          ? recap.kelas9List.find((k) => String(k._id) === kelasId)?.nama_kelas || ''
+          : '');
+
+      const existingSlotValues: Record<string, Record<string, Array<number | null>>> = {};
+      for (const st of recap.students) {
+        existingSlotValues[st._id] = st.slotValues;
+      }
+
+      const buffer = await buildTranskripAllSemestersTemplate({
+        schoolName: settings?.nama_sekolah || 'SMP IBNU AQIL',
+        baseTaKelas9,
+        kelasLabel: selectedKelasNama || undefined,
+        students: recap.students.map((st) => ({
+          _id: st._id,
+          nisn: st.nisn,
+          nis: st.nis,
+          nama: st.nama,
+          kelasNama: st.kelasNama,
+        })),
+        subjects: recap.subjects.map((s) => ({
+          _id: String(s._id),
+          nama_mapel: s.nama_mapel,
+          kategori: s.kategori,
+        })),
+        existingSlotValues,
+      });
+
+      const safeTa = baseTaKelas9.replace(/[^a-zA-Z0-9_-]/g, '-');
+      const safeKelas = selectedKelasNama ? `_${selectedKelasNama.replace(/[^a-zA-Z0-9_-]/g, '_')}` : '';
+      res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="Template_Leger_6_Semester_TA_${safeTa}${safeKelas}.xlsx"`
+      );
+      res.status(200).end(buffer);
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal membuat template leger 6 semester.' });
     }
   });
 
@@ -5186,7 +5259,8 @@ Aturan WAJIB:
   async function buildTranskripPayload(
     kelasId?: string,
     studentId?: string,
-    customMargins?: { top?: number; right?: number; bottom?: number; left?: number }
+    customMargins?: { top?: number; right?: number; bottom?: number; left?: number },
+    layout: 'summary' | 'detail' = 'summary'
   ) {
     const [settings, recap] = await Promise.all([
       Setting.findOne(),
@@ -5209,18 +5283,23 @@ Aturan WAJIB:
         no: idx + 1,
         nama_mapel: subj.nama_mapel,
         nilai: st.subjectAverages[String(subj._id)] ?? null,
+        ...(layout === 'detail'
+          ? { semesterScores: st.slotValues[String(subj._id)] || [null, null, null, null, null, null] }
+          : {}),
       })),
       rataRata: st.overallAverage,
     }));
 
+    const prefix = layout === 'detail' ? 'Transkrip_Detail' : 'Transkrip';
     const safeName =
       studentId && recap.students.length === 1
-        ? `Transkrip_${recap.students[0].nama.replace(/[^a-zA-Z0-9_-]/g, '_')}`
+        ? `${prefix}_${recap.students[0].nama.replace(/[^a-zA-Z0-9_-]/g, '_')}`
         : kelasId && kelasId !== 'ALL'
-        ? `Transkrip_Kelas_${(recap.students[0]?.kelasNama || '9').replace(/[^a-zA-Z0-9_-]/g, '_')}`
-        : 'Transkrip_Nilai_Semua_Kelas_9';
+        ? `${prefix}_Kelas_${(recap.students[0]?.kelasNama || '9').replace(/[^a-zA-Z0-9_-]/g, '_')}`
+        : `${prefix}_Nilai_Semua_Kelas_9`;
 
     return {
+      layout,
       schoolName: settings?.nama_sekolah || 'SMP IBNU AQIL',
       npsn: settings?.npsn || '',
       alamat: settings?.alamat || '',
@@ -5250,7 +5329,8 @@ Aturan WAJIB:
     try {
       const kelasId = typeof req.body?.kelas_id === 'string' ? req.body.kelas_id : 'ALL';
       const studentId = typeof req.body?.student_id === 'string' && req.body.student_id ? req.body.student_id : undefined;
-      const payload = await buildTranskripPayload(kelasId, studentId, req.body?.margins);
+      const layout = req.body?.layout === 'detail' ? 'detail' : 'summary';
+      const payload = await buildTranskripPayload(kelasId, studentId, req.body?.margins, layout);
       const html = buildTranskripHtml(payload);
       res.json({ html, filename: `${payload.filenameBase}.pdf`, count: payload.students.length });
     } catch (err) {
@@ -5262,7 +5342,8 @@ Aturan WAJIB:
     try {
       const kelasId = typeof req.body?.kelas_id === 'string' ? req.body.kelas_id : 'ALL';
       const studentId = typeof req.body?.student_id === 'string' && req.body.student_id ? req.body.student_id : undefined;
-      const payload = await buildTranskripPayload(kelasId, studentId, req.body?.margins);
+      const layout = req.body?.layout === 'detail' ? 'detail' : 'summary';
+      const payload = await buildTranskripPayload(kelasId, studentId, req.body?.margins, layout);
       const { fileId, filename } = await generateTranskripPdfFile(payload);
       res.json({ fileId, filename, count: payload.students.length });
     } catch (err) {
@@ -5274,7 +5355,8 @@ Aturan WAJIB:
     try {
       const kelasId = typeof req.body?.kelas_id === 'string' ? req.body.kelas_id : 'ALL';
       const studentId = typeof req.body?.student_id === 'string' && req.body.student_id ? req.body.student_id : undefined;
-      const payload = await buildTranskripPayload(kelasId, studentId, req.body?.margins);
+      const layout = req.body?.layout === 'detail' ? 'detail' : 'summary';
+      const payload = await buildTranskripPayload(kelasId, studentId, req.body?.margins, layout);
       const { fileId, filename, count } = await generateTranskripZipFile(payload);
       res.json({ fileId, filename, count });
     } catch (err) {
