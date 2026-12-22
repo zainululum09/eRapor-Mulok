@@ -20,6 +20,7 @@ import {
   angkaKeTerbilangClient,
   capaianKurikulumMerdekaClient,
   clampAndRoundUpGradeClient,
+  filterActiveSubMapelForTingkatClient,
   hitungPredikatClient,
 } from '../utils/terbilang';
 import { TablePagination } from './TablePagination';
@@ -176,13 +177,18 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
     }
   }, [availableSubjects, selectedSubjectId]);
 
+  const selectedClassTingkat = useMemo(() => {
+    const cls = classes.find((c) => String(c._id) === String(selectedClassId));
+    return cls?.tingkat ?? null;
+  }, [classes, selectedClassId]);
+
   const applyLoadedGrades = (
     res: { students: StudentRecord[]; subject: SubjectRecord; grades: GradeRecord[]; weights?: SubSubjectWeightItem[] },
     preferredSubId?: string
   ) => {
     setStudents(res.students);
     setActiveSubject(res.subject);
-    const activeSubs = (res.subject.sub_mapel || []).filter((sm) => sm.is_active !== false);
+    const activeSubs = filterActiveSubMapelForTingkatClient(res.subject.sub_mapel, selectedClassTingkat);
     const firstSub = activeSubs[0]?._id || '';
     const validPreferred = preferredSubId && activeSubs.some((sm) => String(sm._id) === String(preferredSubId)) ? preferredSubId : '';
     const targetSubId = mode === 'MULOK' && activeSubs.length > 0 ? validPreferred || firstSub : '';
@@ -269,8 +275,8 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
   };
 
   const activeSubMapel = useMemo(
-    () => (activeSubject?.sub_mapel || []).filter((sm) => sm.is_active !== false),
-    [activeSubject]
+    () => filterActiveSubMapelForTingkatClient(activeSubject?.sub_mapel, selectedClassTingkat),
+    [activeSubject, selectedClassTingkat]
   );
 
   const canEditWeights = useMemo(() => {

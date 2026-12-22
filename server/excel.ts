@@ -2,7 +2,7 @@ import ExcelJS from 'exceljs';
 import * as XLSX from 'xlsx';
 import { IAttendance, IClass, IExtracurricular, IGrade, IStudent, ISubject } from './models.js';
 import { LegerPdfPayload } from './pdf.js';
-import { roundUpScore } from './utils.js';
+import { filterActiveSubMapelForTingkat, roundUpScore } from './utils.js';
 
 const FONT_TAHOMA: Partial<ExcelJS.Font> = { name: 'Tahoma', size: 10 };
 const FONT_HEADER: Partial<ExcelJS.Font> = { name: 'Tahoma', size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
@@ -134,8 +134,6 @@ export async function buildGradesExcelWorkbook(params: {
   const levelFormula = buildFormulaList(levelList);
   const wb = new ExcelJS.Workbook();
   const usedNames = new Set<string>(['petunjuk pengisian']);
-  const activeSubMapel = (subject.sub_mapel || []).filter((s) => s.is_active !== false);
-  const hasSubMapel = activeSubMapel.length > 0;
 
   const formatDesc = (fmt: string) => {
     if (fmt === 'huruf') return `Huruf (Dropdown: ${hurufList.join(', ')})`;
@@ -143,16 +141,28 @@ export async function buildGradesExcelWorkbook(params: {
     return 'Angka (0 sampai 100)';
   };
 
+  const uniqueTingkats = Array.from(new Set(classes.map((c) => Number(c.tingkat)))).sort((a, b) => a - b);
+  const formatGuideText = (() => {
+    const descByTingkat = uniqueTingkats.map((t) => {
+      const subs = filterActiveSubMapelForTingkat(subject.sub_mapel, t);
+      const text =
+        subs.length > 0
+          ? subs.map((s) => `${s.nama_sub}: ${formatDesc(s.format_nilai || subject.format_nilai)}`).join(' | ')
+          : formatDesc(subject.format_nilai);
+      return { tingkat: t, text };
+    });
+    const allSame = descByTingkat.every((d) => d.text === descByTingkat[0]?.text);
+    if (allSame || descByTingkat.length <= 1) {
+      return descByTingkat[0]?.text || formatDesc(subject.format_nilai);
+    }
+    return descByTingkat.map((d) => `Kelas ${d.tingkat}: ${d.text}`).join(' || ');
+  })();
+
   const guideRows: Array<[string, string]> = [
     ['Mata Pelajaran', `${subject.nama_mapel} (KKM ${subject.kkm})`],
     ['Jenis Input', mode === 'MULOK' ? 'Nilai Muatan Lokal (Mulok)' : 'Nilai Tengah Semester (STS)'],
     ['Daftar Kelas pada File Ini', classes.map((c) => c.nama_kelas).join(', ')],
-    [
-      'Format Penilaian',
-      hasSubMapel
-        ? activeSubMapel.map((s) => `${s.nama_sub}: ${formatDesc(s.format_nilai || subject.format_nilai)}`).join(' | ')
-        : formatDesc(subject.format_nilai),
-    ],
+    ['Format Penilaian', formatGuideText],
     [
       'Aturan Kolom Identitas',
       'JANGAN mengubah isi kolom No, NISN, NIS, Nama Murid, maupun nama tab sheet kelas karena digunakan untuk pencocokan otomatis saat import.',
@@ -174,6 +184,8 @@ export async function buildGradesExcelWorkbook(params: {
   addInstructionSheet(wb, `PETUNJUK PENGISIAN TEMPLATE NILAI — ${subject.nama_mapel.toUpperCase()}`, guideRows);
 
   for (const cls of classes) {
+    const classActiveSubMapel = filterActiveSubMapelForTingkat(subject.sub_mapel, cls.tingkat);
+    const hasSubMapel = classActiveSubMapel.length > 0;
     const classStudents = studentsByClass.get(String(cls._id)) || [];
     const sheetName = sanitizeSheetName(cls.nama_kelas, usedNames);
     const ws = wb.addWorksheet(sheetName);
@@ -182,7 +194,7 @@ export async function buildGradesExcelWorkbook(params: {
     const colFormats: Array<'meta' | 'angka' | 'huruf' | 'level' | 'note'> = ['meta', 'meta', 'meta', 'meta'];
 
     if (hasSubMapel) {
-      for (const sub of activeSubMapel) {
+      for (const sub of classActiveSubMapel) {
         headers.push(sub.nama_sub);
         colFormats.push(sub.format_nilai || subject.format_nilai);
       }
@@ -207,7 +219,7 @@ export async function buildGradesExcelWorkbook(params: {
     classStudents.forEach((st, idx) => {
       const rowValues: Array<string | number> = [idx + 1, st.nisn || '', st.nis || '', st.nama];
       if (hasSubMapel) {
-        for (const sub of activeSubMapel) {
+        for (const sub of classActiveSubMapel) {
           const g = grades.find(
             (item) =>
               String(item.student_id) === String(st._id) &&

@@ -23,6 +23,7 @@ import {
   Extracurricular,
   Grade,
   HomeroomNote,
+  type ISubSubject,
   LoginLog,
   Period,
   Setting,
@@ -69,11 +70,13 @@ import {
   capaianKurikulumMerdeka,
   clampAndRoundUpGrade,
   ekskulPredicateLabel,
+  filterActiveSubMapelForTingkat,
   formatNamaDenganGelar,
   formatNipOrNuptk,
   generateUsername,
   hitungPredikat,
   safeResolveInside,
+  sanitizeTingkatList,
   trimTextMax,
 } from './utils.js';
 
@@ -1594,13 +1597,14 @@ export function createApiRouter(): Router {
     const subMapel = Array.isArray(req.body?.sub_mapel)
       ? req.body.sub_mapel
           .filter((s: { nama_sub?: string }) => s?.nama_sub && s.nama_sub.trim())
-          .map((s: { nama_sub: string; kkm?: number; format_nilai?: string; is_active?: boolean }) => {
+          .map((s: { nama_sub: string; kkm?: number; format_nilai?: string; is_active?: boolean; tingkat?: unknown }) => {
             const subFormat = ['angka', 'huruf', 'level'].includes(s.format_nilai || '') ? s.format_nilai! : 'angka';
             return {
               nama_sub: s.nama_sub.trim(),
               kkm: subFormat === 'angka' ? Number(s.kkm ?? 75) : 0,
               format_nilai: subFormat,
               is_active: s.is_active !== false,
+              tingkat: sanitizeTingkatList(s.tingkat),
             };
           })
       : [];
@@ -1662,7 +1666,7 @@ export function createApiRouter(): Router {
     if (Array.isArray(req.body?.sub_mapel)) {
       subj.sub_mapel = req.body.sub_mapel
         .filter((s: { nama_sub?: string }) => s?.nama_sub && s.nama_sub.trim())
-        .map((s: { _id?: string; nama_sub: string; kkm?: number; format_nilai?: string; is_active?: boolean }) => {
+        .map((s: { _id?: string; nama_sub: string; kkm?: number; format_nilai?: string; is_active?: boolean; tingkat?: unknown }) => {
           const subFormat = ['angka', 'huruf', 'level'].includes(s.format_nilai || '') ? s.format_nilai! : subj.format_nilai;
           return {
             ...(s._id ? { _id: s._id } : {}),
@@ -1670,6 +1674,7 @@ export function createApiRouter(): Router {
             kkm: subFormat === 'angka' ? Number(s.kkm ?? subj.kkm ?? 75) : 0,
             format_nilai: subFormat,
             is_active: s.is_active !== false,
+            tingkat: sanitizeTingkatList(s.tingkat),
           };
         });
     }
@@ -2153,9 +2158,10 @@ Aturan WAJIB:
         return;
       }
 
-      const [subject, settings] = await Promise.all([
+      const [subject, settings, classDoc] = await Promise.all([
         Subject.findById(subject_id),
         Setting.findOne().select('capaian_ranges allow_wali_kelas_input_sts allow_wali_kelas_input_mulok'),
+        ClassModel.findById(kelas_id).select('tingkat'),
       ]);
       if (!subject) {
         res.status(404).json({ error: 'Mata pelajaran tidak ditemukan.' });
@@ -2188,7 +2194,7 @@ Aturan WAJIB:
         }
       }
 
-      const activeSubMapel = (subject.sub_mapel || []).filter((s: { is_active?: boolean }) => s.is_active !== false);
+      const activeSubMapel = filterActiveSubMapelForTingkat(subject.sub_mapel, classDoc?.tingkat);
       if (canEditWeights && Array.isArray(weights) && weights.length > 0 && activeSubMapel.length > 0) {
         const sanitizedWeights = weights
           .filter((w: { sub_subject_id?: string }) => Boolean(w?.sub_subject_id))
@@ -2889,8 +2895,6 @@ Aturan WAJIB:
         let importedCount = 0;
         const classesProcessed: string[] = [];
         const skippedSheets: string[] = [];
-        const activeSubMapel = (subject.sub_mapel || []).filter((s: { is_active?: boolean }) => s.is_active !== false);
-        const hasSubMapel = activeSubMapel.length > 0;
 
         for (const sheetName of wb.SheetNames) {
           const normSheet = normalizeSheetCompare(sheetName);
@@ -2904,6 +2908,9 @@ Aturan WAJIB:
             skippedSheets.push(`${sheetName} (bukan kelas yang Anda ampu)`);
             continue;
           }
+
+          const activeSubMapel = filterActiveSubMapelForTingkat<ISubSubject>(subject.sub_mapel, matchedClass.tingkat);
+          const hasSubMapel = activeSubMapel.length > 0;
 
           const ws = wb.Sheets[sheetName];
           const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(ws, { defval: '' });

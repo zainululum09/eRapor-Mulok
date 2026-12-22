@@ -21,6 +21,7 @@ import {
   clampAndRoundUpGrade,
   ekskulPredicateLabel,
   escapeHtml,
+  filterActiveSubMapelForTingkat,
   formatNamaDenganGelar,
   formatNipOrNuptk,
   hitungPredikat,
@@ -382,7 +383,7 @@ export async function buildReportHtml(options: ReportRenderOptions): Promise<{
           let terbilangText = '-';
           let capaianText = '-';
 
-          const activeSubMapel = (subj.sub_mapel || []).filter((s: ISubSubject) => s.is_active !== false);
+          const activeSubMapel = filterActiveSubMapelForTingkat<ISubSubject>(subj.sub_mapel, kelas.tingkat);
           if (activeSubMapel.length > 0 && subGrades.length > 0) {
             const weightDoc = subWeights.find((w) => String(w.subject_id) === String(subj._id));
             const weightMap = new Map<string, number>();
@@ -507,7 +508,7 @@ export async function buildReportHtml(options: ReportRenderOptions): Promise<{
       let rowNum = 1;
 
       for (const subj of mulokSubjects) {
-        const activeSubMapel = (subj.sub_mapel || []).filter((s: ISubSubject) => s.is_active !== false);
+        const activeSubMapel = filterActiveSubMapelForTingkat<ISubSubject>(subj.sub_mapel, kelas.tingkat);
         if (activeSubMapel.length > 0) {
           mulokRowsHtml += `
             <tr class="group-row">

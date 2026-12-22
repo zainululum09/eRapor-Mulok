@@ -26,7 +26,7 @@ import {
   SubjectRecord,
 } from '../types';
 import { TablePagination } from './TablePagination';
-import { roundUpScoreClient } from '../utils/terbilang';
+import { filterActiveSubMapelForTingkatClient, roundUpScoreClient } from '../utils/terbilang';
 
 interface HomeroomPageProps {
   mode: 'kehadiran' | 'ekskul' | 'catatan' | 'recap';
@@ -235,12 +235,17 @@ export const HomeroomPage: React.FC<HomeroomPageProps> = ({ mode, user, onNotify
     });
   }, [subjects, assignedSubjectIds, grades, isAsasActive]);
 
+  const selectedClassTingkat = useMemo(() => {
+    const cls = classes.find((c) => String(c._id) === String(selectedClassId));
+    return cls?.tingkat ?? null;
+  }, [classes, selectedClassId]);
+
   // Ekspansi setiap sub-mapel menjadi kolom tersendiri agar Leger menghitung submapel langsung (bukan rata-rata submapel)
   const legerColumns: LegerSubjectColumn[] = useMemo(() => {
     const cols: LegerSubjectColumn[] = [];
     for (const sub of legerSubjects) {
       const parentShort = sub.kode_mapel || sub.nama_mapel;
-      const activeSubMapel = (sub.sub_mapel || []).filter((sm) => sm.is_active !== false);
+      const activeSubMapel = filterActiveSubMapelForTingkatClient(sub.sub_mapel, selectedClassTingkat);
       if (activeSubMapel.length > 0) {
         for (const sm of activeSubMapel) {
           const smId = String(sm._id || '');
@@ -269,7 +274,7 @@ export const HomeroomPage: React.FC<HomeroomPageProps> = ({ mode, user, onNotify
       }
     }
     return cols;
-  }, [legerSubjects]);
+  }, [legerSubjects, selectedClassTingkat]);
 
   const effectiveLegerMode: 'mulok' | 'sts' | 'gabungan' = isAsasActive
     ? legerMode

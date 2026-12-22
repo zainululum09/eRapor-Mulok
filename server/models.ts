@@ -113,6 +113,7 @@ export interface ISubSubject {
   kkm: number;
   format_nilai: GradeFormat;
   is_active?: boolean;
+  tingkat?: number[];
 }
 
 export interface ISubject extends Document {
@@ -134,6 +135,7 @@ const SubSubjectSchema = new Schema<ISubSubject>({
   kkm: { type: Number, default: 75 },
   format_nilai: { type: String, enum: ['angka', 'huruf', 'level'], default: 'angka' },
   is_active: { type: Boolean, default: true },
+  tingkat: { type: [Number], default: [] },
 });
 
 const SubjectSchema = new Schema<ISubject>(

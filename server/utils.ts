@@ -222,3 +222,29 @@ export function clampAndRoundUpGrade(val: number): number {
   if (!Number.isFinite(val)) return 0;
   return Math.max(0, Math.min(100, roundUpScore(val)));
 }
+
+export function sanitizeTingkatList(raw: unknown): number[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<number>();
+  for (const item of raw) {
+    const n = Number(item);
+    if (Number.isInteger(n) && n >= 1 && n <= 12) {
+      seen.add(n);
+    }
+  }
+  return Array.from(seen).sort((a, b) => a - b);
+}
+
+export function filterActiveSubMapelForTingkat<T extends { is_active?: boolean; tingkat?: number[] }>(
+  subMapel: T[] | undefined | null,
+  tingkat?: number | null
+): T[] {
+  if (!Array.isArray(subMapel)) return [];
+  const target = tingkat !== undefined && tingkat !== null && Number.isFinite(Number(tingkat)) ? Number(tingkat) : null;
+  return subMapel.filter((sm) => {
+    if (sm.is_active === false) return false;
+    if (!Array.isArray(sm.tingkat) || sm.tingkat.length === 0) return true;
+    if (target === null) return true;
+    return sm.tingkat.map(Number).includes(target);
+  });
+}
