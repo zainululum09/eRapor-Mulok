@@ -56,6 +56,7 @@ import {
   generateLegerPdfFile,
   generatePdfFile,
   generateTranskripPdfFile,
+  generateTranskripZipFile,
   listTempPdfFiles,
 } from './pdf.js';
 import { processSignatureTransparentPng } from './imageUtils.js';
@@ -808,6 +809,10 @@ export function createApiRouter(): Router {
             'pdf_margin_right',
             'pdf_margin_bottom',
             'pdf_margin_left',
+            'transkrip_margin_top',
+            'transkrip_margin_right',
+            'transkrip_margin_bottom',
+            'transkrip_margin_left',
           ] as const;
           for (const mf of marginFields) {
             if (body[mf] !== undefined) {
@@ -4294,6 +4299,10 @@ Aturan WAJIB:
           transkrip_tanggal_kelulusan: settings?.transkrip_tanggal_kelulusan || '',
           transkrip_tempat_cetak: settings?.transkrip_tempat_cetak || settings?.tempat_cetak || '',
           transkrip_tanggal_cetak: settings?.transkrip_tanggal_cetak || settings?.titimangsa || '',
+          transkrip_margin_top: settings?.transkrip_margin_top ?? 10,
+          transkrip_margin_right: settings?.transkrip_margin_right ?? 16,
+          transkrip_margin_bottom: settings?.transkrip_margin_bottom ?? 14,
+          transkrip_margin_left: settings?.transkrip_margin_left ?? 16,
         },
       });
     } catch (err) {
@@ -5174,7 +5183,11 @@ Aturan WAJIB:
     }
   });
 
-  async function buildTranskripPayload(kelasId?: string, studentId?: string) {
+  async function buildTranskripPayload(
+    kelasId?: string,
+    studentId?: string,
+    customMargins?: { top?: number; right?: number; bottom?: number; left?: number }
+  ) {
     const [settings, recap] = await Promise.all([
       Setting.findOne(),
       computeTranskripRecapData({ kelasId, studentId }),
@@ -5224,6 +5237,12 @@ Aturan WAJIB:
       tanggalCetak: settings?.transkrip_tanggal_cetak || settings?.titimangsa || '',
       students: studentsPayload,
       filenameBase: safeName,
+      margins: {
+        top: customMargins?.top ?? settings?.transkrip_margin_top ?? 10,
+        right: customMargins?.right ?? settings?.transkrip_margin_right ?? 16,
+        bottom: customMargins?.bottom ?? settings?.transkrip_margin_bottom ?? 14,
+        left: customMargins?.left ?? settings?.transkrip_margin_left ?? 16,
+      },
     };
   }
 
@@ -5231,7 +5250,7 @@ Aturan WAJIB:
     try {
       const kelasId = typeof req.body?.kelas_id === 'string' ? req.body.kelas_id : 'ALL';
       const studentId = typeof req.body?.student_id === 'string' && req.body.student_id ? req.body.student_id : undefined;
-      const payload = await buildTranskripPayload(kelasId, studentId);
+      const payload = await buildTranskripPayload(kelasId, studentId, req.body?.margins);
       const html = buildTranskripHtml(payload);
       res.json({ html, filename: `${payload.filenameBase}.pdf`, count: payload.students.length });
     } catch (err) {
@@ -5243,11 +5262,56 @@ Aturan WAJIB:
     try {
       const kelasId = typeof req.body?.kelas_id === 'string' ? req.body.kelas_id : 'ALL';
       const studentId = typeof req.body?.student_id === 'string' && req.body.student_id ? req.body.student_id : undefined;
-      const payload = await buildTranskripPayload(kelasId, studentId);
+      const payload = await buildTranskripPayload(kelasId, studentId, req.body?.margins);
       const { fileId, filename } = await generateTranskripPdfFile(payload);
       res.json({ fileId, filename, count: payload.students.length });
     } catch (err) {
       res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal membuat file PDF transkrip nilai.' });
+    }
+  });
+
+  router.post('/transkrip/generate-zip', requireAuth, async (req: Request, res: Response) => {
+    try {
+      const kelasId = typeof req.body?.kelas_id === 'string' ? req.body.kelas_id : 'ALL';
+      const studentId = typeof req.body?.student_id === 'string' && req.body.student_id ? req.body.student_id : undefined;
+      const payload = await buildTranskripPayload(kelasId, studentId, req.body?.margins);
+      const { fileId, filename, count } = await generateTranskripZipFile(payload);
+      res.json({ fileId, filename, count });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal membuat file ZIP transkrip nilai.' });
+    }
+  });
+
+  router.get('/transkrip/download-zip/:fileId', requireAuth, async (req: Request, res: Response) => {
+    try {
+      const cleanFileId = path.basename(req.params.fileId);
+      if (!/^transkrip_\d+_[a-z0-9]+\.zip$/i.test(cleanFileId)) {
+        res.status(400).json({ error: 'Nama file ZIP tidak valid.' });
+        return;
+      }
+      const targetPath = safeResolveInside(TEMP_PDF_DIR, cleanFileId);
+      if (!targetPath || !fs.existsSync(targetPath)) {
+        res.status(404).json({ error: 'File ZIP sudah kedaluwarsa atau telah dihapus.' });
+        return;
+      }
+
+      const downloadName =
+        typeof req.query.name === 'string' && req.query.name.trim()
+          ? path.basename(req.query.name.trim()).replace(/[^a-zA-Z0-9._-]/g, '_')
+          : cleanFileId;
+
+      const zipBuffer = await fs.promises.readFile(targetPath);
+      fs.unlink(targetPath, () => {});
+
+      res.setHeader('Content-Type', 'application/zip');
+      res.setHeader('Content-Disposition', `attachment; filename="${downloadName}"`);
+      res.setHeader('Content-Length', String(zipBuffer.length));
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(200).end(zipBuffer);
+    } catch (err) {
+      if (!res.headersSent) {
+        res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal mengunduh ZIP transkrip.' });
+      }
     }
   });
 

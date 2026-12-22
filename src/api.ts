@@ -108,6 +108,46 @@ export async function downloadAuthenticatedPdf(fileId: string, filename: string,
   }, 10000);
 }
 
+export async function downloadAuthenticatedZip(fileId: string, filename: string): Promise<void> {
+  const headers = new Headers();
+  if (authToken) {
+    headers.set('Authorization', `Bearer ${authToken}`);
+  }
+  const url = `/api/transkrip/download-zip/${encodeURIComponent(fileId)}?name=${encodeURIComponent(filename)}`;
+  let res: Response;
+  try {
+    res = await fetch(url, { headers });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Koneksi terputus';
+    throw new Error(`Gagal mengunduh ZIP (${msg}). Silakan coba lagi.`);
+  }
+
+  if (!res.ok) {
+    const text = await res.text().catch(() => '');
+    let errMsg = 'Gagal mengunduh file ZIP.';
+    try {
+      const parsed = JSON.parse(text);
+      if (parsed?.error) errMsg = parsed.error;
+    } catch {
+      // ignore
+    }
+    throw new Error(errMsg);
+  }
+
+  const blob = await res.blob();
+  const blobUrl = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = blobUrl;
+  link.download = filename;
+  link.style.display = 'none';
+  document.body.appendChild(link);
+  link.click();
+  setTimeout(() => {
+    link.remove();
+    URL.revokeObjectURL(blobUrl);
+  }, 10000);
+}
+
 export async function downloadWithAuth(url: string, fallbackFilename: string): Promise<void> {
   const headers = new Headers();
   if (authToken) {

@@ -7,6 +7,7 @@ import {
   Eye,
   FileSpreadsheet,
   FileText,
+  FolderArchive,
   Layers,
   Plus,
   Printer,
@@ -21,6 +22,7 @@ import {
 import {
   apiRequest,
   downloadAuthenticatedPdf,
+  downloadAuthenticatedZip,
   downloadWithAuth,
   uploadWithAuth,
 } from '../api';
@@ -70,10 +72,12 @@ export const TranskripPage: React.FC<TranskripPageProps> = ({ user, activeTab, o
   const [recapViewMode, setRecapViewMode] = useState<'matrix' | 'detail'>('matrix');
   const [detailStudentId, setDetailStudentId] = useState<string>('');
 
-  // Preview state
+  // Preview state & margins
   const [previewHtml, setPreviewHtml] = useState('');
   const [previewTitle, setPreviewTitle] = useState('');
   const [previewStudentId, setPreviewStudentId] = useState<string>('');
+  const [margins, setMargins] = useState({ top: 10, right: 16, bottom: 14, left: 16 });
+  const [savingMargins, setSavingMargins] = useState(false);
   const previewFrameRef = useRef<HTMLIFrameElement | null>(null);
 
   // Upload Leger form & confirmation modal
@@ -147,6 +151,12 @@ export const TranskripPage: React.FC<TranskripPageProps> = ({ user, activeTab, o
         transkrip_tanggal_kelulusan: m.settings.transkrip_tanggal_kelulusan || '',
         transkrip_tempat_cetak: m.settings.transkrip_tempat_cetak || '',
         transkrip_tanggal_cetak: m.settings.transkrip_tanggal_cetak || '',
+      });
+      setMargins({
+        top: m.settings.transkrip_margin_top ?? 10,
+        right: m.settings.transkrip_margin_right ?? 16,
+        bottom: m.settings.transkrip_margin_bottom ?? 14,
+        left: m.settings.transkrip_margin_left ?? 16,
       });
       if (m.activePeriod) {
         setUploadTa((prev) => prev || m.activePeriod!.tahun_ajaran);
@@ -236,6 +246,26 @@ export const TranskripPage: React.FC<TranskripPageProps> = ({ user, activeTab, o
     return list.find((s) => s._id === detailStudentId) || list[0] || null;
   }, [recap, detailStudentId]);
 
+  const handleSaveDefaultMargins = async () => {
+    setSavingMargins(true);
+    try {
+      await apiRequest('/api/settings', {
+        method: 'PUT',
+        body: JSON.stringify({
+          transkrip_margin_top: margins.top,
+          transkrip_margin_right: margins.right,
+          transkrip_margin_bottom: margins.bottom,
+          transkrip_margin_left: margins.left,
+        }),
+      });
+      onNotify(`Pengaturan default margin PDF transkrip (${margins.top}/${margins.right}/${margins.bottom}/${margins.left} mm) disimpan.`);
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Gagal menyimpan pengaturan margin.', true);
+    } finally {
+      setSavingMargins(false);
+    }
+  };
+
   const handlePreview = async (studentId?: string, label?: string) => {
     showLoading('Menyiapkan pratinjau transkrip...');
     try {
@@ -244,6 +274,7 @@ export const TranskripPage: React.FC<TranskripPageProps> = ({ user, activeTab, o
         body: JSON.stringify({
           kelas_id: selectedKelasId,
           student_id: studentId || '',
+          margins,
         }),
       });
       setPreviewHtml(res.html);
@@ -264,6 +295,7 @@ export const TranskripPage: React.FC<TranskripPageProps> = ({ user, activeTab, o
         body: JSON.stringify({
           kelas_id: selectedKelasId,
           student_id: studentId || '',
+          margins,
         }),
       });
       await downloadAuthenticatedPdf(res.fileId, res.filename, false);
@@ -274,6 +306,31 @@ export const TranskripPage: React.FC<TranskripPageProps> = ({ user, activeTab, o
         err instanceof Error
           ? err.message
           : 'Gagal membuat file PDF. Anda tetap dapat menggunakan tombol Pratinjau lalu Cetak via Browser.'
+      );
+    } finally {
+      hideLoading();
+    }
+  };
+
+  const handleDownloadZip = async () => {
+    showLoading('Membuat file ZIP berisi PDF transkrip per murid...');
+    try {
+      const res = await apiRequest<{ fileId: string; filename: string; count: number }>(
+        '/api/transkrip/generate-zip',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            kelas_id: selectedKelasId,
+            margins,
+          }),
+        }
+      );
+      await downloadAuthenticatedZip(res.fileId, res.filename);
+      reportSuccess('ZIP Berhasil Diunduh', `File ${res.filename} berhasil diunduh (${res.count} file PDF murid).`);
+    } catch (err) {
+      reportError(
+        'Gagal Membuat ZIP',
+        err instanceof Error ? err.message : 'Gagal membuat file ZIP transkrip per murid.'
       );
     } finally {
       hideLoading();
@@ -711,6 +768,15 @@ export const TranskripPage: React.FC<TranskripPageProps> = ({ user, activeTab, o
                 <button
                   type="button"
                   disabled={filteredStudents.length === 0}
+                  onClick={() => handleDownloadZip()}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-emerald-700 text-white hover:bg-emerald-800 disabled:opacity-50"
+                >
+                  <FolderArchive className="w-3.5 h-3.5" />
+                  Unduh ZIP (Per Murid)
+                </button>
+                <button
+                  type="button"
+                  disabled={filteredStudents.length === 0}
                   onClick={() => handleDownloadPdf(undefined)}
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-[#0c4a36] text-white hover:bg-[#083828] disabled:opacity-50"
                 >
@@ -718,6 +784,46 @@ export const TranskripPage: React.FC<TranskripPageProps> = ({ user, activeTab, o
                   Unduh PDF Massal
                 </button>
               </div>
+            </div>
+
+            {/* Pengaturan Margin PDF Transkrip (sama seperti Cetak Rapor) */}
+            <div className="px-5 py-3.5 border-b border-slate-100 bg-slate-50/60 flex flex-col lg:flex-row lg:items-end justify-between gap-3">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 flex-1 max-w-xl">
+                {(
+                  [
+                    { key: 'top', label: 'Margin Atas (mm)' },
+                    { key: 'bottom', label: 'Margin Bawah (mm)' },
+                    { key: 'left', label: 'Margin Kiri (mm)' },
+                    { key: 'right', label: 'Margin Kanan (mm)' },
+                  ] as const
+                ).map((m) => (
+                  <div key={m.key}>
+                    <label className="block text-[11px] font-medium text-slate-600 mb-1">{m.label}</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={40}
+                      value={margins[m.key]}
+                      onChange={(e) => {
+                        const val = Math.max(0, Math.min(40, Number(e.target.value || 0)));
+                        setMargins((prev) => ({ ...prev, [m.key]: val }));
+                      }}
+                      className="w-full px-2.5 py-1.5 text-sm font-mono-tabular border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                    />
+                  </div>
+                ))}
+              </div>
+              {canEditData && (
+                <button
+                  type="button"
+                  onClick={handleSaveDefaultMargins}
+                  disabled={savingMargins}
+                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 bg-amber-50 border border-amber-200 hover:bg-amber-100 text-amber-800 text-xs font-semibold rounded-lg whitespace-nowrap shrink-0"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  {savingMargins ? 'Menyimpan...' : 'Simpan Default Margin'}
+                </button>
+              )}
             </div>
 
             {kelas9List.length === 0 ? (

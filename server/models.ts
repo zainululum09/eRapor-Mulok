@@ -342,6 +342,10 @@ export interface ISetting extends Document {
   transkrip_tanggal_kelulusan: string;
   transkrip_tempat_cetak: string;
   transkrip_tanggal_cetak: string;
+  transkrip_margin_top: number;
+  transkrip_margin_right: number;
+  transkrip_margin_bottom: number;
+  transkrip_margin_left: number;
 }
 
 const SettingSchema = new Schema<ISetting>(
@@ -401,6 +405,10 @@ const SettingSchema = new Schema<ISetting>(
     transkrip_tanggal_kelulusan: { type: String, default: '', trim: true },
     transkrip_tempat_cetak: { type: String, default: '', trim: true },
     transkrip_tanggal_cetak: { type: String, default: '', trim: true },
+    transkrip_margin_top: { type: Number, default: 10 },
+    transkrip_margin_right: { type: Number, default: 16 },
+    transkrip_margin_bottom: { type: Number, default: 14 },
+    transkrip_margin_left: { type: Number, default: 16 },
   },
   { timestamps: true }
 );

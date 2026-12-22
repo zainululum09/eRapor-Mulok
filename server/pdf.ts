@@ -1,5 +1,7 @@
 import fs from 'fs';
 import path from 'path';
+import { pathToFileURL } from 'url';
+import JSZip from 'jszip';
 import puppeteer, { type Page } from 'puppeteer-core';
 import {
   Attendance,
@@ -81,6 +83,22 @@ function defaultPublicLogoDataUri(): string {
   return `data:image/png;base64,${buf.toString('base64')}`;
 }
 
+function imageToFileUrl(filePath?: string): string {
+  if (!filePath) return '';
+  const cleanName = path.basename(filePath);
+  const fullPath = path.resolve(UPLOADS_DIR, cleanName);
+  if (!fullPath.startsWith(UPLOADS_DIR + path.sep) || !fs.existsSync(fullPath)) {
+    return '';
+  }
+  return pathToFileURL(fullPath).href;
+}
+
+function defaultPublicLogoFileUrl(): string {
+  const defaultPath = path.resolve(process.cwd(), 'public', 'assets', 'aistudio', 'Logo_SMP_19759808.png');
+  if (!fs.existsSync(defaultPath)) return '';
+  return pathToFileURL(defaultPath).href;
+}
+
 export async function cleanupOldTempPdfs(maxAgeMinutes = 30): Promise<number> {
   ensureDirectories();
   const now = Date.now();
@@ -89,7 +107,7 @@ export async function cleanupOldTempPdfs(maxAgeMinutes = 30): Promise<number> {
 
   const files = fs.readdirSync(TEMP_PDF_DIR);
   for (const file of files) {
-    if (!file.endsWith('.pdf')) continue;
+    if (!file.endsWith('.pdf') && !file.endsWith('.zip') && !file.startsWith('tmp_transkrip_')) continue;
     const fullPath = path.resolve(TEMP_PDF_DIR, file);
     try {
       const stat = fs.statSync(fullPath);
@@ -1478,6 +1496,12 @@ export interface TranskripRenderPayload {
   tanggalCetak: string;
   students: TranskripStudentEntry[];
   filenameBase?: string;
+  margins?: {
+    top?: number;
+    right?: number;
+    bottom?: number;
+    left?: number;
+  };
 }
 
 function formatTranskripScore(val: number | null | undefined): string {
@@ -1485,10 +1509,28 @@ function formatTranskripScore(val: number | null | undefined): string {
   return Number(val).toFixed(2).replace('.', ',');
 }
 
-export function buildTranskripHtml(payload: TranskripRenderPayload): string {
-  const logoUri = imageToDataUri(payload.logoPath) || defaultPublicLogoDataUri();
-  const kopUri = imageToDataUri(payload.kopPath);
-  const ttdKepsekUri = imageToDataUri(payload.ttdKepsekPath);
+function resolveTranskripMargins(margins?: TranskripRenderPayload['margins']) {
+  return {
+    top: normalizeMarginValue(margins?.top, 10),
+    right: normalizeMarginValue(margins?.right, 16),
+    bottom: normalizeMarginValue(margins?.bottom, 14),
+    left: normalizeMarginValue(margins?.left, 16),
+  };
+}
+
+export function buildTranskripHtml(
+  payload: TranskripRenderPayload,
+  options?: { assetMode?: 'datauri' | 'file' }
+): string {
+  const m = resolveTranskripMargins(payload.margins);
+  const useFileUrls = options?.assetMode === 'file';
+  const logoUri = useFileUrls
+    ? imageToFileUrl(payload.logoPath) || defaultPublicLogoFileUrl()
+    : imageToDataUri(payload.logoPath) || defaultPublicLogoDataUri();
+  const kopUri = useFileUrls ? imageToFileUrl(payload.kopPath) : imageToDataUri(payload.kopPath);
+  const ttdKepsekUri = useFileUrls
+    ? imageToFileUrl(payload.ttdKepsekPath)
+    : imageToDataUri(payload.ttdKepsekPath);
 
   const renderKop = () => {
     if (kopUri) {
@@ -1613,7 +1655,7 @@ export function buildTranskripHtml(payload: TranskripRenderPayload): string {
   <meta charset="UTF-8" />
   <title>Transkrip Nilai</title>
   <style>
-    @page { size: A4 portrait; margin: 10mm 16mm 14mm 16mm; }
+    @page { size: A4 portrait; margin: ${m.top}mm ${m.right}mm ${m.bottom}mm ${m.left}mm; }
     * { box-sizing: border-box; }
     body {
       font-family: Tahoma, Arial, Helvetica, sans-serif;
@@ -1776,7 +1818,7 @@ export function buildTranskripHtml(payload: TranskripRenderPayload): string {
         max-width: 210mm;
         min-height: 297mm;
         margin: 0 auto 16px auto;
-        padding: 12mm 16mm 14mm 16mm;
+        padding: ${m.top}mm ${m.right}mm ${m.bottom}mm ${m.left}mm;
         box-shadow: 0 2px 10px rgba(15, 23, 42, 0.14);
       }
     }
@@ -1792,13 +1834,34 @@ export function buildTranskripHtml(payload: TranskripRenderPayload): string {
 </html>`;
 }
 
+async function renderHtmlViaTempFile(page: Page, html: string, timeoutMs = 180000): Promise<void> {
+  ensureDirectories();
+  const tmpHtmlPath = path.resolve(
+    TEMP_PDF_DIR,
+    `tmp_transkrip_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.html`
+  );
+  await fs.promises.writeFile(tmpHtmlPath, html, 'utf8');
+  try {
+    await page.goto(pathToFileURL(tmpHtmlPath).href, { waitUntil: 'load', timeout: timeoutMs });
+  } finally {
+    await fs.promises.unlink(tmpHtmlPath).catch(() => {});
+  }
+}
+
+const TRANSKRIP_CHROME_ARGS = [
+  '--no-sandbox',
+  '--disable-setuid-sandbox',
+  '--disable-dev-shm-usage',
+  '--disable-gpu',
+];
+
 export async function generateTranskripPdfFile(payload: TranskripRenderPayload): Promise<{
   fileId: string;
   filename: string;
   filePath: string;
 }> {
   ensureDirectories();
-  const html = buildTranskripHtml(payload);
+  const html = buildTranskripHtml(payload, { assetMode: 'file' });
   const executablePath = findChromeExecutable();
   if (!executablePath) {
     throw new Error(
@@ -1809,25 +1872,124 @@ export async function generateTranskripPdfFile(payload: TranskripRenderPayload):
   const browser = await puppeteer.launch({
     executablePath,
     headless: true,
-    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--disable-gpu'],
+    args: TRANSKRIP_CHROME_ARGS,
+    protocolTimeout: 180000,
   });
 
   try {
     const page = await browser.newPage();
-    await page.setContent(html, { waitUntil: 'load' });
+    page.setDefaultNavigationTimeout(180000);
+    page.setDefaultTimeout(180000);
+    await renderHtmlViaTempFile(page, html, 180000);
     const fileId = `rapor_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.pdf`;
     const filePath = path.resolve(TEMP_PDF_DIR, fileId);
+    const m = resolveTranskripMargins(payload.margins);
     await page.pdf({
       path: filePath,
       format: 'A4',
       printBackground: true,
-      margin: { top: '10mm', right: '16mm', bottom: '14mm', left: '16mm' },
+      timeout: 180000,
+      margin: { top: `${m.top}mm`, right: `${m.right}mm`, bottom: `${m.bottom}mm`, left: `${m.left}mm` },
     });
     const safeBase = (payload.filenameBase || 'Transkrip_Nilai_Kelas_9').replace(/[^a-zA-Z0-9_-]/g, '_');
     return {
       fileId,
       filename: `${safeBase}.pdf`,
       filePath,
+    };
+  } finally {
+    await browser.close();
+  }
+}
+
+export async function generateTranskripZipFile(payload: TranskripRenderPayload): Promise<{
+  fileId: string;
+  filename: string;
+  filePath: string;
+  count: number;
+}> {
+  ensureDirectories();
+  const executablePath = findChromeExecutable();
+  if (!executablePath) {
+    throw new Error(
+      'Executable Chromium/Chrome tidak ditemukan. Set PUPPETEER_EXECUTABLE_PATH di .env atau instal Chromium.'
+    );
+  }
+
+  const distinctClasses = new Set(
+    payload.students.map((st) => String(st.kelasNama || '').trim()).filter(Boolean)
+  );
+  const groupByClass = distinctClasses.size > 1;
+  const m = resolveTranskripMargins(payload.margins);
+  const zip = new JSZip();
+
+  const browser = await puppeteer.launch({
+    executablePath,
+    headless: true,
+    args: TRANSKRIP_CHROME_ARGS,
+    protocolTimeout: 180000,
+  });
+
+  try {
+    const page = await browser.newPage();
+    page.setDefaultNavigationTimeout(120000);
+    page.setDefaultTimeout(120000);
+
+    const usedPaths = new Set<string>();
+    for (let i = 0; i < payload.students.length; i++) {
+      const st = payload.students[i];
+      const studentHtml = buildTranskripHtml(
+        {
+          ...payload,
+          students: [st],
+        },
+        { assetMode: 'file' }
+      );
+      await renderHtmlViaTempFile(page, studentHtml, 120000);
+      const pdfBytes = await page.pdf({
+        format: 'A4',
+        printBackground: true,
+        timeout: 120000,
+        margin: { top: `${m.top}mm`, right: `${m.right}mm`, bottom: `${m.bottom}mm`, left: `${m.left}mm` },
+      });
+
+      const idxStr = String(i + 1).padStart(3, '0');
+      const safeNama = String(st.nama || 'Murid')
+        .trim()
+        .replace(/[^a-zA-Z0-9]+/g, '_')
+        .replace(/^_+|_+$/g, '')
+        .slice(0, 60) || 'Murid';
+      const safeNisn = String(st.nisn || '').replace(/[^a-zA-Z0-9]/g, '');
+      const safeKelas = String(st.kelasNama || 'Kelas_9')
+        .trim()
+        .replace(/[^a-zA-Z0-9_-]+/g, '_')
+        .replace(/^_+|_+$/g, '') || 'Kelas_9';
+
+      const baseFileName = safeNisn ? `${idxStr}_${safeNama}_${safeNisn}.pdf` : `${idxStr}_${safeNama}.pdf`;
+      let zipEntryPath = groupByClass ? `${safeKelas}/${baseFileName}` : baseFileName;
+      if (usedPaths.has(zipEntryPath)) {
+        zipEntryPath = zipEntryPath.replace(/\.pdf$/i, `_${i + 1}.pdf`);
+      }
+      usedPaths.add(zipEntryPath);
+      zip.file(zipEntryPath, Buffer.from(pdfBytes));
+    }
+
+    const zipBuffer = await zip.generateAsync({
+      type: 'nodebuffer',
+      compression: 'DEFLATE',
+      compressionOptions: { level: 6 },
+    });
+
+    const fileId = `transkrip_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.zip`;
+    const filePath = path.resolve(TEMP_PDF_DIR, fileId);
+    await fs.promises.writeFile(filePath, zipBuffer);
+    const safeBase = (payload.filenameBase || 'Transkrip_Nilai_Kelas_9').replace(/[^a-zA-Z0-9_-]/g, '_');
+
+    return {
+      fileId,
+      filename: `${safeBase}.zip`,
+      filePath,
+      count: payload.students.length,
     };
   } finally {
     await browser.close();

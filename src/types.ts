@@ -185,6 +185,10 @@ export interface SchoolSetting {
   transkrip_tanggal_kelulusan?: string;
   transkrip_tempat_cetak?: string;
   transkrip_tanggal_cetak?: string;
+  transkrip_margin_top?: number;
+  transkrip_margin_right?: number;
+  transkrip_margin_bottom?: number;
+  transkrip_margin_left?: number;
 }
 
 export interface EkskulMaster {
@@ -332,6 +336,10 @@ export interface TranskripMetaResponse {
     transkrip_tanggal_kelulusan: string;
     transkrip_tempat_cetak: string;
     transkrip_tanggal_cetak: string;
+    transkrip_margin_top?: number;
+    transkrip_margin_right?: number;
+    transkrip_margin_bottom?: number;
+    transkrip_margin_left?: number;
   };
 }
 
