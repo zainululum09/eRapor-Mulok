@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   BookOpen,
+  CheckCircle2,
   Download,
   Eye,
   FileSpreadsheet,
@@ -25,11 +27,13 @@ import {
 import {
   AuthUser,
   SemesterType,
+  TranskripInspectResponse,
   TranskripMetaResponse,
   TranskripRecapResponse,
   TranskripRecapStudent,
   TranskripSemesterBatch,
   TranskripSubjectRecord,
+  TranskripUploadMode,
 } from '../types';
 import { askConfirm, hideLoading, reportError, reportSuccess, showLoading } from '../utils/notify';
 
@@ -72,14 +76,28 @@ export const TranskripPage: React.FC<TranskripPageProps> = ({ user, activeTab, o
   const [previewStudentId, setPreviewStudentId] = useState<string>('');
   const previewFrameRef = useRef<HTMLIFrameElement | null>(null);
 
-  // Upload Leger form
-  const [uploadTa, setUploadTa] = useState('2025/2026');
+  // Upload Leger form & confirmation modal
+  const [uploadMode, setUploadMode] = useState<TranskripUploadMode>('per_semester');
+  const [uploadTa, setUploadTa] = useState('');
   const [uploadSemester, setUploadSemester] = useState<SemesterType>('Ganjil');
   const [uploadTingkat, setUploadTingkat] = useState<number>(9);
   const [uploadKelasLabel, setUploadKelasLabel] = useState('');
+  const [uploadBaseTaKelas9, setUploadBaseTaKelas9] = useState('2026/2027');
   const [uploadSheetName, setUploadSheetName] = useState('');
+  const [pendingUploadFile, setPendingUploadFile] = useState<File | null>(null);
+  const [inspectResult, setInspectResult] = useState<TranskripInspectResponse | null>(null);
+  const [confirmMode, setConfirmMode] = useState<TranskripUploadMode>('per_semester');
+  const [confirmTa, setConfirmTa] = useState('');
+  const [confirmSemester, setConfirmSemester] = useState<SemesterType>('Ganjil');
+  const [confirmTingkat, setConfirmTingkat] = useState<number>(9);
+  const [confirmKelasLabel, setConfirmKelasLabel] = useState('');
+  const [confirmBaseTaKelas9, setConfirmBaseTaKelas9] = useState('2026/2027');
+  const [columnMapDraft, setColumnMapDraft] = useState<Record<string, string>>({});
+  const [saveAliases, setSaveAliases] = useState(true);
   const [uploadResult, setUploadResult] = useState<{
     message: string;
+    semestersTouched?: string[];
+    aliasesSavedCount?: number;
     matchedSubjectLabels?: Array<{ column: string; namaMapel: string }>;
     unmatchedColumns?: string[];
     unmatchedStudentSamples?: string[];
@@ -132,6 +150,7 @@ export const TranskripPage: React.FC<TranskripPageProps> = ({ user, activeTab, o
       });
       if (m.activePeriod) {
         setUploadTa((prev) => prev || m.activePeriod!.tahun_ajaran);
+        setUploadBaseTaKelas9((prev) => prev || m.activePeriod!.tahun_ajaran);
         setPullPeriodId((prev) => prev || m.activePeriod!._id);
         setPullTa((prev) => prev || m.activePeriod!.tahun_ajaran);
         setPullSemester(m.activePeriod.semester);
@@ -269,36 +288,119 @@ export const TranskripPage: React.FC<TranskripPageProps> = ({ user, activeTab, o
     }
   };
 
-  const handleUploadLeger = async (file: File) => {
-    if (!uploadTa.trim()) {
-      onNotify('Tahun Ajaran wajib diisi (contoh: 2023/2024).', true);
-      return;
-    }
-    showLoading('Membaca dan menyimpan nilai leger semester...');
+  const buildSemesterPreviewSlots = (baseTa: string) => {
+    const m = baseTa.match(/\b(20\d{2})\b/);
+    if (!m) return [];
+    const y9 = Number(m[1]);
+    return [
+      { label: 'Smt 1–2', kelas: 'Kelas 7', ta: `${y9 - 2}/${y9 - 1}`, smtNums: [1, 2] },
+      { label: 'Smt 3–4', kelas: 'Kelas 8', ta: `${y9 - 1}/${y9}`, smtNums: [3, 4] },
+      { label: 'Smt 5–6', kelas: 'Kelas 9', ta: `${y9}/${y9 + 1}`, smtNums: [5, 6] },
+    ];
+  };
+
+  const handleSelectLegerFile = async (file: File) => {
+    showLoading('Menganalisis struktur file Excel leger...');
     setUploadResult(null);
     try {
+      const inspected = await uploadWithAuth<TranskripInspectResponse>(
+        '/api/transkrip/inspect-leger',
+        file,
+        {
+          upload_mode: uploadMode,
+          sheet_name: uploadSheetName.trim(),
+        }
+      );
+      const draft: Record<string, string> = {};
+      for (const col of inspected.columns) {
+        draft[col.rawLabel] = col.matchedSubjectId || '';
+      }
+      setPendingUploadFile(file);
+      setInspectResult(inspected);
+      setConfirmMode(inspected.detectedMode);
+      setConfirmTa(inspected.detectedTahunAjaran || uploadTa.trim() || meta?.activePeriod?.tahun_ajaran || '');
+      setConfirmSemester(inspected.detectedSemester || uploadSemester);
+      setConfirmTingkat(inspected.detectedTingkat || uploadTingkat);
+      setConfirmKelasLabel(uploadKelasLabel.trim() || inspected.detectedKelasLabel || '');
+      setConfirmBaseTaKelas9(
+        uploadBaseTaKelas9.trim() || inspected.detectedTahunAjaran || meta?.activePeriod?.tahun_ajaran || '2026/2027'
+      );
+      setColumnMapDraft(draft);
+      setSaveAliases(true);
+    } catch (err) {
+      reportError(
+        'Gagal Membaca File Leger',
+        err instanceof Error ? err.message : 'Gagal menganalisis file Excel leger.'
+      );
+    } finally {
+      hideLoading();
+      if (legerFileInputRef.current) legerFileInputRef.current.value = '';
+    }
+  };
+
+  const handleConfirmUploadLeger = async () => {
+    if (!pendingUploadFile || !inspectResult) return;
+
+    const unassigned = inspectResult.columns.filter((c) => !columnMapDraft[c.rawLabel]);
+    if (unassigned.length > 0) {
+      onNotify(
+        `Masih ada ${unassigned.length} kode mapel yang belum dikonfirmasi (${unassigned.map((u) => u.rawLabel).join(', ')}). Pilih mapel tujuan atau pilih Lewati.`,
+        true
+      );
+      return;
+    }
+
+    if (confirmMode === 'per_semester') {
+      if (!confirmTa.trim()) {
+        onNotify('Tahun Ajaran wajib diisi (contoh: 2026/2027).', true);
+        return;
+      }
+    } else if (!confirmBaseTaKelas9.trim() || !/\b20\d{2}\b/.test(confirmBaseTaKelas9)) {
+      onNotify('Tahun Ajaran acuan Kelas 9 wajib valid (contoh: 2026/2027).', true);
+      return;
+    }
+
+    showLoading('Menyimpan nilai leger ke database...');
+    try {
+      // Only send overrides for columns that aren't exact/alias untouched OR any skipped/manual mapping
+      const mappingsToSend: Record<string, string> = {};
+      for (const col of inspectResult.columns) {
+        const chosen = columnMapDraft[col.rawLabel];
+        if (!chosen) continue;
+        if (chosen === '__SKIP__' || chosen !== (col.matchedSubjectId || '')) {
+          mappingsToSend[col.rawLabel] = chosen;
+        }
+      }
+
       const res = await uploadWithAuth<{
         message: string;
         savedCount: number;
         matchedStudents: number;
+        semestersTouched?: string[];
+        aliasesSavedCount?: number;
         matchedSubjectLabels?: Array<{ column: string; namaMapel: string }>;
         unmatchedColumns?: string[];
         unmatchedStudentSamples?: string[];
-      }>('/api/transkrip/upload-leger', file, {
-        tahun_ajaran: uploadTa.trim(),
-        semester: uploadSemester,
-        tingkat: String(uploadTingkat),
-        kelas_label: uploadKelasLabel.trim(),
+      }>('/api/transkrip/upload-leger', pendingUploadFile, {
+        upload_mode: confirmMode,
+        tahun_ajaran: confirmMode === 'per_semester' ? confirmTa.trim() : '',
+        semester: confirmMode === 'per_semester' ? confirmSemester : '',
+        tingkat: confirmMode === 'per_semester' ? String(confirmTingkat) : '',
+        kelas_label: confirmKelasLabel.trim(),
+        base_ta_kelas_9: confirmMode === 'all_semesters' ? confirmBaseTaKelas9.trim() : '',
         sheet_name: uploadSheetName.trim(),
+        column_mappings: JSON.stringify(mappingsToSend),
+        save_aliases: saveAliases ? '1' : '0',
       });
       setUploadResult(res);
+      setInspectResult(null);
+      setPendingUploadFile(null);
       reportSuccess('Upload Berhasil', res.message);
-      await Promise.all([loadBatches(), loadRecap(selectedKelasId), loadMeta()]);
+      await Promise.all([loadBatches(), loadRecap(selectedKelasId), loadMeta(), loadSubjects()]);
     } catch (err) {
-      reportError('Gagal Upload Leger', err instanceof Error ? err.message : 'Gagal membaca file Excel leger.');
+      reportError('Gagal Upload Leger', err instanceof Error ? err.message : 'Gagal menyimpan file Excel leger.');
     } finally {
       hideLoading();
-      if (legerFileInputRef.current) legerFileInputRef.current.value = '';
     }
   };
 
@@ -893,60 +995,78 @@ export const TranskripPage: React.FC<TranskripPageProps> = ({ user, activeTab, o
           )}
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            {/* Card 1: Upload Excel Leger (termasuk TA sebelumnya) */}
+            {/* Card 1: Upload Excel Leger (Per Semester / Semua Semester) */}
             <div className="bg-white border border-emerald-200 rounded-xl p-5 shadow-xs space-y-4">
               <div>
-                <h3 className="text-sm font-bold text-[#0c4a36]">1. Upload Leger Semester (Excel)</h3>
+                <h3 className="text-sm font-bold text-[#0c4a36]">1. Upload Leger Nilai (Excel)</h3>
                 <p className="text-xs text-slate-600 mt-1">
-                  Mendukung upload leger dari <strong>Tahun Ajaran sebelumnya</strong> (Kelas 7, 8, maupun 9) serta file multi-sheet per kelas. Nilai dicocokkan berdasarkan <strong>NISN / NIS / Nama Murid</strong> sehingga tidak terganggu pergantian kelas tiap naik kelas.
+                  Pilih jenis format file leger. Nilai dicocokkan berdasarkan <strong>NISN / NIS / Nama Murid</strong>. Sebelum nilai disimpan, sistem akan menampilkan konfirmasi mapping kode mapel bila ada perubahan kode.
                 </p>
               </div>
 
-              <div className="grid grid-cols-2 gap-3 text-xs">
-                <label className="block">
-                  <span className="font-semibold text-slate-700">Tahun Ajaran</span>
-                  <input
-                    type="text"
-                    value={uploadTa}
-                    onChange={(e) => setUploadTa(e.target.value)}
-                    placeholder="Contoh: 2023/2024"
-                    className="mt-1 w-full px-3 py-1.5 border border-slate-300 rounded-lg"
-                  />
-                </label>
-                <label className="block">
-                  <span className="font-semibold text-slate-700">Semester</span>
-                  <select
-                    value={uploadSemester}
-                    onChange={(e) => setUploadSemester(e.target.value as SemesterType)}
-                    className="mt-1 w-full px-3 py-1.5 border border-slate-300 rounded-lg bg-white"
-                  >
-                    <option value="Ganjil">Ganjil</option>
-                    <option value="Genap">Genap</option>
-                  </select>
-                </label>
-                <label className="block">
-                  <span className="font-semibold text-slate-700">Tingkat Saat Leger</span>
-                  <select
-                    value={uploadTingkat}
-                    onChange={(e) => setUploadTingkat(Number(e.target.value))}
-                    className="mt-1 w-full px-3 py-1.5 border border-slate-300 rounded-lg bg-white"
-                  >
-                    <option value={7}>Kelas 7</option>
-                    <option value={8}>Kelas 8</option>
-                    <option value={9}>Kelas 9</option>
-                  </select>
-                </label>
-                <label className="block">
-                  <span className="font-semibold text-slate-700">Label Kelas (opsional)</span>
-                  <input
-                    type="text"
-                    value={uploadKelasLabel}
-                    onChange={(e) => setUploadKelasLabel(e.target.value)}
-                    placeholder="Otomatis dari file"
-                    className="mt-1 w-full px-3 py-1.5 border border-slate-300 rounded-lg"
-                  />
-                </label>
+              {/* Pilihan Jenis Upload */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setUploadMode('per_semester')}
+                  className={`text-left p-3 rounded-lg border transition-colors ${
+                    uploadMode === 'per_semester'
+                      ? 'border-[#0c4a36] bg-emerald-50 ring-1 ring-[#0c4a36]'
+                      : 'border-slate-200 bg-white hover:bg-slate-50'
+                  }`}
+                >
+                  <div className="text-xs font-bold text-[#0c4a36]">Per Semester</div>
+                  <div className="text-[11px] text-slate-600 mt-0.5">
+                    TA, Semester, Tingkat &amp; Kelas dibaca otomatis dari judul file (contoh: 2026/2027 GANJIL).
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setUploadMode('all_semesters')}
+                  className={`text-left p-3 rounded-lg border transition-colors ${
+                    uploadMode === 'all_semesters'
+                      ? 'border-[#0c4a36] bg-emerald-50 ring-1 ring-[#0c4a36]'
+                      : 'border-slate-200 bg-white hover:bg-slate-50'
+                  }`}
+                >
+                  <div className="text-xs font-bold text-[#0c4a36]">Semua Semester (Smt 1–6)</div>
+                  <div className="text-[11px] text-slate-600 mt-0.5">
+                    Format gabungan Smt1 s.d. Smt6 per mapel. Kolom rerata otomatis dilewati.
+                  </div>
+                </button>
               </div>
+
+              {uploadMode === 'per_semester' ? (
+                <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-700 space-y-1">
+                  <div className="font-semibold text-slate-800">Deteksi Otomatis Aktif</div>
+                  <div>
+                    Sistem otomatis membaca <strong>Tahun Ajaran</strong>, <strong>Semester (Ganjil/Genap)</strong>, <strong>Tingkat</strong>, dan <strong>Label Kelas</strong> dari file Excel saat diunggah. Anda tetap dapat mengeditnya di jendela konfirmasi sebelum disimpan.
+                  </div>
+                </div>
+              ) : (
+                <div className="p-3 rounded-lg bg-emerald-50/70 border border-emerald-200 text-xs space-y-2">
+                  <label className="block">
+                    <span className="font-semibold text-[#0c4a36]">Tahun Ajaran Kelas 9 (Acuan)</span>
+                    <input
+                      type="text"
+                      value={uploadBaseTaKelas9}
+                      onChange={(e) => setUploadBaseTaKelas9(e.target.value)}
+                      placeholder="Contoh: 2026/2027"
+                      className="mt-1 w-full sm:w-48 px-3 py-1.5 border border-emerald-300 rounded-lg bg-white font-mono-tabular"
+                    />
+                  </label>
+                  <div className="flex flex-wrap gap-1.5">
+                    {buildSemesterPreviewSlots(uploadBaseTaKelas9).map((slot) => (
+                      <span
+                        key={slot.label}
+                        className="inline-flex items-center px-2 py-0.5 rounded bg-white border border-emerald-200 text-[11px] text-slate-700"
+                      >
+                        <strong>{slot.label}</strong>: {slot.kelas} ({slot.ta})
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               <label className="block text-xs">
                 <span className="font-semibold text-slate-700">Filter Nama Sheet (opsional, kosongkan untuk baca semua sheet kelas)</span>
@@ -954,7 +1074,7 @@ export const TranskripPage: React.FC<TranskripPageProps> = ({ user, activeTab, o
                   type="text"
                   value={uploadSheetName}
                   onChange={(e) => setUploadSheetName(e.target.value)}
-                  placeholder="Contoh: 7A (kosongkan bila semua sheet)"
+                  placeholder="Contoh: 9A (kosongkan bila semua sheet)"
                   className="mt-1 w-full px-3 py-1.5 border border-slate-300 rounded-lg"
                 />
               </label>
@@ -964,7 +1084,7 @@ export const TranskripPage: React.FC<TranskripPageProps> = ({ user, activeTab, o
                   type="button"
                   onClick={() => {
                     const qs = new URLSearchParams({
-                      tahun_ajaran: uploadTa.trim() || '2025/2026',
+                      tahun_ajaran: uploadTa.trim() || meta?.activePeriod?.tahun_ajaran || '2025/2026',
                       semester: uploadSemester,
                       tingkat: String(uploadTingkat),
                       kelas_label: uploadKelasLabel.trim(),
@@ -989,7 +1109,7 @@ export const TranskripPage: React.FC<TranskripPageProps> = ({ user, activeTab, o
                       className="hidden"
                       onChange={(e) => {
                         const file = e.target.files?.[0];
-                        if (file) handleUploadLeger(file);
+                        if (file) handleSelectLegerFile(file);
                       }}
                     />
                     <button
@@ -998,7 +1118,9 @@ export const TranskripPage: React.FC<TranskripPageProps> = ({ user, activeTab, o
                       className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-[#0c4a36] text-white hover:bg-[#083828]"
                     >
                       <Upload className="w-3.5 h-3.5" />
-                      Upload Excel Leger
+                      {uploadMode === 'all_semesters'
+                        ? 'Upload Leger Semua Semester'
+                        : 'Upload Leger Per Semester'}
                     </button>
                   </>
                 )}
@@ -1007,6 +1129,11 @@ export const TranskripPage: React.FC<TranskripPageProps> = ({ user, activeTab, o
               {uploadResult && (
                 <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-xs space-y-2">
                   <div className="font-semibold text-emerald-900">{uploadResult.message}</div>
+                  {uploadResult.semestersTouched && uploadResult.semestersTouched.length > 0 && (
+                    <div className="text-slate-700">
+                      <strong>Semester tersimpan:</strong> {uploadResult.semestersTouched.join(' · ')}
+                    </div>
+                  )}
                   {uploadResult.matchedSubjectLabels && uploadResult.matchedSubjectLabels.length > 0 && (
                     <div className="text-slate-700">
                       <strong>Kolom terpetakan:</strong>{' '}
@@ -1015,7 +1142,7 @@ export const TranskripPage: React.FC<TranskripPageProps> = ({ user, activeTab, o
                   )}
                   {uploadResult.unmatchedColumns && uploadResult.unmatchedColumns.length > 0 && (
                     <div className="text-amber-800">
-                      <strong>Kolom tidak cocok (tambahkan ke alias di tab Mapping):</strong>{' '}
+                      <strong>Kolom dilewati / tidak cocok:</strong>{' '}
                       {uploadResult.unmatchedColumns.join(', ')}
                     </div>
                   )}
@@ -1666,6 +1793,289 @@ export const TranskripPage: React.FC<TranskripPageProps> = ({ user, activeTab, o
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* MODAL: KONFIRMASI MAPPING KODE MAPEL & DATA UPLOAD LEGER */}
+      {inspectResult && pendingUploadFile && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-3 sm:p-4">
+          <div className="bg-white rounded-xl shadow-xl border border-emerald-200 w-full max-w-3xl max-h-[92vh] flex flex-col overflow-hidden">
+            <div className="px-5 py-3.5 bg-[#0c4a36] text-white flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-bold">Konfirmasi Mapping &amp; Data Upload Leger</h3>
+                <p className="text-[11px] text-emerald-100 mt-0.5 truncate max-w-lg">
+                  File: {pendingUploadFile.name} · Mode:{' '}
+                  {confirmMode === 'all_semesters' ? 'Semua Semester (Smt 1–6)' : 'Per Semester'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setInspectResult(null);
+                  setPendingUploadFile(null);
+                }}
+                className="p-1 rounded hover:bg-white/15"
+                aria-label="Tutup konfirmasi"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 overflow-y-auto space-y-4 text-xs">
+              {/* Detected Metadata */}
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 p-3.5 rounded-lg bg-slate-50 border border-slate-200">
+                {confirmMode === 'per_semester' ? (
+                  <>
+                    <label className="block">
+                      <span className="font-semibold text-slate-700">Tahun Ajaran</span>
+                      <input
+                        type="text"
+                        value={confirmTa}
+                        onChange={(e) => setConfirmTa(e.target.value)}
+                        placeholder="2026/2027"
+                        className="mt-1 w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white font-mono-tabular"
+                      />
+                      {inspectResult.detectedTahunAjaran && (
+                        <span className="text-[10px] text-emerald-700">Terbaca otomatis</span>
+                      )}
+                    </label>
+                    <label className="block">
+                      <span className="font-semibold text-slate-700">Semester</span>
+                      <select
+                        value={confirmSemester}
+                        onChange={(e) => setConfirmSemester(e.target.value as SemesterType)}
+                        className="mt-1 w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white"
+                      >
+                        <option value="Ganjil">Ganjil</option>
+                        <option value="Genap">Genap</option>
+                      </select>
+                      {inspectResult.detectedSemester && (
+                        <span className="text-[10px] text-emerald-700">Terbaca otomatis</span>
+                      )}
+                    </label>
+                    <label className="block">
+                      <span className="font-semibold text-slate-700">Tingkat</span>
+                      <select
+                        value={confirmTingkat}
+                        onChange={(e) => setConfirmTingkat(Number(e.target.value))}
+                        className="mt-1 w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white"
+                      >
+                        <option value={7}>Kelas 7</option>
+                        <option value={8}>Kelas 8</option>
+                        <option value={9}>Kelas 9</option>
+                      </select>
+                    </label>
+                    <label className="block">
+                      <span className="font-semibold text-slate-700">Label Kelas</span>
+                      <input
+                        type="text"
+                        value={confirmKelasLabel}
+                        onChange={(e) => setConfirmKelasLabel(e.target.value)}
+                        placeholder="9 B"
+                        className="mt-1 w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white"
+                      />
+                    </label>
+                  </>
+                ) : (
+                  <div className="sm:col-span-4 space-y-2">
+                    <div className="flex flex-wrap items-end gap-3">
+                      <label className="block">
+                        <span className="font-semibold text-slate-700">TA Kelas 9 (Acuan)</span>
+                        <input
+                          type="text"
+                          value={confirmBaseTaKelas9}
+                          onChange={(e) => setConfirmBaseTaKelas9(e.target.value)}
+                          placeholder="2026/2027"
+                          className="mt-1 w-40 px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white font-mono-tabular"
+                        />
+                      </label>
+                      <label className="block">
+                        <span className="font-semibold text-slate-700">Label Kelas</span>
+                        <input
+                          type="text"
+                          value={confirmKelasLabel}
+                          onChange={(e) => setConfirmKelasLabel(e.target.value)}
+                          placeholder="9 A"
+                          className="mt-1 w-32 px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white"
+                        />
+                      </label>
+                      <div className="text-[11px] text-slate-600 pb-1.5">
+                        Semester berisi nilai:{' '}
+                        <strong className="text-[#0c4a36]">
+                          {inspectResult.detectedSemestersPresent.length > 0
+                            ? inspectResult.detectedSemestersPresent.map((s) => `Smt${s}`).join(', ')
+                            : 'Tidak terdeteksi'}
+                        </strong>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {buildSemesterPreviewSlots(confirmBaseTaKelas9).map((slot) => (
+                        <span
+                          key={slot.label}
+                          className="inline-flex items-center px-2 py-0.5 rounded bg-white border border-slate-200 text-[11px] text-slate-700"
+                        >
+                          <strong>{slot.label}</strong>: {slot.kelas} ({slot.ta})
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Ringkasan Murid */}
+              <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-200">
+                <div className="text-emerald-900">
+                  <strong>{inspectResult.matchedStudents}</strong> dari <strong>{inspectResult.totalRows}</strong> baris murid cocok dengan database · Sheet: {inspectResult.sheetNamesProcessed.join(', ')}
+                </div>
+                {inspectResult.unmatchedStudentSamples.length > 0 && (
+                  <div className="text-[11px] text-amber-800">
+                    Tidak cocok: {inspectResult.unmatchedStudentSamples.slice(0, 3).join(', ')}
+                    {inspectResult.unmatchedStudentSamples.length > 3 ? '…' : ''}
+                  </div>
+                )}
+              </div>
+
+              {/* Peringatan kode belum cocok */}
+              {inspectResult.columns.some((c) => !columnMapDraft[c.rawLabel]) && (
+                <div className="flex items-start gap-2.5 p-3 rounded-lg bg-amber-50 border border-amber-300 text-amber-900">
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
+                  <div>
+                    <strong>Konfirmasi Mapping Diperlukan!</strong> Terdapat kode/nama mata pelajaran yang belum dikenali (ditandai kuning). Pilih mata pelajaran transkrip tujuan untuk setiap kode tersebut atau pilih <em>Lewati / Jangan Import</em> sebelum menyimpan.
+                  </div>
+                </div>
+              )}
+
+              {/* Tabel Mapping Kolom */}
+              <div className="border border-slate-200 rounded-lg overflow-hidden">
+                <table className="w-full text-left border-collapse">
+                  <thead className="bg-slate-100 text-slate-700">
+                    <tr>
+                      <th className="px-3 py-2">Kode / Nama Kolom di Excel</th>
+                      <th className="px-3 py-2 w-32 text-center">Status Deteksi</th>
+                      <th className="px-3 py-2">Masuk ke Mata Pelajaran Transkrip</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200">
+                    {inspectResult.columns.map((col) => {
+                      const val = columnMapDraft[col.rawLabel] || '';
+                      const isUnassigned = !val;
+                      const isSkipped = val === '__SKIP__';
+                      return (
+                        <tr
+                          key={col.rawLabel}
+                          className={
+                            isUnassigned
+                              ? 'bg-amber-50/90'
+                              : isSkipped
+                              ? 'bg-slate-50 text-slate-500'
+                              : 'bg-white'
+                          }
+                        >
+                          <td className="px-3 py-2 font-mono-tabular font-semibold text-slate-900">
+                            {col.rawLabel}
+                            {col.semestersFound && col.semestersFound.length > 0 && (
+                              <div className="text-[10px] font-sans font-normal text-slate-500">
+                                Kolom: {col.semestersFound.map((s) => `Smt${s}`).join(', ')}
+                              </div>
+                            )}
+                          </td>
+                          <td className="px-3 py-2 text-center">
+                            {isUnassigned ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-100 text-amber-900 text-[10px] font-bold">
+                                <AlertTriangle className="w-3 h-3" />
+                                Perlu Mapping
+                              </span>
+                            ) : isSkipped ? (
+                              <span className="inline-flex items-center px-2 py-0.5 rounded bg-slate-200 text-slate-700 text-[10px] font-semibold">
+                                Dilewati
+                              </span>
+                            ) : col.matchType === 'exact' && val === col.matchedSubjectId ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-semibold">
+                                <CheckCircle2 className="w-3 h-3" />
+                                Cocok
+                              </span>
+                            ) : col.matchType === 'alias' && val === col.matchedSubjectId ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-semibold">
+                                <CheckCircle2 className="w-3 h-3" />
+                                Alias
+                              </span>
+                            ) : col.matchType === 'partial' && val === col.matchedSubjectId ? (
+                              <span className="inline-flex items-center px-2 py-0.5 rounded bg-sky-100 text-sky-800 text-[10px] font-semibold">
+                                Mirip
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-100 text-emerald-900 text-[10px] font-semibold">
+                                <CheckCircle2 className="w-3 h-3" />
+                                Dikonfirmasi
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-3 py-2">
+                            <select
+                              value={val}
+                              onChange={(e) =>
+                                setColumnMapDraft((prev) => ({
+                                  ...prev,
+                                  [col.rawLabel]: e.target.value,
+                                }))
+                              }
+                              className={`w-full px-2.5 py-1.5 rounded-lg border text-xs bg-white ${
+                                isUnassigned
+                                  ? 'border-amber-400 ring-1 ring-amber-300'
+                                  : 'border-slate-300'
+                              }`}
+                            >
+                              <option value="">— Pilih Mata Pelajaran Tujuan —</option>
+                              {inspectResult.subjects.map((subj) => (
+                                <option key={subj._id} value={subj._id}>
+                                  {subj.nama_mapel} ({subj.kategori === 'mulok' ? 'Mulok' : 'Nasional'})
+                                </option>
+                              ))}
+                              <option value="__SKIP__">— Lewati / Jangan Import —</option>
+                            </select>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              <label className="inline-flex items-center gap-2 cursor-pointer pt-1">
+                <input
+                  type="checkbox"
+                  checked={saveAliases}
+                  onChange={(e) => setSaveAliases(e.target.checked)}
+                  className="rounded border-slate-300 text-[#0c4a36]"
+                />
+                <span className="text-slate-700 font-medium">
+                  Simpan kode mapel yang dikonfirmasi sebagai alias otomatis untuk upload berikutnya
+                </span>
+              </label>
+            </div>
+
+            <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setInspectResult(null);
+                  setPendingUploadFile(null);
+                }}
+                className="px-3.5 py-1.5 text-xs font-semibold rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-100"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={inspectResult.columns.some((c) => !columnMapDraft[c.rawLabel])}
+                onClick={handleConfirmUploadLeger}
+                className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-semibold rounded-lg bg-[#0c4a36] text-white hover:bg-[#083828] disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                Konfirmasi &amp; Simpan Nilai
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

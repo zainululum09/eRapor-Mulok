@@ -515,19 +515,19 @@ export const DEFAULT_TRANSKRIP_SUBJECTS: Array<{
   {
     nama_mapel: 'Pendidikan Agama Islam dan Budi Pekerti',
     kategori: 'nasional',
-    aliases: ['PAI', 'Pendidikan Agama Islam', 'Pend. Agama Islam', 'Agama'],
+    aliases: ['PAI', 'PAID BP', 'PAIDBP', 'Pendidikan Agama Islam', 'Pend. Agama Islam', 'Agama'],
     urutan: 1,
   },
   {
     nama_mapel: 'Pendidikan Pancasila dan Kewarganegaraan',
     kategori: 'nasional',
-    aliases: ['PPKn', 'PKn', 'Pendidikan Pancasila', 'Pend. Pancasila'],
+    aliases: ['PPKn', 'PKn', 'PP', 'Pendidikan Pancasila', 'Pend. Pancasila'],
     urutan: 2,
   },
   {
     nama_mapel: 'Bahasa Indonesia',
     kategori: 'nasional',
-    aliases: ['B. Indonesia', 'B.Indo', 'BINDO', 'Bhs Indonesia', 'Bhs. Indonesia'],
+    aliases: ['B. Indonesia', 'B.Indo', 'BINDO', 'BIND', 'Bhs Indonesia', 'Bhs. Indonesia'],
     urutan: 3,
   },
   {

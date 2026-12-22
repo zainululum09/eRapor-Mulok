@@ -335,5 +335,31 @@ export interface TranskripMetaResponse {
   };
 }
 
+export type TranskripUploadMode = 'per_semester' | 'all_semesters';
+
+export interface TranskripColumnMatchInfo {
+  rawLabel: string;
+  matchedSubjectId: string | null;
+  matchedNamaMapel: string | null;
+  matchType: 'exact' | 'alias' | 'partial' | 'manual' | 'unmatched' | 'skipped';
+  semestersFound?: number[];
+}
+
+export interface TranskripInspectResponse {
+  detectedMode: TranskripUploadMode;
+  detectedTahunAjaran: string;
+  detectedSemester: SemesterType | '';
+  detectedKelasLabel: string;
+  detectedTingkat: 7 | 8 | 9 | null;
+  detectedSemestersPresent: number[];
+  sheetNamesProcessed: string[];
+  matchedStudents: number;
+  totalRows: number;
+  columns: TranskripColumnMatchInfo[];
+  hasUnmatched: boolean;
+  unmatchedStudentSamples: string[];
+  subjects: Array<{ _id: string; nama_mapel: string; kategori: 'nasional' | 'mulok' }>;
+}
+
 
 
