@@ -4032,35 +4032,173 @@ Aturan WAJIB:
   });
 
   // --- TRANSKRIP NILAI (KHUSUS KELAS 9 — AKTIF SAAT ASAS, SEMUA ROLE) ---
-  async function ensureDefaultTranskripSubjects() {
-    const count = await TranskripSubject.countDocuments();
-    if (count > 0) return;
-    const internalMulok = await Subject.find({ is_mulok: true, is_active: true }).select('_id nama_mapel');
-    const docs = DEFAULT_TRANSKRIP_SUBJECTS.map((def) => {
-      let sourceIds: mongoose.Types.ObjectId[] = [];
-      if (def.kategori === 'mulok') {
-        const lowerName = def.nama_mapel.toLowerCase();
-        const lowerAliases = def.aliases.map((a) => a.toLowerCase());
-        const matched = internalMulok.filter((m) => {
-          const mn = String(m.nama_mapel || '').toLowerCase();
-          return (
-            lowerName.includes(mn) ||
-            mn.includes(lowerName.replace(/^muatan lokal\s+/i, '').trim()) ||
-            lowerAliases.some((al) => al.length >= 3 && (mn === al || mn.includes(al)))
-          );
-        });
-        sourceIds = matched.map((m) => m._id as mongoose.Types.ObjectId);
+  let ensureTranskripPromise: Promise<void> | null = null;
+  let transkripDedupedOnce = false;
+
+  async function deduplicateTranskripSubjects(): Promise<{ removedSubjects: number; movedGrades: number; removedGrades: number }> {
+    const allDocs = await TranskripSubject.find().sort({ urutan: 1, createdAt: 1, _id: 1 });
+    const groups = new Map<string, typeof allDocs>();
+    for (const doc of allDocs) {
+      const key = String(doc.nama_mapel || '').trim().toLowerCase();
+      if (!key) continue;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key)!.push(doc);
+    }
+
+    const dupGroups = Array.from(groups.values()).filter((g) => g.length > 1);
+    if (dupGroups.length === 0) {
+      return { removedSubjects: 0, movedGrades: 0, removedGrades: 0 };
+    }
+
+    const gradeCountsRaw = await TranskripSemesterGrade.aggregate<{ _id: mongoose.Types.ObjectId; cnt: number }>([
+      { $group: { _id: '$transkrip_subject_id', cnt: { $sum: 1 } } },
+    ]);
+    const gradeCountMap = new Map<string, number>();
+    for (const row of gradeCountsRaw) {
+      gradeCountMap.set(String(row._id), row.cnt);
+    }
+
+    let removedSubjects = 0;
+    let movedGrades = 0;
+    let removedGrades = 0;
+
+    for (const group of dupGroups) {
+      // Pilih dokumen utama: paling banyak nilai terkait, lalu mapping sumber terbanyak, lalu alias terbanyak, lalu paling lama
+      const sorted = [...group].sort((a, b) => {
+        const ga = gradeCountMap.get(String(a._id)) || 0;
+        const gb = gradeCountMap.get(String(b._id)) || 0;
+        if (ga !== gb) return gb - ga;
+        const sa = Array.isArray(a.source_subject_ids) ? a.source_subject_ids.length : 0;
+        const sb = Array.isArray(b.source_subject_ids) ? b.source_subject_ids.length : 0;
+        if (sa !== sb) return sb - sa;
+        const aa = Array.isArray(a.aliases) ? a.aliases.length : 0;
+        const ab = Array.isArray(b.aliases) ? b.aliases.length : 0;
+        if (aa !== ab) return ab - aa;
+        return String(a._id).localeCompare(String(b._id));
+      });
+
+      const keeper = sorted[0];
+      const duplicates = sorted.slice(1);
+
+      const aliasSet = new Map<string, string>();
+      for (const al of keeper.aliases || []) {
+        const t = String(al || '').trim();
+        if (t && !aliasSet.has(t.toLowerCase())) aliasSet.set(t.toLowerCase(), t);
       }
-      return {
-        nama_mapel: def.nama_mapel,
-        kategori: def.kategori,
-        aliases: def.aliases,
-        urutan: def.urutan,
-        source_subject_ids: sourceIds,
-        is_active: true,
-      };
+      const sourceSet = new Set<string>((keeper.source_subject_ids || []).map((id: unknown) => String(id)));
+      const tingkatSet = new Set<number>(Array.isArray(keeper.tingkat) ? keeper.tingkat : []);
+      let keeperDirty = false;
+
+      for (const dup of duplicates) {
+        for (const al of dup.aliases || []) {
+          const t = String(al || '').trim();
+          if (t && !aliasSet.has(t.toLowerCase())) {
+            aliasSet.set(t.toLowerCase(), t);
+            keeperDirty = true;
+          }
+        }
+        for (const sid of dup.source_subject_ids || []) {
+          const s = String(sid);
+          if (!sourceSet.has(s)) {
+            sourceSet.add(s);
+            keeperDirty = true;
+          }
+        }
+        if (Array.isArray(dup.tingkat)) {
+          for (const t of dup.tingkat) {
+            if (!tingkatSet.has(t)) {
+              tingkatSet.add(t);
+              keeperDirty = true;
+            }
+          }
+        }
+
+        // Pindahkan seluruh nilai dari dokumen duplikat ke dokumen utama tanpa menghilangkan nilai
+        const dupGrades = await TranskripSemesterGrade.find({ transkrip_subject_id: dup._id });
+        for (const g of dupGrades) {
+          const existingKeeperGrade = await TranskripSemesterGrade.findOne({
+            student_id: g.student_id,
+            tahun_ajaran: g.tahun_ajaran,
+            semester: g.semester,
+            transkrip_subject_id: keeper._id,
+          });
+          if (!existingKeeperGrade) {
+            g.transkrip_subject_id = keeper._id as mongoose.Types.ObjectId;
+            await g.save();
+            movedGrades++;
+          } else {
+            const gTime = g.updatedAt ? new Date(g.updatedAt).getTime() : 0;
+            const kTime = existingKeeperGrade.updatedAt ? new Date(existingKeeperGrade.updatedAt).getTime() : 0;
+            if (gTime > kTime) {
+              existingKeeperGrade.nilai = g.nilai;
+              existingKeeperGrade.tingkat = g.tingkat;
+              existingKeeperGrade.kelas_label = g.kelas_label;
+              existingKeeperGrade.source = g.source;
+              await existingKeeperGrade.save();
+            }
+            await TranskripSemesterGrade.deleteOne({ _id: g._id });
+            removedGrades++;
+          }
+        }
+
+        await TranskripSubject.deleteOne({ _id: dup._id });
+        removedSubjects++;
+      }
+
+      if (keeperDirty) {
+        keeper.aliases = Array.from(aliasSet.values());
+        keeper.source_subject_ids = Array.from(sourceSet).map((id) => new mongoose.Types.ObjectId(id));
+        if (tingkatSet.size > 0) {
+          keeper.tingkat = Array.from(tingkatSet).sort((a, b) => a - b);
+        }
+        await keeper.save();
+      }
+    }
+
+    return { removedSubjects, movedGrades, removedGrades };
+  }
+
+  async function ensureDefaultTranskripSubjects() {
+    if (ensureTranskripPromise) {
+      return ensureTranskripPromise;
+    }
+    ensureTranskripPromise = (async () => {
+      if (!transkripDedupedOnce) {
+        await deduplicateTranskripSubjects();
+        transkripDedupedOnce = true;
+      }
+      const count = await TranskripSubject.countDocuments();
+      if (count > 0) return;
+      const internalMulok = await Subject.find({ is_mulok: true, is_active: true }).select('_id nama_mapel');
+      const docs = DEFAULT_TRANSKRIP_SUBJECTS.map((def) => {
+        let sourceIds: mongoose.Types.ObjectId[] = [];
+        if (def.kategori === 'mulok') {
+          const lowerName = def.nama_mapel.toLowerCase();
+          const lowerAliases = def.aliases.map((a) => a.toLowerCase());
+          const matched = internalMulok.filter((m) => {
+            const mn = String(m.nama_mapel || '').toLowerCase();
+            return (
+              lowerName.includes(mn) ||
+              mn.includes(lowerName.replace(/^muatan lokal\s+/i, '').trim()) ||
+              lowerAliases.some((al) => al.length >= 3 && (mn === al || mn.includes(al)))
+            );
+          });
+          sourceIds = matched.map((m) => m._id as mongoose.Types.ObjectId);
+        }
+        return {
+          nama_mapel: def.nama_mapel,
+          kategori: def.kategori,
+          aliases: def.aliases,
+          urutan: def.urutan,
+          source_subject_ids: sourceIds,
+          is_active: true,
+        };
+      });
+      await TranskripSubject.insertMany(docs);
+    })().finally(() => {
+      ensureTranskripPromise = null;
     });
-    await TranskripSubject.insertMany(docs);
+    return ensureTranskripPromise;
   }
 
   interface TranskripRecapRow {
@@ -4351,6 +4489,13 @@ Aturan WAJIB:
           res.status(400).json({ error: 'Nama mata pelajaran transkrip wajib diisi.' });
           return;
         }
+        const dup = await TranskripSubject.findOne({
+          nama_mapel: { $regex: `^${nama_mapel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, $options: 'i' },
+        });
+        if (dup) {
+          res.status(400).json({ error: `Mata pelajaran "${nama_mapel}" sudah ada pada mapping transkrip.` });
+          return;
+        }
         const kategori = req.body?.kategori === 'mulok' ? 'mulok' : 'nasional';
         const urutan = Number.isFinite(Number(req.body?.urutan)) ? Math.max(1, Number(req.body.urutan)) : 1;
         const aliases = Array.isArray(req.body?.aliases)
@@ -4393,7 +4538,16 @@ Aturan WAJIB:
           return;
         }
         if (typeof req.body?.nama_mapel === 'string' && req.body.nama_mapel.trim()) {
-          doc.nama_mapel = req.body.nama_mapel.trim();
+          const nextName = req.body.nama_mapel.trim();
+          const dup = await TranskripSubject.findOne({
+            _id: { $ne: doc._id },
+            nama_mapel: { $regex: `^${nextName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, $options: 'i' },
+          });
+          if (dup) {
+            res.status(400).json({ error: `Mata pelajaran "${nextName}" sudah ada pada mapping transkrip.` });
+            return;
+          }
+          doc.nama_mapel = nextName;
         }
         if (req.body?.kategori === 'mulok' || req.body?.kategori === 'nasional') {
           doc.kategori = req.body.kategori;
@@ -4453,6 +4607,7 @@ Aturan WAJIB:
     requireRoles('admin', 'kurikulum'),
     async (_req: Request, res: Response) => {
       try {
+        await deduplicateTranskripSubjects();
         const existing = await TranskripSubject.find();
         const existingKeys = new Set(existing.map((e) => e.nama_mapel.trim().toLowerCase()));
         const internalMulok = await Subject.find({ is_mulok: true, is_active: true }).select('_id nama_mapel');

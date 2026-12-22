@@ -38,6 +38,7 @@ import {
   TranskripUploadMode,
 } from '../types';
 import { askConfirm, hideLoading, reportError, reportSuccess, showLoading } from '../utils/notify';
+import { TablePagination } from './TablePagination';
 
 export type TranskripTabId = 'cetak' | 'cetak-detail' | 'rekap' | 'upload' | 'ijazah' | 'mapping';
 
@@ -68,6 +69,8 @@ export const TranskripPage: React.FC<TranskripPageProps> = ({ user, activeTab, o
   const [subjects, setSubjects] = useState<TranskripSubjectRecord[]>([]);
   const [selectedKelasId, setSelectedKelasId] = useState<string>('ALL');
   const [searchTerm, setSearchTerm] = useState('');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(25);
   const [loadingRecap, setLoadingRecap] = useState(false);
 
   // Recap detail student selection
@@ -244,6 +247,17 @@ export const TranskripPage: React.FC<TranskripPageProps> = ({ user, activeTab, o
         st.nomor_ijazah.toLowerCase().includes(q)
     );
   }, [recap, searchTerm]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [selectedKelasId, searchTerm, activeTab]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredStudents.length / pageSize));
+  const safePage = Math.min(currentPage, totalPages);
+  const pagedStudents = useMemo(
+    () => filteredStudents.slice((safePage - 1) * pageSize, safePage * pageSize),
+    [filteredStudents, safePage, pageSize]
+  );
 
   const detailStudent: TranskripRecapStudent | null = useMemo(() => {
     const list = recap?.students || [];
@@ -895,6 +909,7 @@ export const TranskripPage: React.FC<TranskripPageProps> = ({ user, activeTab, o
                 Tidak ada murid kelas 9 yang sesuai filter pencarian.
               </div>
             ) : (
+              <>
               <div className="overflow-x-auto">
                 <table className="w-full text-xs text-left border-collapse">
                   <thead className="bg-[#0c4a36] text-white">
@@ -911,11 +926,12 @@ export const TranskripPage: React.FC<TranskripPageProps> = ({ user, activeTab, o
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200">
-                    {filteredStudents.map((st, idx) => {
+                    {pagedStudents.map((st, idx) => {
+                      const rowNum = (safePage - 1) * pageSize + idx + 1;
                       const ttl = [st.tempat_lahir, st.tanggal_lahir].filter(Boolean).join(', ');
                       return (
                         <tr key={st._id} className="hover:bg-emerald-50/40">
-                          <td className="px-3 py-2 text-center font-mono-tabular">{idx + 1}</td>
+                          <td className="px-3 py-2 text-center font-mono-tabular">{rowNum}</td>
                           <td className="px-3 py-2 font-semibold text-slate-900">{st.nama}</td>
                           <td className="px-3 py-2 text-center">{st.kelasNama}</td>
                           <td className="px-3 py-2 font-mono-tabular">{st.nisn || '-'}</td>
@@ -959,7 +975,16 @@ export const TranskripPage: React.FC<TranskripPageProps> = ({ user, activeTab, o
                     })}
                   </tbody>
                 </table>
-              </div>
+                </div>
+                <TablePagination
+                  totalItems={filteredStudents.length}
+                  currentPage={safePage}
+                  pageSize={pageSize}
+                  onPageChange={setCurrentPage}
+                  onPageSizeChange={setPageSize}
+                  itemLabel="murid"
+                />
+              </>
             )}
           </div>
         </div>
