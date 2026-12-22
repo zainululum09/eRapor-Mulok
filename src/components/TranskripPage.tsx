@@ -78,6 +78,7 @@ export const TranskripPage: React.FC<TranskripPageProps> = ({ user, activeTab, o
   const [previewStudentId, setPreviewStudentId] = useState<string>('');
   const [margins, setMargins] = useState({ top: 10, right: 16, bottom: 14, left: 16 });
   const [savingMargins, setSavingMargins] = useState(false);
+  const [exportingBulk, setExportingBulk] = useState(false);
   const previewFrameRef = useRef<HTMLIFrameElement | null>(null);
 
   // Upload Leger form & confirmation modal
@@ -288,6 +289,8 @@ export const TranskripPage: React.FC<TranskripPageProps> = ({ user, activeTab, o
   };
 
   const handleDownloadPdf = async (studentId?: string) => {
+    if (!studentId && exportingBulk) return;
+    if (!studentId) setExportingBulk(true);
     showLoading(studentId ? 'Membuat PDF transkrip murid...' : 'Membuat PDF transkrip massal...');
     try {
       const res = await apiRequest<{ fileId: string; filename: string; count: number }>('/api/transkrip/generate', {
@@ -309,10 +312,13 @@ export const TranskripPage: React.FC<TranskripPageProps> = ({ user, activeTab, o
       );
     } finally {
       hideLoading();
+      if (!studentId) setExportingBulk(false);
     }
   };
 
   const handleDownloadZip = async () => {
+    if (exportingBulk) return;
+    setExportingBulk(true);
     showLoading('Membuat file ZIP berisi PDF transkrip per murid...');
     try {
       const res = await apiRequest<{ fileId: string; filename: string; count: number }>(
@@ -334,6 +340,7 @@ export const TranskripPage: React.FC<TranskripPageProps> = ({ user, activeTab, o
       );
     } finally {
       hideLoading();
+      setExportingBulk(false);
     }
   };
 
@@ -767,21 +774,21 @@ export const TranskripPage: React.FC<TranskripPageProps> = ({ user, activeTab, o
                 </button>
                 <button
                   type="button"
-                  disabled={filteredStudents.length === 0}
+                  disabled={filteredStudents.length === 0 || exportingBulk}
                   onClick={() => handleDownloadZip()}
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-emerald-700 text-white hover:bg-emerald-800 disabled:opacity-50"
                 >
                   <FolderArchive className="w-3.5 h-3.5" />
-                  Unduh ZIP (Per Murid)
+                  {exportingBulk ? 'Memproses...' : 'Unduh ZIP (Per Murid)'}
                 </button>
                 <button
                   type="button"
-                  disabled={filteredStudents.length === 0}
+                  disabled={filteredStudents.length === 0 || exportingBulk}
                   onClick={() => handleDownloadPdf(undefined)}
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-[#0c4a36] text-white hover:bg-[#083828] disabled:opacity-50"
                 >
                   <Download className="w-3.5 h-3.5" />
-                  Unduh PDF Massal
+                  {exportingBulk ? 'Memproses...' : 'Unduh PDF Massal'}
                 </button>
               </div>
             </div>

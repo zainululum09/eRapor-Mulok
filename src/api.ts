@@ -62,7 +62,9 @@ export async function apiRequest<T>(
       (data && typeof data === 'object' && 'error' in data && typeof (data as { error: unknown }).error === 'string'
         ? (data as { error: string }).error
         : null) || `Permintaan gagal (${res.status})`;
-    throw new Error(errMsg);
+    const err = new Error(errMsg) as Error & { status?: number };
+    err.status = res.status;
+    throw err;
   }
 
   return data as T;

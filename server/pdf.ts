@@ -1,4 +1,5 @@
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import { pathToFileURL } from 'url';
 import JSZip from 'jszip';
@@ -1835,10 +1836,10 @@ export function buildTranskripHtml(
 }
 
 async function renderHtmlViaTempFile(page: Page, html: string, timeoutMs = 180000): Promise<void> {
-  ensureDirectories();
-  const tmpHtmlPath = path.resolve(
-    TEMP_PDF_DIR,
-    `tmp_transkrip_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.html`
+  // Use OS temp dir (outside project root) so file watchers (Vite / tsx watch) never trigger reloads
+  const tmpHtmlPath = path.join(
+    os.tmpdir(),
+    `erapor_transkrip_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.html`
   );
   await fs.promises.writeFile(tmpHtmlPath, html, 'utf8');
   try {
@@ -1931,12 +1932,20 @@ export async function generateTranskripZipFile(payload: TranskripRenderPayload):
   });
 
   try {
-    const page = await browser.newPage();
+    let page = await browser.newPage();
     page.setDefaultNavigationTimeout(120000);
     page.setDefaultTimeout(120000);
 
     const usedPaths = new Set<string>();
     for (let i = 0; i < payload.students.length; i++) {
+      // Periodically recycle Chromium page to keep memory usage flat on large batches
+      if (i > 0 && i % 25 === 0) {
+        await page.close().catch(() => {});
+        page = await browser.newPage();
+        page.setDefaultNavigationTimeout(120000);
+        page.setDefaultTimeout(120000);
+      }
+
       const st = payload.students[i];
       const studentHtml = buildTranskripHtml(
         {
@@ -1977,7 +1986,7 @@ export async function generateTranskripZipFile(payload: TranskripRenderPayload):
     const zipBuffer = await zip.generateAsync({
       type: 'nodebuffer',
       compression: 'DEFLATE',
-      compressionOptions: { level: 6 },
+      compressionOptions: { level: 3 },
     });
 
     const fileId = `transkrip_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.zip`;

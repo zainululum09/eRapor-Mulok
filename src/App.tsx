@@ -141,14 +141,20 @@ export default function App() {
           // ignore
         }
       })
-      .catch(() => {
+      .catch((err: unknown) => {
         if (cancelled) return;
-        setAuthToken(null);
-        setUser(null);
-        try {
-          window.localStorage.removeItem(ACTIVE_PAGE_STORAGE_KEY);
-        } catch {
-          // ignore
+        const status =
+          err && typeof err === 'object' && 'status' in err
+            ? Number((err as { status?: unknown }).status)
+            : undefined;
+        if (status === 401) {
+          setAuthToken(null);
+          setUser(null);
+          try {
+            window.localStorage.removeItem(ACTIVE_PAGE_STORAGE_KEY);
+          } catch {
+            // ignore
+          }
         }
       })
       .finally(() => {
