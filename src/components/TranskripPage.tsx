@@ -59,7 +59,7 @@ function getSourceIdList(subj: TranskripSubjectRecord): string[] {
 
 export const TranskripPage: React.FC<TranskripPageProps> = ({ user, activeTab, onNotify }) => {
   const isAdminOrKurikulum = user.role === 'admin' || user.role === 'kurikulum';
-  const canEditData = isAdminOrKurikulum || user.role === 'wali_kelas';
+  const canEditData = isAdminOrKurikulum;
   const isCetakView = activeTab === 'cetak' || activeTab === 'cetak-detail';
   const printLayout: 'summary' | 'detail' = activeTab === 'cetak-detail' ? 'detail' : 'summary';
 
@@ -740,7 +740,7 @@ export const TranskripPage: React.FC<TranskripPageProps> = ({ user, activeTab, o
           <div>
             <h2 className="text-lg font-bold text-[#0c4a36]">Transkrip Nilai Kelas 9</h2>
             <p className="text-xs text-slate-600 mt-1">
-              Menu aktif setiap periode <strong>ASAS</strong> dan dapat diakses oleh seluruh peran. Nilai transkrip dihitung otomatis dari rata-rata seluruh semester yang telah diunggah.
+              Menu aktif setiap periode <strong>ASAS</strong> dan khusus untuk peran <strong>Admin</strong> serta <strong>Kurikulum</strong>. Nilai transkrip dihitung otomatis dari rata-rata seluruh semester yang telah diunggah.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -1198,7 +1198,7 @@ export const TranskripPage: React.FC<TranskripPageProps> = ({ user, activeTab, o
         <div className="space-y-4">
           {!canEditData && (
             <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 text-xs text-amber-900">
-              Anda masuk sebagai <strong>{user.role}</strong>. Upload leger dan penarikan nilai Mulok hanya dapat dilakukan oleh Admin, Kurikulum, atau Wali Kelas.
+              Anda masuk sebagai <strong>{user.role}</strong>. Upload leger dan penarikan nilai Mulok hanya dapat dilakukan oleh Admin atau Kurikulum.
             </div>
           )}
 

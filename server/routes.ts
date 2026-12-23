@@ -4410,7 +4410,7 @@ Aturan WAJIB:
     return { kelas9List, subjects, semesters, students: studentRows };
   }
 
-  router.get('/transkrip/meta', requireAuth, async (_req: Request, res: Response) => {
+  router.get('/transkrip/meta', requireAuth, requireRoles('admin', 'kurikulum'), async (_req: Request, res: Response) => {
     try {
       await ensureDefaultTranskripSubjects();
       const [activePeriod, settings, kelas9List, allClasses, allPeriods, activeTSubjects, mulokSubjects, totalGradeEntries] =
@@ -4466,7 +4466,7 @@ Aturan WAJIB:
   });
 
   // Mapping Mapel Transkrip (terpisah dari STS & Mulok)
-  router.get('/transkrip/subjects', requireAuth, async (_req: Request, res: Response) => {
+  router.get('/transkrip/subjects', requireAuth, requireRoles('admin', 'kurikulum'), async (_req: Request, res: Response) => {
     try {
       await ensureDefaultTranskripSubjects();
       const list = await TranskripSubject.find()
@@ -4647,7 +4647,7 @@ Aturan WAJIB:
   );
 
   // Siswa Kelas 9 + Nomor Ijazah & TTL
-  router.get('/transkrip/students', requireAuth, async (req: Request, res: Response) => {
+  router.get('/transkrip/students', requireAuth, requireRoles('admin', 'kurikulum'), async (req: Request, res: Response) => {
     try {
       const kelasId = typeof req.query.kelas_id === 'string' ? req.query.kelas_id : '';
       const kelas9List = await ClassModel.find({ is_active: true, tingkat: 9 }).sort({ nama_kelas: 1 });
@@ -4683,7 +4683,7 @@ Aturan WAJIB:
   router.put(
     '/transkrip/students/:id',
     requireAuth,
-    requireRoles('admin', 'kurikulum', 'wali_kelas'),
+    requireRoles('admin', 'kurikulum'),
     async (req: Request, res: Response) => {
       try {
         const student = await Student.findById(req.params.id);
@@ -4713,7 +4713,7 @@ Aturan WAJIB:
     }
   );
 
-  router.get('/transkrip/ijazah-template', requireAuth, async (req: Request, res: Response) => {
+  router.get('/transkrip/ijazah-template', requireAuth, requireRoles('admin', 'kurikulum'), async (req: Request, res: Response) => {
     try {
       const kelasId = typeof req.query.kelas_id === 'string' ? req.query.kelas_id : '';
       const kelas9List = await ClassModel.find({ is_active: true, tingkat: 9 }).sort({ nama_kelas: 1 });
@@ -4749,7 +4749,7 @@ Aturan WAJIB:
   router.post(
     '/transkrip/ijazah-import',
     requireAuth,
-    requireRoles('admin', 'kurikulum', 'wali_kelas'),
+    requireRoles('admin', 'kurikulum'),
     uploadExcel.single('file'),
     async (req: Request, res: Response) => {
       try {
@@ -4836,7 +4836,7 @@ Aturan WAJIB:
   );
 
   // Template & Upload Leger Semester (mendukung TA sebelumnya & multi-sheet)
-  router.get('/transkrip/leger-template', requireAuth, async (req: Request, res: Response) => {
+  router.get('/transkrip/leger-template', requireAuth, requireRoles('admin', 'kurikulum'), async (req: Request, res: Response) => {
     try {
       await ensureDefaultTranskripSubjects();
       const tahunAjaran = String(req.query.tahun_ajaran || '2025/2026').trim();
@@ -4887,7 +4887,7 @@ Aturan WAJIB:
   });
 
   // Template Excel semua mapel × semua semester (Smt1 s.d. Smt6 + rerata)
-  router.get('/transkrip/leger-all-template', requireAuth, async (req: Request, res: Response) => {
+  router.get('/transkrip/leger-all-template', requireAuth, requireRoles('admin', 'kurikulum'), async (req: Request, res: Response) => {
     try {
       await ensureDefaultTranskripSubjects();
       const baseTaKelas9 = String(req.query.base_ta_kelas_9 || '2026/2027').trim();
@@ -4945,7 +4945,7 @@ Aturan WAJIB:
   router.post(
     '/transkrip/inspect-leger',
     requireAuth,
-    requireRoles('admin', 'kurikulum', 'wali_kelas'),
+    requireRoles('admin', 'kurikulum'),
     uploadExcel.single('file'),
     async (req: AuthenticatedRequest, res: Response) => {
       try {
@@ -4989,7 +4989,7 @@ Aturan WAJIB:
   router.post(
     '/transkrip/upload-leger',
     requireAuth,
-    requireRoles('admin', 'kurikulum', 'wali_kelas'),
+    requireRoles('admin', 'kurikulum'),
     uploadExcel.single('file'),
     async (req: AuthenticatedRequest, res: Response) => {
       try {
@@ -5165,7 +5165,7 @@ Aturan WAJIB:
   router.post(
     '/transkrip/pull-mulok',
     requireAuth,
-    requireRoles('admin', 'kurikulum', 'wali_kelas'),
+    requireRoles('admin', 'kurikulum'),
     async (req: AuthenticatedRequest, res: Response) => {
       try {
         await ensureDefaultTranskripSubjects();
@@ -5335,7 +5335,7 @@ Aturan WAJIB:
     }
   );
 
-  router.get('/transkrip/semesters', requireAuth, async (_req: Request, res: Response) => {
+  router.get('/transkrip/semesters', requireAuth, requireRoles('admin', 'kurikulum'), async (_req: Request, res: Response) => {
     try {
       const grouped = await TranskripSemesterGrade.aggregate([
         {
@@ -5400,8 +5400,8 @@ Aturan WAJIB:
     }
   );
 
-  // Rekap multi-semester + rata-rata akhir transkrip (aktif untuk semua role)
-  router.get('/transkrip/recap', requireAuth, async (req: Request, res: Response) => {
+  // Rekap multi-semester + rata-rata akhir transkrip (admin & kurikulum)
+  router.get('/transkrip/recap', requireAuth, requireRoles('admin', 'kurikulum'), async (req: Request, res: Response) => {
     try {
       const kelasId = typeof req.query.kelas_id === 'string' ? req.query.kelas_id : 'ALL';
       const data = await computeTranskripRecapData({ kelasId });
@@ -5480,7 +5480,7 @@ Aturan WAJIB:
     };
   }
 
-  router.post('/transkrip/preview', requireAuth, async (req: Request, res: Response) => {
+  router.post('/transkrip/preview', requireAuth, requireRoles('admin', 'kurikulum'), async (req: Request, res: Response) => {
     try {
       const kelasId = typeof req.body?.kelas_id === 'string' ? req.body.kelas_id : 'ALL';
       const studentId = typeof req.body?.student_id === 'string' && req.body.student_id ? req.body.student_id : undefined;
@@ -5493,7 +5493,7 @@ Aturan WAJIB:
     }
   });
 
-  router.post('/transkrip/generate', requireAuth, async (req: Request, res: Response) => {
+  router.post('/transkrip/generate', requireAuth, requireRoles('admin', 'kurikulum'), async (req: Request, res: Response) => {
     try {
       const kelasId = typeof req.body?.kelas_id === 'string' ? req.body.kelas_id : 'ALL';
       const studentId = typeof req.body?.student_id === 'string' && req.body.student_id ? req.body.student_id : undefined;
@@ -5506,7 +5506,7 @@ Aturan WAJIB:
     }
   });
 
-  router.post('/transkrip/generate-zip', requireAuth, async (req: Request, res: Response) => {
+  router.post('/transkrip/generate-zip', requireAuth, requireRoles('admin', 'kurikulum'), async (req: Request, res: Response) => {
     try {
       const kelasId = typeof req.body?.kelas_id === 'string' ? req.body.kelas_id : 'ALL';
       const studentId = typeof req.body?.student_id === 'string' && req.body.student_id ? req.body.student_id : undefined;
@@ -5519,7 +5519,7 @@ Aturan WAJIB:
     }
   });
 
-  router.get('/transkrip/download-zip/:fileId', requireAuth, async (req: Request, res: Response) => {
+  router.get('/transkrip/download-zip/:fileId', requireAuth, requireRoles('admin', 'kurikulum'), async (req: Request, res: Response) => {
     try {
       const cleanFileId = path.basename(req.params.fileId);
       if (!/^transkrip_\d+_[a-z0-9]+\.zip$/i.test(cleanFileId)) {

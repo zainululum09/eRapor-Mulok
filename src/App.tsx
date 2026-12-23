@@ -203,6 +203,8 @@ export default function App() {
         activePage.startsWith('transkrip-'))
     ) {
       setActivePage('beranda');
+    } else if (!isKurikulum && (activePage === 'transkrip-nilai' || activePage.startsWith('transkrip-'))) {
+      setActivePage('beranda');
     } else if (activePage === 'transkrip-nilai') {
       setActivePage('transkrip-cetak');
     } else if (activePage === 'ekskul-pembina') {
@@ -237,14 +239,16 @@ export default function App() {
     const canSeeMulok = isKurikulum || hasMulokTeaching || (isHomeroomWali && allowWaliMulok);
     const canSeeSts = isTeacher && (user.role !== 'wali_kelas' || allowWaliSts || user.homeroomClassIds.length > 0);
 
+    const canSeeTranskrip = isAsasActive && isKurikulum;
+
     return [
       { id: 'beranda', label: 'Beranda', section: 'Utama', icon: Home, visible: true },
-      { id: 'transkrip-cetak', label: 'Cetak Transkrip', section: 'Transkrip Nilai', icon: FileText, visible: isAsasActive },
-      { id: 'transkrip-cetak-detail', label: 'Cetak Transkrip Detail', section: 'Transkrip Nilai', icon: Layers, visible: isAsasActive },
-      { id: 'transkrip-rekap', label: 'Rekap Nilai Semester', section: 'Transkrip Nilai', icon: FileSpreadsheet, visible: isAsasActive },
-      { id: 'transkrip-upload', label: 'Upload Leger Semester', section: 'Transkrip Nilai', icon: Upload, visible: isAsasActive },
-      { id: 'transkrip-ijazah', label: 'Nomor Ijazah & TTL', section: 'Transkrip Nilai', icon: BookOpen, visible: isAsasActive },
-      { id: 'transkrip-mapping', label: 'Mapping & Pengaturan', section: 'Transkrip Nilai', icon: Settings, visible: isAsasActive },
+      { id: 'transkrip-cetak', label: 'Cetak Transkrip', section: 'Transkrip Nilai', icon: FileText, visible: canSeeTranskrip },
+      { id: 'transkrip-cetak-detail', label: 'Cetak Transkrip Detail', section: 'Transkrip Nilai', icon: Layers, visible: canSeeTranskrip },
+      { id: 'transkrip-rekap', label: 'Rekap Nilai Semester', section: 'Transkrip Nilai', icon: FileSpreadsheet, visible: canSeeTranskrip },
+      { id: 'transkrip-upload', label: 'Upload Leger Semester', section: 'Transkrip Nilai', icon: Upload, visible: canSeeTranskrip },
+      { id: 'transkrip-ijazah', label: 'Nomor Ijazah & TTL', section: 'Transkrip Nilai', icon: BookOpen, visible: canSeeTranskrip },
+      { id: 'transkrip-mapping', label: 'Mapping & Pengaturan', section: 'Transkrip Nilai', icon: Settings, visible: canSeeTranskrip },
       { id: 'nilai-sts', label: 'Input Nilai STS', section: 'Pengajaran', icon: ClipboardCheck, visible: canSeeSts && !isAsasActive },
       {
         id: 'nilai-mulok',
@@ -355,6 +359,9 @@ export default function App() {
       case 'transkrip-upload':
       case 'transkrip-ijazah':
       case 'transkrip-mapping': {
+        if (user.role !== 'admin' && user.role !== 'kurikulum') {
+          return <DashboardHome user={user} onNavigate={setActivePage} />;
+        }
         const tabMap: Record<string, TranskripTabId> = {
           'transkrip-nilai': 'cetak',
           'transkrip-cetak': 'cetak',
