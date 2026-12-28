@@ -5,6 +5,7 @@ import {
   Download,
   FileSpreadsheet,
   FileText,
+  RefreshCw,
   Save,
   Sparkles,
   Upload,
@@ -108,7 +109,6 @@ export const HomeroomPage: React.FC<HomeroomPageProps> = ({ mode, user, onNotify
   const [eraporData, setEraporData] = useState<ParsedEraporState | null>(null);
   const [parsingErapor, setParsingErapor] = useState(false);
   const [exportingLeger, setExportingLeger] = useState<'excel' | 'pdf' | null>(null);
-  const eraporInputRef = useRef<HTMLInputElement | null>(null);
 
   const [noteSuggestions, setNoteSuggestions] = useState<Record<string, string>>({});
   const [loadingBulkAi, setLoadingBulkAi] = useState(false);
@@ -432,25 +432,46 @@ export const HomeroomPage: React.FC<HomeroomPageProps> = ({ mode, user, onNotify
     sortDir,
   ]);
 
-  const handleUploadEraporLeger = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file || !selectedClassId) return;
+  const loadSavedEraporLeger = async (showToast = false) => {
+    if (!selectedPeriodId || !selectedClassId) return;
     setParsingErapor(true);
     try {
-      const res = await uploadWithAuth<Omit<ParsedEraporState, 'fileName'>>('/api/leger/parse-erapor', file, {
-        kelas_id: selectedClassId,
-      });
-      setEraporData({ ...res, fileName: file.name });
-      onNotify(
-        `File eRapor "${file.name}" terbaca (${res.matchedCount}/${res.totalRows} murid cocok, ${res.nationalSubjects.length} mapel nasional).`
+      const res = await apiRequest<ParsedEraporState & { hasData: boolean }>(
+        `/api/leger/saved-erapor?period_id=${encodeURIComponent(selectedPeriodId)}&kelas_id=${encodeURIComponent(
+          selectedClassId
+        )}`
       );
+      if (res.hasData) {
+        setEraporData(res);
+        if (showToast) {
+          onNotify(
+            `Nilai eRapor resmi berhasil dimuat (${res.matchedCount}/${res.totalRows} murid, ${res.nationalSubjects.length} mapel).`
+          );
+        }
+      } else {
+        setEraporData(null);
+        if (showToast) {
+          onNotify(
+            'Belum ada nilai eRapor resmi tersimpan untuk kelas dan semester aktif ini. Unggah dulu di menu Leger & Rekap Semester.',
+            true
+          );
+        }
+      }
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Gagal membaca file Leger eRapor resmi.', true);
+      setEraporData(null);
+      if (showToast) {
+        onNotify(err instanceof Error ? err.message : 'Gagal mengambil nilai eRapor resmi tersimpan.', true);
+      }
     } finally {
       setParsingErapor(false);
     }
   };
+
+  useEffect(() => {
+    if (mode === 'recap' && isAsasActive && selectedPeriodId && selectedClassId) {
+      loadSavedEraporLeger(false);
+    }
+  }, [mode, isAsasActive, selectedPeriodId, selectedClassId]);
 
   const buildLegerPayload = () => {
     const sortLabel = `${sortBy === 'nama' ? 'Abjad Nama' : 'Jumlah Nilai'} (${
@@ -478,7 +499,7 @@ export const HomeroomPage: React.FC<HomeroomPageProps> = ({ mode, user, onNotify
   const handleExportLegerExcel = async () => {
     if (!selectedPeriodId || !selectedClassId) return;
     if (effectiveLegerMode === 'gabungan' && !isGabunganReady) {
-      onNotify('Harap upload file Leger eRapor resmi terlebih dahulu untuk mode Leger Gabungan.', true);
+      onNotify('Belum ada nilai eRapor resmi tersimpan untuk kelas dan semester aktif ini. Silakan unggah terlebih dahulu di menu Leger & Rekap Semester.', true);
       return;
     }
     setExportingLeger('excel');
@@ -500,7 +521,7 @@ export const HomeroomPage: React.FC<HomeroomPageProps> = ({ mode, user, onNotify
   const handleExportLegerPdf = async () => {
     if (!selectedPeriodId || !selectedClassId) return;
     if (effectiveLegerMode === 'gabungan' && !isGabunganReady) {
-      onNotify('Harap upload file Leger eRapor resmi terlebih dahulu untuk mode Leger Gabungan.', true);
+      onNotify('Belum ada nilai eRapor resmi tersimpan untuk kelas dan semester aktif ini. Silakan unggah terlebih dahulu di menu Leger & Rekap Semester.', true);
       return;
     }
     setExportingLeger('pdf');
@@ -857,39 +878,28 @@ export const HomeroomPage: React.FC<HomeroomPageProps> = ({ mode, user, onNotify
               </div>
             </div>
 
-            {/* Form Upload Leger eRapor Resmi & Pengaturan Persentase Gabungan saat ASAS */}
+            {/* Pengambilan Otomatis Nilai eRapor Resmi Tersimpan & Pengaturan Persentase Gabungan saat ASAS */}
             {isAsasActive && legerMode === 'gabungan' && (
               <div className="mt-2 p-4 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-3">
                 <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                   <div>
                     <div className="text-sm font-bold text-[#0c4a36]">
-                      Integrasi File Leger eRapor Resmi (Wajib untuk Leger Gabungan)
+                      Data Nilai eRapor Resmi (Otomatis dari Database)
                     </div>
                     <p className="text-xs text-slate-600 mt-0.5">
-                      Unggah file Excel leger nilai dari eRapor resmi agar sistem otomatis menggabungkan mata pelajaran Nasional dengan nilai Mulok.
+                      Nilai eRapor resmi diambil langsung dari data yang sudah tersimpan untuk kelas &amp; semester aktif — tidak perlu upload ulang Excel. Jika data belum ada atau diperbarui, unggah melalui menu <strong>Pengelolaan Kelas → Leger &amp; Rekap Semester</strong>.
                     </p>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
                     <button
                       type="button"
-                      onClick={() => eraporInputRef.current?.click()}
+                      onClick={() => loadSavedEraporLeger(true)}
                       disabled={parsingErapor}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#d97706] hover:bg-amber-700 disabled:bg-slate-300 text-white text-xs font-semibold rounded-lg whitespace-nowrap"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#0c4a36] hover:bg-[#083828] disabled:bg-slate-300 text-white text-xs font-semibold rounded-lg whitespace-nowrap"
                     >
-                      <Upload className="w-4 h-4" />
-                      {parsingErapor
-                        ? 'Membaca File...'
-                        : eraporData
-                        ? 'Ganti File Leger eRapor'
-                        : 'Upload Leger eRapor Resmi (.xlsx)'}
+                      <RefreshCw className={`w-4 h-4 ${parsingErapor ? 'animate-spin' : ''}`} />
+                      {parsingErapor ? 'Memuat Data...' : 'Muat Ulang Nilai eRapor'}
                     </button>
-                    <input
-                      ref={eraporInputRef}
-                      type="file"
-                      accept=".xlsx,.xls"
-                      className="hidden"
-                      onChange={handleUploadEraporLeger}
-                    />
                   </div>
                 </div>
 
@@ -923,16 +933,18 @@ export const HomeroomPage: React.FC<HomeroomPageProps> = ({ mode, user, onNotify
                       <div className="p-2.5 rounded-lg bg-white border border-emerald-200 text-emerald-900">
                         <div className="font-semibold truncate">{eraporData.fileName}</div>
                         <div className="text-slate-600 mt-0.5">
-                          Sheet: <strong>{eraporData.sheetName}</strong>
+                          Sumber: <strong>{eraporData.sheetName}</strong>
                           {eraporData.detectedClass ? (
                             <> · Kelas: <strong>{eraporData.detectedClass}</strong></>
                           ) : null}{' '}
-                          · {eraporData.matchedCount}/{eraporData.totalRows} murid · {eraporData.nationalSubjects.length} mapel nasional
+                          · {eraporData.matchedCount}/{eraporData.totalRows} murid · {eraporData.nationalSubjects.length} mapel
                         </div>
                       </div>
                     ) : (
                       <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 font-medium">
-                        Belum ada file Leger eRapor resmi yang diunggah.
+                        {parsingErapor
+                          ? 'Mengambil nilai eRapor resmi tersimpan...'
+                          : 'Belum ada nilai eRapor resmi tersimpan untuk kelas & semester aktif ini. Unggah dulu di menu Leger & Rekap Semester.'}
                       </div>
                     )}
                   </div>

@@ -3362,6 +3362,122 @@ Aturan WAJIB:
   );
 
   // --- LEGER NILAI (WALI KELAS & KURIKULUM) ---
+  // Ambil nilai eRapor resmi yang sudah tersimpan di database untuk Leger Gabungan
+  router.get('/leger/saved-erapor', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const kelasId = typeof req.query.kelas_id === 'string' ? req.query.kelas_id.trim() : '';
+      const periodId = typeof req.query.period_id === 'string' ? req.query.period_id.trim() : '';
+      if (!kelasId || !mongoose.isValidObjectId(kelasId)) {
+        res.status(400).json({ error: 'kelas_id wajib valid.' });
+        return;
+      }
+      if (!canManageHomeroomClass(req.user, kelasId)) {
+        res.status(403).json({ error: 'Akses ditolak untuk kelas ini.' });
+        return;
+      }
+
+      await ensureDefaultTranskripSubjects();
+      const [kelas, period, students, allTranskripSubjects, internalMulokSubjects] = await Promise.all([
+        ClassModel.findById(kelasId),
+        periodId && mongoose.isValidObjectId(periodId)
+          ? Period.findById(periodId)
+          : Period.findOne({ is_active: true }),
+        Student.find({ kelas_id: kelasId, is_active: true }).sort({ nama: 1 }),
+        TranskripSubject.find({ is_active: true }).sort({ urutan: 1, nama_mapel: 1 }),
+        Subject.find({ is_active: true, is_mulok: true }).select('_id nama_mapel'),
+      ]);
+
+      if (!kelas) {
+        res.status(404).json({ error: 'Kelas tidak ditemukan.' });
+        return;
+      }
+      if (!period) {
+        res.status(400).json({ error: 'Periode akademik aktif belum diatur.' });
+        return;
+      }
+
+      const studentIds = students.map((s) => s._id);
+      const savedGrades =
+        studentIds.length > 0
+          ? await TranskripSemesterGrade.find({
+              student_id: { $in: studentIds },
+              tahun_ajaran: period.tahun_ajaran,
+              semester: period.semester,
+              source: { $ne: 'internal_mulok' },
+            })
+          : [];
+
+      const internalMulokIdSet = new Set(internalMulokSubjects.map((s) => String(s._id)));
+      const internalMulokNameNorm = new Set(
+        internalMulokSubjects.map((s) => String(s.nama_mapel || '').trim().toLowerCase())
+      );
+
+      // Include all national subjects with saved grades + any non-overlapping official eRapor mulok subject (source='excel')
+      const presentSubjIds = new Set(savedGrades.map((g) => String(g.transkrip_subject_id)));
+      const excelOnlySubjIds = new Set(
+        savedGrades.filter((g) => g.source === 'excel').map((g) => String(g.transkrip_subject_id))
+      );
+
+      const selectedSubjects = allTranskripSubjects.filter((ts) => {
+        const idStr = String(ts._id);
+        if (!presentSubjIds.has(idStr)) return false;
+        if (ts.kategori === 'nasional') return true;
+        // Avoid duplicating internal Mulok columns already present in this app
+        if (!excelOnlySubjIds.has(idStr)) return false;
+        const linkedToInternal = (ts.source_subject_ids || []).some((sid: unknown) =>
+          internalMulokIdSet.has(String(sid))
+        );
+        if (linkedToInternal) return false;
+        const cleanName = String(ts.nama_mapel || '')
+          .replace(/^muatan lokal\s+/i, '')
+          .trim()
+          .toLowerCase();
+        if (internalMulokNameNorm.has(cleanName) || internalMulokNameNorm.has(String(ts.nama_mapel || '').trim().toLowerCase())) {
+          return false;
+        }
+        return true;
+      });
+
+      const selectedSubjMap = new Map(selectedSubjects.map((s) => [String(s._id), s]));
+      const nationalSubjects = selectedSubjects.map((s) => s.nama_mapel);
+      const scoresByStudent: Record<string, Record<string, number | null>> = {};
+      const matchedStudentIds = new Set<string>();
+      let latestUpdatedAt: Date | null = null;
+
+      for (const st of students) {
+        scoresByStudent[String(st._id)] = {};
+      }
+      for (const g of savedGrades) {
+        const subj = selectedSubjMap.get(String(g.transkrip_subject_id));
+        if (!subj) continue;
+        const sid = String(g.student_id);
+        if (!scoresByStudent[sid]) scoresByStudent[sid] = {};
+        scoresByStudent[sid][subj.nama_mapel] = g.nilai;
+        matchedStudentIds.add(sid);
+        if (g.updatedAt && (!latestUpdatedAt || g.updatedAt > latestUpdatedAt)) {
+          latestUpdatedAt = g.updatedAt;
+        }
+      }
+
+      res.json({
+        hasData: nationalSubjects.length > 0 && matchedStudentIds.size > 0,
+        tahun_ajaran: period.tahun_ajaran,
+        semester: period.semester,
+        kelasNama: kelas.nama_kelas,
+        fileName: `Data eRapor Resmi (${period.tahun_ajaran} ${period.semester})`,
+        sheetName: 'Database Tersimpan',
+        detectedClass: kelas.nama_kelas,
+        matchedCount: matchedStudentIds.size,
+        totalRows: students.length,
+        nationalSubjects,
+        scoresByStudent,
+        updatedAt: latestUpdatedAt ? latestUpdatedAt.toISOString() : null,
+      });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal mengambil nilai eRapor resmi tersimpan.' });
+    }
+  });
+
   router.post(
     '/leger/parse-erapor',
     requireAuth,
