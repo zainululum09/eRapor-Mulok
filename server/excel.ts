@@ -1797,7 +1797,7 @@ function analyzeTranskripLegerWorkbook(params: {
   const unmatchedColSet = new Set<string>();
   const unmatchedStudentSamples: string[] = [];
   const semestersPresentSet = new Set<number>();
-  const entryMap = new Map<
+  const entryBuckets = new Map<
     string,
     {
       student_id: string;
@@ -1808,7 +1808,7 @@ function analyzeTranskripLegerWorkbook(params: {
       tingkat: number;
       kelas_label: string;
       transkrip_subject_id: string;
-      nilai: number;
+      values: number[];
     }
   >();
 
@@ -2253,30 +2253,40 @@ function analyzeTranskripLegerWorkbook(params: {
           }
           const slot = resolveSemesterSlot(mc.smtNum, params.baseTaKelas9);
           const key = `${String(student._id)}__${slot.tahun_ajaran}__${slot.semester}__${String(mc.subject._id)}`;
-          entryMap.set(key, {
-            student_id: String(student._id),
-            nisn: student.nisn || nisnRaw || '',
-            nama: student.nama,
-            tahun_ajaran: slot.tahun_ajaran,
-            semester: slot.semester,
-            tingkat: slot.tingkat,
-            kelas_label: sheetKelasLabel,
-            transkrip_subject_id: String(mc.subject._id),
-            nilai: rounded,
-          });
+          const existing = entryBuckets.get(key);
+          if (existing) {
+            existing.values.push(rounded);
+          } else {
+            entryBuckets.set(key, {
+              student_id: String(student._id),
+              nisn: student.nisn || nisnRaw || '',
+              nama: student.nama,
+              tahun_ajaran: slot.tahun_ajaran,
+              semester: slot.semester,
+              tingkat: slot.tingkat,
+              kelas_label: sheetKelasLabel,
+              transkrip_subject_id: String(mc.subject._id),
+              values: [rounded],
+            });
+          }
         } else {
           const key = `${String(student._id)}__${String(mc.subject._id)}`;
-          entryMap.set(key, {
-            student_id: String(student._id),
-            nisn: student.nisn || nisnRaw || '',
-            nama: student.nama,
-            tahun_ajaran: '',
-            semester: 'Ganjil',
-            tingkat: 0,
-            kelas_label: sheetKelasLabel,
-            transkrip_subject_id: String(mc.subject._id),
-            nilai: rounded,
-          });
+          const existing = entryBuckets.get(key);
+          if (existing) {
+            existing.values.push(rounded);
+          } else {
+            entryBuckets.set(key, {
+              student_id: String(student._id),
+              nisn: student.nisn || nisnRaw || '',
+              nama: student.nama,
+              tahun_ajaran: '',
+              semester: 'Ganjil',
+              tingkat: 0,
+              kelas_label: sheetKelasLabel,
+              transkrip_subject_id: String(mc.subject._id),
+              values: [rounded],
+            });
+          }
         }
       }
     }
@@ -2285,6 +2295,11 @@ function analyzeTranskripLegerWorkbook(params: {
   if (sheetNamesProcessed.length === 0) {
     throw new Error('Tidak ditemukan tabel leger yang valid pada file Excel yang diunggah. Pastikan memuat kolom Nama/NISN dan kolom mata pelajaran.');
   }
+
+  const entries = Array.from(entryBuckets.values()).map(({ values, ...rest }) => ({
+    ...rest,
+    nilai: Math.round((values.reduce((acc, v) => acc + v, 0) / values.length) * 100) / 100,
+  }));
 
   const columns = Array.from(columnInfoMap.values());
   return {
@@ -2302,7 +2317,7 @@ function analyzeTranskripLegerWorkbook(params: {
     matchedSubjectLabels: Array.from(matchedColMap.values()),
     unmatchedColumns: Array.from(unmatchedColSet),
     unmatchedStudentSamples,
-    entries: Array.from(entryMap.values()),
+    entries,
   };
 }
 

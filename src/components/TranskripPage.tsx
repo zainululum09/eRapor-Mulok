@@ -8,6 +8,7 @@ import {
   FileSpreadsheet,
   FileText,
   FolderArchive,
+  GitMerge,
   Layers,
   Plus,
   Printer,
@@ -148,6 +149,15 @@ export const TranskripPage: React.FC<TranskripPageProps> = ({ user, activeTab, o
     source_subject_ids: [] as string[],
     is_active: true,
   });
+
+  // Gabungkan mapel (payung 6 semester, mis. BTA + QURPI -> BTA)
+  const [showMergeModal, setShowMergeModal] = useState(false);
+  const [mergeTargetId, setMergeTargetId] = useState('');
+  const [mergeSourceIds, setMergeSourceIds] = useState<string[]>([]);
+  const [mergeStrategy, setMergeStrategy] = useState<'average' | 'keep_target' | 'prefer_source'>('average');
+  const [mergeAliases, setMergeAliases] = useState(true);
+  const [mergeDeleteSources, setMergeDeleteSources] = useState(true);
+  const [mergingSubjects, setMergingSubjects] = useState(false);
 
   const loadMeta = useCallback(async () => {
     try {
@@ -728,6 +738,59 @@ export const TranskripPage: React.FC<TranskripPageProps> = ({ user, activeTab, o
         ? prev.source_subject_ids.filter((x) => x !== id)
         : [...prev.source_subject_ids, id],
     }));
+  };
+
+  const openMergeModal = () => {
+    const defaultTarget =
+      subjects.find((s) => s.kategori === 'mulok')?._id || subjects[0]?._id || '';
+    setMergeTargetId(defaultTarget);
+    setMergeSourceIds([]);
+    setMergeStrategy('average');
+    setMergeAliases(true);
+    setMergeDeleteSources(true);
+    setShowMergeModal(true);
+  };
+
+  const handleConfirmMergeSubjects = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!mergeTargetId) {
+      onNotify('Pilih payung mapel tujuan terlebih dahulu.', true);
+      return;
+    }
+    if (mergeSourceIds.length === 0) {
+      onNotify('Pilih minimal 1 mapel sumber yang akan digabung.', true);
+      return;
+    }
+    const targetName = subjects.find((s) => s._id === mergeTargetId)?.nama_mapel || 'payung tujuan';
+    const ok = await askConfirm({
+      title: 'Gabungkan Mapel ke Payung?',
+      message: `${mergeSourceIds.length} mapel sumber akan digabung ke "${targetName}" agar menjadi 1 baris lurus lintas semester. Nilai yang sudah ada tetap aman.`,
+      okLabel: 'Ya, Gabungkan',
+    });
+    if (!ok) return;
+
+    setMergingSubjects(true);
+    showLoading('Menggabungkan mapel & memindahkan nilai...');
+    try {
+      const res = await apiRequest<{ message: string }>('/api/transkrip/subjects/merge', {
+        method: 'POST',
+        body: JSON.stringify({
+          target_id: mergeTargetId,
+          source_ids: mergeSourceIds,
+          strategy: mergeStrategy,
+          merge_aliases: mergeAliases,
+          delete_sources: mergeDeleteSources,
+        }),
+      });
+      setShowMergeModal(false);
+      reportSuccess('Penggabungan Berhasil', res.message);
+      await Promise.all([loadSubjects(), loadRecap(selectedKelasId), loadMeta()]);
+    } catch (err) {
+      reportError('Gagal Menggabungkan', err instanceof Error ? err.message : 'Gagal menggabungkan mapel transkrip.');
+    } finally {
+      hideLoading();
+      setMergingSubjects(false);
+    }
   };
 
   const kelas9List = meta?.kelas9List || [];
@@ -1793,6 +1856,15 @@ export const TranskripPage: React.FC<TranskripPageProps> = ({ user, activeTab, o
                   </button>
                   <button
                     type="button"
+                    disabled={subjects.length < 2}
+                    onClick={openMergeModal}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-sky-300 bg-sky-50 text-sky-900 hover:bg-sky-100 disabled:opacity-50"
+                  >
+                    <GitMerge className="w-3.5 h-3.5" />
+                    Gabungkan ke Payung
+                  </button>
+                  <button
+                    type="button"
                     onClick={openAddSubject}
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-[#0c4a36] text-white hover:bg-[#083828]"
                   >
@@ -1934,9 +2006,12 @@ export const TranskripPage: React.FC<TranskripPageProps> = ({ user, activeTab, o
                   type="text"
                   value={subjectForm.aliasesText}
                   onChange={(e) => setSubjectForm((p) => ({ ...p, aliasesText: e.target.value }))}
-                  placeholder="Contoh: B. Indonesia, BINDO, Bhs. Indonesia"
+                  placeholder="Contoh: B. Indonesia, BINDO, BTA, QURPI"
                   className="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg"
                 />
+                <span className="block text-[11px] text-slate-500 mt-1">
+                  Tambahkan kode/nama mapel yang berubah antar tingkat (misalnya <strong>QURPI</strong> pada payung <strong>BTA</strong>) agar tergabung lurus menjadi 1 baris 6 semester.
+                </span>
               </label>
 
               <div>
@@ -2019,6 +2094,152 @@ export const TranskripPage: React.FC<TranskripPageProps> = ({ user, activeTab, o
                 className="px-4 py-1.5 text-xs font-semibold rounded-lg bg-[#0c4a36] text-white hover:bg-[#083828]"
               >
                 Simpan
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* MODAL: GABUNGKAN MAPEL KE PAYUNG (6 SEMESTER) */}
+      {showMergeModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-4">
+          <form
+            onSubmit={handleConfirmMergeSubjects}
+            className="bg-white rounded-xl border border-emerald-200 shadow-xl w-full max-w-xl max-h-[92vh] flex flex-col overflow-hidden"
+          >
+            <div className="px-5 py-3.5 bg-[#0c4a36] text-white flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <GitMerge className="w-4 h-4 text-emerald-200" />
+                <h4 className="text-sm font-bold">Gabungkan Mapel ke 1 Payung Utama</h4>
+              </div>
+              <button type="button" onClick={() => setShowMergeModal(false)} aria-label="Tutup">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4 overflow-y-auto text-xs">
+              <div className="p-3 rounded-lg bg-sky-50 border border-sky-200 text-sky-900">
+                Gunakan fitur ini bila ada mapel Mulok yang berganti nama antar tingkat (contoh: <strong>BTA</strong> Kelas 7, <strong>QURPI</strong> Kelas 8, <strong>BTA</strong> Kelas 9) agar menjadi <strong>1 baris lurus 6 semester</strong> di transkrip.
+              </div>
+
+              <label className="block">
+                <span className="font-semibold text-slate-700">Payung Mapel Tujuan (yang dipertahankan)</span>
+                <select
+                  value={mergeTargetId}
+                  onChange={(e) => {
+                    const nextId = e.target.value;
+                    setMergeTargetId(nextId);
+                    setMergeSourceIds((prev) => prev.filter((id) => id !== nextId));
+                  }}
+                  className="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                >
+                  {subjects.map((s) => (
+                    <option key={s._id} value={s._id}>
+                      {s.nama_mapel} ({s.kategori === 'mulok' ? 'Mulok' : 'Nasional'})
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <div>
+                <div className="font-semibold text-slate-700 mb-1.5">
+                  Pilih Mapel Sumber yang Akan Digabung ke Payung Tujuan
+                </div>
+                <div className="space-y-1.5 max-h-48 overflow-y-auto border border-slate-200 rounded-lg p-2.5 bg-slate-50/50">
+                  {subjects
+                    .filter((s) => s._id !== mergeTargetId)
+                    .map((s) => {
+                      const checked = mergeSourceIds.includes(s._id);
+                      return (
+                        <label
+                          key={s._id}
+                          className={`flex items-start gap-2.5 p-2 rounded-lg border cursor-pointer transition-colors ${
+                            checked
+                              ? 'border-emerald-400 bg-emerald-50/70'
+                              : 'border-slate-200 bg-white hover:bg-slate-50'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() =>
+                              setMergeSourceIds((prev) =>
+                                prev.includes(s._id)
+                                  ? prev.filter((x) => x !== s._id)
+                                  : [...prev, s._id]
+                              )
+                            }
+                            className="mt-0.5 rounded border-slate-300 text-[#0c4a36]"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <div className="font-semibold text-slate-900">{s.nama_mapel}</div>
+                            <div className="text-[11px] text-slate-500">
+                              {s.kategori === 'mulok' ? 'Muatan Lokal' : 'Nasional'}
+                              {s.aliases?.length ? ` · Alias: ${s.aliases.join(', ')}` : ''}
+                            </div>
+                          </div>
+                        </label>
+                      );
+                    })}
+                </div>
+              </div>
+
+              <label className="block">
+                <span className="font-semibold text-slate-700">Jika Ada Nilai di Semester yang Sama</span>
+                <select
+                  value={mergeStrategy}
+                  onChange={(e) =>
+                    setMergeStrategy(e.target.value as 'average' | 'keep_target' | 'prefer_source')
+                  }
+                  className="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                >
+                  <option value="average">Rata-ratakan kedua nilai (disarankan)</option>
+                  <option value="keep_target">Pertahankan nilai Payung Tujuan</option>
+                  <option value="prefer_source">Utamakan nilai Mapel Sumber</option>
+                </select>
+              </label>
+
+              <div className="space-y-2 pt-1">
+                <label className="flex items-start gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={mergeAliases}
+                    onChange={(e) => setMergeAliases(e.target.checked)}
+                    className="mt-0.5 rounded border-slate-300 text-[#0c4a36]"
+                  />
+                  <span className="text-slate-700">
+                    Simpan nama &amp; alias mapel sumber ke payung tujuan (agar upload leger berikutnya otomatis masuk ke payung ini)
+                  </span>
+                </label>
+                <label className="flex items-start gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={mergeDeleteSources}
+                    onChange={(e) => setMergeDeleteSources(e.target.checked)}
+                    className="mt-0.5 rounded border-slate-300 text-[#0c4a36]"
+                  />
+                  <span className="text-slate-700">
+                    Hapus baris mapel sumber setelah seluruh nilai dipindahkan
+                  </span>
+                </label>
+              </div>
+            </div>
+
+            <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowMergeModal(false)}
+                className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-100"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                disabled={mergingSubjects || mergeSourceIds.length === 0}
+                className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-semibold rounded-lg bg-[#0c4a36] text-white hover:bg-[#083828] disabled:opacity-50"
+              >
+                <GitMerge className="w-3.5 h-3.5" />
+                {mergingSubjects ? 'Menggabungkan...' : 'Gabungkan Sekarang'}
               </button>
             </div>
           </form>
@@ -2173,6 +2394,35 @@ export const TranskripPage: React.FC<TranskripPageProps> = ({ user, activeTab, o
                   </div>
                 </div>
               )}
+
+              {/* Info jika beberapa kolom Excel diarahkan ke 1 payung mapel yang sama */}
+              {(() => {
+                const grouped = new Map<string, string[]>();
+                for (const col of inspectResult.columns) {
+                  const target = columnMapDraft[col.rawLabel];
+                  if (!target || target === '__SKIP__') continue;
+                  if (!grouped.has(target)) grouped.set(target, []);
+                  grouped.get(target)!.push(col.rawLabel);
+                }
+                const sharedGroups = Array.from(grouped.entries()).filter(([, cols]) => cols.length > 1);
+                if (sharedGroups.length === 0) return null;
+                return (
+                  <div className="flex items-start gap-2.5 p-3 rounded-lg bg-sky-50 border border-sky-200 text-sky-900">
+                    <GitMerge className="w-4 h-4 shrink-0 mt-0.5 text-sky-700" />
+                    <div>
+                      <strong>Penggabungan ke Payung Aktif:</strong> Beberapa kolom Excel diarahkan ke mapel yang sama (jika terisi pada semester yang sama, nilainya otomatis <strong>dirata-ratakan</strong>):{' '}
+                      {sharedGroups
+                        .map(([targetId, cols]) => {
+                          const targetName =
+                            inspectResult.subjects.find((s) => s._id === targetId)?.nama_mapel || 'Payung';
+                          return `${cols.join(' + ')} → ${targetName}`;
+                        })
+                        .join('; ')}
+                      .
+                    </div>
+                  </div>
+                );
+              })()}
 
               {/* Tabel Mapping Kolom */}
               <div className="border border-slate-200 rounded-lg overflow-hidden">

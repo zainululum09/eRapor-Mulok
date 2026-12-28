@@ -4646,6 +4646,155 @@ Aturan WAJIB:
     }
   );
 
+  // Gabungkan satu atau beberapa mapel (mis. QURPI / IPI) ke satu payung utama (mis. BTA / PKKa)
+  router.post(
+    '/transkrip/subjects/merge',
+    requireAuth,
+    requireRoles('admin', 'kurikulum'),
+    async (req: Request, res: Response) => {
+      try {
+        const targetId = String(req.body?.target_id || '').trim();
+        const rawSourceIds = Array.isArray(req.body?.source_ids) ? req.body.source_ids : [];
+        const sourceIds = Array.from(
+          new Set<string>(
+            rawSourceIds
+              .map((id: unknown) => String(id || '').trim())
+              .filter((id: string) => id && id !== targetId && mongoose.isValidObjectId(id))
+          )
+        );
+        const strategy: 'average' | 'keep_target' | 'prefer_source' =
+          req.body?.strategy === 'keep_target' || req.body?.strategy === 'prefer_source'
+            ? req.body.strategy
+            : 'average';
+        const mergeAliases = req.body?.merge_aliases !== false;
+        const deleteSources = req.body?.delete_sources !== false;
+
+        if (!targetId || !mongoose.isValidObjectId(targetId)) {
+          res.status(400).json({ error: 'Payung mapel tujuan wajib dipilih.' });
+          return;
+        }
+        if (sourceIds.length === 0) {
+          res.status(400).json({ error: 'Pilih minimal 1 mapel sumber yang akan digabung.' });
+          return;
+        }
+
+        const targetDoc = await TranskripSubject.findById(targetId);
+        if (!targetDoc) {
+          res.status(404).json({ error: 'Payung mapel tujuan tidak ditemukan.' });
+          return;
+        }
+
+        const sourceDocs = await TranskripSubject.find({ _id: { $in: sourceIds } });
+        if (sourceDocs.length === 0) {
+          res.status(404).json({ error: 'Mapel sumber yang dipilih tidak ditemukan.' });
+          return;
+        }
+
+        const aliasMap = new Map<string, string>();
+        const targetNameNorm = String(targetDoc.nama_mapel || '').trim().toLowerCase();
+        for (const al of targetDoc.aliases || []) {
+          const clean = String(al || '').trim();
+          if (clean && !aliasMap.has(clean.toLowerCase())) aliasMap.set(clean.toLowerCase(), clean);
+        }
+        const sourceSubjSet = new Set<string>(
+          (targetDoc.source_subject_ids || []).map((id: unknown) => String(id))
+        );
+        const tingkatSet = new Set<number>(Array.isArray(targetDoc.tingkat) ? targetDoc.tingkat : []);
+        let targetTingkatEmpty = tingkatSet.size === 0;
+
+        let movedGrades = 0;
+        let mergedGrades = 0;
+        let removedSubjects = 0;
+        const mergedNames: string[] = [];
+
+        for (const src of sourceDocs) {
+          mergedNames.push(src.nama_mapel);
+
+          if (mergeAliases) {
+            const srcNameClean = String(src.nama_mapel || '').trim();
+            if (srcNameClean && srcNameClean.toLowerCase() !== targetNameNorm && !aliasMap.has(srcNameClean.toLowerCase())) {
+              aliasMap.set(srcNameClean.toLowerCase(), srcNameClean);
+            }
+            for (const al of src.aliases || []) {
+              const clean = String(al || '').trim();
+              if (clean && clean.toLowerCase() !== targetNameNorm && !aliasMap.has(clean.toLowerCase())) {
+                aliasMap.set(clean.toLowerCase(), clean);
+              }
+            }
+          }
+
+          for (const sid of src.source_subject_ids || []) {
+            sourceSubjSet.add(String(sid));
+          }
+
+          // Jika sumber berlaku untuk semua tingkat, payung tujuan juga berlaku untuk semua tingkat
+          const srcTingkat = Array.isArray(src.tingkat) ? src.tingkat : [];
+          if (srcTingkat.length === 0) {
+            targetTingkatEmpty = true;
+          } else if (!targetTingkatEmpty) {
+            for (const t of srcTingkat) tingkatSet.add(t);
+          }
+
+          const srcGrades = await TranskripSemesterGrade.find({ transkrip_subject_id: src._id });
+          for (const g of srcGrades) {
+            const existing = await TranskripSemesterGrade.findOne({
+              student_id: g.student_id,
+              tahun_ajaran: g.tahun_ajaran,
+              semester: g.semester,
+              transkrip_subject_id: targetDoc._id,
+            });
+            if (!existing) {
+              g.transkrip_subject_id = targetDoc._id as mongoose.Types.ObjectId;
+              await g.save();
+              movedGrades++;
+            } else {
+              if (strategy === 'average') {
+                existing.nilai = Math.round(((Number(existing.nilai) + Number(g.nilai)) / 2) * 100) / 100;
+                await existing.save();
+              } else if (strategy === 'prefer_source') {
+                existing.nilai = g.nilai;
+                existing.tingkat = g.tingkat;
+                existing.kelas_label = g.kelas_label;
+                existing.source = g.source;
+                await existing.save();
+              }
+              await TranskripSemesterGrade.deleteOne({ _id: g._id });
+              mergedGrades++;
+            }
+          }
+
+          if (deleteSources) {
+            await TranskripSubject.deleteOne({ _id: src._id });
+            removedSubjects++;
+          }
+        }
+
+        targetDoc.aliases = Array.from(aliasMap.values());
+        targetDoc.source_subject_ids = Array.from(sourceSubjSet).map((id) => new mongoose.Types.ObjectId(id));
+        targetDoc.tingkat = targetTingkatEmpty ? [] : Array.from(tingkatSet).sort((a, b) => a - b);
+        await targetDoc.save();
+
+        const stratLabel =
+          strategy === 'average'
+            ? 'dirata-ratakan'
+            : strategy === 'prefer_source'
+            ? 'diutamakan nilai sumber'
+            : 'dipertahankan nilai tujuan';
+        res.json({
+          target: targetDoc,
+          movedGrades,
+          mergedGrades,
+          removedSubjects,
+          message: `Berhasil menggabungkan ${mergedNames.join(', ')} ke payung "${targetDoc.nama_mapel}" (${movedGrades} nilai dipindahkan${
+            mergedGrades > 0 ? `, ${mergedGrades} nilai bentrok ${stratLabel}` : ''
+          }).`,
+        });
+      } catch (err) {
+        res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal menggabungkan mapel transkrip.' });
+      }
+    }
+  );
+
   // Siswa Kelas 9 + Nomor Ijazah & TTL
   router.get('/transkrip/students', requireAuth, requireRoles('admin', 'kurikulum'), async (req: Request, res: Response) => {
     try {
