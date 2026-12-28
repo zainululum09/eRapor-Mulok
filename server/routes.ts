@@ -69,6 +69,8 @@ import {
   buildTranskripAllSemestersTemplate,
   buildTranskripLegerTemplate,
   buildTranskripNomorIjazahTemplate,
+  buildTranskripRecapDetailExcel,
+  buildTranskripRecapMatrixExcel,
   inspectTranskripLegerWorkbook,
   matchStudentInList,
   normalizeSheetCompare,
@@ -5557,6 +5559,752 @@ Aturan WAJIB:
       res.json(data);
     } catch (err) {
       res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal memuat rekap nilai transkrip.' });
+    }
+  });
+
+  // Grid input nilai manual transkrip (admin & kurikulum)
+  router.get('/transkrip/grades-grid', requireAuth, requireRoles('admin', 'kurikulum'), async (req: Request, res: Response) => {
+    try {
+      await ensureDefaultTranskripSubjects();
+      const kelasId = typeof req.query.kelas_id === 'string' ? req.query.kelas_id.trim() : 'ALL';
+      const tahunAjaran = typeof req.query.tahun_ajaran === 'string' ? req.query.tahun_ajaran.trim() : '';
+      const semester: 'Ganjil' | 'Genap' = req.query.semester === 'Genap' ? 'Genap' : 'Ganjil';
+      const tingkat = [7, 8, 9].includes(Number(req.query.tingkat)) ? Number(req.query.tingkat) : 9;
+
+      if (!tahunAjaran) {
+        res.status(400).json({ error: 'Tahun ajaran wajib diisi.' });
+        return;
+      }
+
+      const [kelas9List, allActiveSubjects, allInternalSubjects] = await Promise.all([
+        ClassModel.find({ is_active: true, tingkat: 9 }).sort({ nama_kelas: 1 }),
+        TranskripSubject.find({ is_active: true }).sort({ urutan: 1, nama_mapel: 1 }),
+        Subject.find({ is_active: true }).select('_id sub_mapel'),
+      ]);
+      const internalSubjMap = new Map(allInternalSubjects.map((s) => [String(s._id), s]));
+      const subjects = allActiveSubjects.filter((ts) => isTranskripSubjectForKelas9(ts, internalSubjMap));
+
+      const kelas9Ids = kelas9List.map((k) => String(k._id));
+      const kelasNameMap = new Map(kelas9List.map((k) => [String(k._id), k.nama_kelas]));
+      const targetClassIds =
+        kelasId && kelasId !== 'ALL' ? (kelas9Ids.includes(kelasId) ? [kelasId] : []) : kelas9Ids;
+
+      const students =
+        targetClassIds.length > 0
+          ? await Student.find({ is_active: true, kelas_id: { $in: targetClassIds } }).sort({ nama: 1 })
+          : [];
+      const studentIds = students.map((s) => s._id);
+
+      const grades =
+        studentIds.length > 0
+          ? await TranskripSemesterGrade.find({
+              student_id: { $in: studentIds },
+              tahun_ajaran: tahunAjaran,
+              semester,
+            })
+          : [];
+
+      const values: Record<string, Record<string, { nilai: number; source: string; tingkat: number }>> = {};
+      for (const g of grades) {
+        const sid = String(g.student_id);
+        const subId = String(g.transkrip_subject_id);
+        if (!values[sid]) values[sid] = {};
+        values[sid][subId] = { nilai: g.nilai, source: g.source, tingkat: g.tingkat };
+      }
+
+      res.json({
+        tahun_ajaran: tahunAjaran,
+        semester,
+        tingkat,
+        kelas_id: kelasId || 'ALL',
+        kelas9List,
+        subjects: subjects.map((s) => ({
+          _id: String(s._id),
+          nama_mapel: s.nama_mapel,
+          kategori: s.kategori,
+          urutan: s.urutan,
+        })),
+        students: students.map((st) => ({
+          _id: String(st._id),
+          nisn: st.nisn || '',
+          nis: st.nis || '',
+          nama: st.nama,
+          kelas_id: st.kelas_id ? String(st.kelas_id) : '',
+          kelasNama: kelasNameMap.get(String(st.kelas_id)) || '-',
+        })),
+        values,
+      });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal memuat grid input nilai transkrip.' });
+    }
+  });
+
+  // Simpan massal nilai manual transkrip (admin & kurikulum)
+  router.post(
+    '/transkrip/grades-bulk',
+    requireAuth,
+    requireRoles('admin', 'kurikulum'),
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        await ensureDefaultTranskripSubjects();
+        const tahunAjaran = String(req.body?.tahun_ajaran || '').trim();
+        const semester: 'Ganjil' | 'Genap' | '' =
+          req.body?.semester === 'Genap' ? 'Genap' : req.body?.semester === 'Ganjil' ? 'Ganjil' : '';
+        const tingkat = Number(req.body?.tingkat);
+        const kelasLabelOverride = String(req.body?.kelas_label || '').trim();
+        const entries = Array.isArray(req.body?.entries) ? req.body.entries : [];
+
+        if (!tahunAjaran || !semester || ![7, 8, 9].includes(tingkat)) {
+          res.status(400).json({ error: 'Tahun ajaran, semester (Ganjil/Genap), dan tingkat (7/8/9) wajib valid.' });
+          return;
+        }
+        if (entries.length === 0) {
+          res.status(400).json({ error: 'Tidak ada perubahan nilai untuk disimpan.' });
+          return;
+        }
+
+        const studentIdSet = new Set<string>();
+        const subjectIdSet = new Set<string>();
+        for (const item of entries) {
+          if (item?.student_id && mongoose.isValidObjectId(item.student_id)) {
+            studentIdSet.add(String(item.student_id));
+          }
+          if (item?.transkrip_subject_id && mongoose.isValidObjectId(item.transkrip_subject_id)) {
+            subjectIdSet.add(String(item.transkrip_subject_id));
+          }
+        }
+
+        const [students, subjects, classes] = await Promise.all([
+          Student.find({ _id: { $in: Array.from(studentIdSet) }, is_active: true }).select('_id nisn nama kelas_id'),
+          TranskripSubject.find({ _id: { $in: Array.from(subjectIdSet) }, is_active: true }).select('_id'),
+          ClassModel.find({ is_active: true }).select('_id nama_kelas'),
+        ]);
+        const studentMap = new Map(students.map((s) => [String(s._id), s]));
+        const validSubjectIds = new Set(subjects.map((s) => String(s._id)));
+        const classNameMap = new Map(classes.map((c) => [String(c._id), c.nama_kelas]));
+
+        const ops: Array<Parameters<typeof TranskripSemesterGrade.bulkWrite>[0][number]> = [];
+        let upsertedCount = 0;
+        let deletedCount = 0;
+
+        for (const item of entries) {
+          const sid = String(item?.student_id || '');
+          const subId = String(item?.transkrip_subject_id || '');
+          const student = studentMap.get(sid);
+          if (!student || !validSubjectIds.has(subId)) continue;
+
+          const rawNilai = item?.nilai;
+          if (rawNilai === null || rawNilai === undefined || String(rawNilai).trim() === '') {
+            ops.push({
+              deleteOne: {
+                filter: {
+                  student_id: student._id,
+                  tahun_ajaran: tahunAjaran,
+                  semester,
+                  transkrip_subject_id: new mongoose.Types.ObjectId(subId),
+                },
+              },
+            });
+            deletedCount++;
+            continue;
+          }
+
+          const num = Number(String(rawNilai).replace(',', '.').trim());
+          if (!Number.isFinite(num) || num < 0 || num > 100) {
+            res.status(400).json({
+              error: `Nilai untuk ${student.nama} tidak valid (${String(rawNilai)}). Gunakan angka 0 sampai 100.`,
+            });
+            return;
+          }
+          const rounded = Math.round(num * 100) / 100;
+          const kelasLabel = kelasLabelOverride || classNameMap.get(String(student.kelas_id)) || '';
+
+          ops.push({
+            updateOne: {
+              filter: {
+                student_id: student._id,
+                tahun_ajaran: tahunAjaran,
+                semester,
+                transkrip_subject_id: new mongoose.Types.ObjectId(subId),
+              },
+              update: {
+                $set: {
+                  nisn: student.nisn || '',
+                  nama: student.nama,
+                  tingkat,
+                  kelas_label: kelasLabel,
+                  nilai: rounded,
+                  source: 'manual',
+                  updated_by: req.user?.id ? new mongoose.Types.ObjectId(req.user.id) : null,
+                },
+              },
+              upsert: true,
+            },
+          });
+          upsertedCount++;
+        }
+
+        if (ops.length === 0) {
+          res.status(400).json({ error: 'Tidak ada baris murid atau mapel valid untuk disimpan.' });
+          return;
+        }
+
+        await TranskripSemesterGrade.bulkWrite(ops);
+        res.json({
+          upsertedCount,
+          deletedCount,
+          message: `Berhasil menyimpan ${upsertedCount} nilai${deletedCount > 0 ? ` dan menghapus ${deletedCount} nilai kosong` : ''} untuk TA ${tahunAjaran} ${semester} (Kelas ${tingkat}).`,
+        });
+      } catch (err) {
+        res.status(400).json({ error: err instanceof Error ? err.message : 'Gagal menyimpan nilai manual transkrip.' });
+      }
+    }
+  );
+
+  // Export Excel rekap nilai transkrip (rata-rata / rincian per semester)
+  router.get('/transkrip/recap-export', requireAuth, requireRoles('admin', 'kurikulum'), async (req: Request, res: Response) => {
+    try {
+      const kelasId = typeof req.query.kelas_id === 'string' && req.query.kelas_id ? req.query.kelas_id : 'ALL';
+      const mode = req.query.mode === 'detail' ? 'detail' : 'matrix';
+      const studentId =
+        typeof req.query.student_id === 'string' && req.query.student_id.trim()
+          ? req.query.student_id.trim()
+          : undefined;
+
+      if (studentId && !mongoose.isValidObjectId(studentId)) {
+        res.status(400).json({ error: 'ID murid tidak valid.' });
+        return;
+      }
+
+      const [settings, recap] = await Promise.all([
+        Setting.findOne(),
+        computeTranskripRecapData({ kelasId, studentId }),
+      ]);
+
+      const schoolName = settings?.nama_sekolah || 'SMP IBNU AQIL';
+      const kelasLabel =
+        kelasId !== 'ALL'
+          ? recap.kelas9List.find((k) => String(k._id) === kelasId)?.nama_kelas || 'Kelas 9'
+          : 'Semua Kelas 9';
+      const subjectsPayload = recap.subjects.map((s) => ({
+        _id: String(s._id),
+        nama_mapel: s.nama_mapel,
+        kategori: s.kategori,
+      }));
+
+      let buffer: Buffer;
+      let filename: string;
+      if (mode === 'detail') {
+        const targetLabel =
+          studentId && recap.students[0] ? recap.students[0].nama : kelasLabel;
+        buffer = await buildTranskripRecapDetailExcel({
+          schoolName,
+          title: `Rincian Nilai Per Semester — ${targetLabel}`,
+          subtitle: `${recap.students.length} murid · ${recap.semesters.length} semester · ${subjectsPayload.length} mata pelajaran`,
+          subjects: subjectsPayload,
+          semesters: recap.semesters,
+          students: recap.students,
+        });
+        const safeName = targetLabel.replace(/[^a-zA-Z0-9_-]+/g, '_').replace(/^_+|_+$/g, '');
+        filename = `Rincian_Transkrip_${safeName || 'Murid'}.xlsx`;
+      } else {
+        buffer = await buildTranskripRecapMatrixExcel({
+          schoolName,
+          title: `Rekap Rata-rata Nilai Transkrip — ${kelasLabel}`,
+          subtitle: `${recap.students.length} murid · ${recap.semesters.length} semester · ${subjectsPayload.length} mata pelajaran`,
+          subjects: subjectsPayload,
+          semesters: recap.semesters,
+          students: recap.students,
+        });
+        const safeKelas = kelasLabel.replace(/[^a-zA-Z0-9_-]+/g, '_').replace(/^_+|_+$/g, '');
+        filename = `Rekap_RataRata_Transkrip_${safeKelas || 'Kelas_9'}.xlsx`;
+      }
+
+      res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+      res.setHeader('Cache-Control', 'no-store');
+      res.send(buffer);
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal membuat file Excel rekap transkrip.' });
+    }
+  });
+
+  // =========================================================================
+  // LEGER eRAPOR & REKAP SEMESTER KHUSUS KELAS PERWALIAN (Wali Kelas / Admin / Kurikulum)
+  // =========================================================================
+  async function computeClassSemesterRecapData(kelasId: string, opts: { studentId?: string } = {}) {
+    await ensureDefaultTranskripSubjects();
+    const kelas = await ClassModel.findOne({ _id: kelasId, is_active: true });
+    if (!kelas) {
+      throw new Error('Kelas perwalian tidak ditemukan.');
+    }
+
+    const studentQuery: Record<string, unknown> = { is_active: true, kelas_id: kelas._id };
+    if (opts.studentId) {
+      if (!mongoose.isValidObjectId(opts.studentId)) {
+        throw new Error('ID murid tidak valid.');
+      }
+      studentQuery._id = opts.studentId;
+    }
+
+    const [activePeriod, students, allActiveSubjects] = await Promise.all([
+      Period.findOne({ is_active: true }),
+      Student.find(studentQuery).sort({ nama: 1 }),
+      TranskripSubject.find({ is_active: true }).sort({ urutan: 1, nama_mapel: 1 }),
+    ]);
+
+    const studentIds = students.map((s) => s._id);
+    const grades =
+      studentIds.length > 0
+        ? await TranskripSemesterGrade.find({ student_id: { $in: studentIds } })
+        : [];
+
+    const gradeSubjectIds = new Set(grades.map((g) => String(g.transkrip_subject_id)));
+    const subjects = allActiveSubjects.filter(
+      (ts) =>
+        gradeSubjectIds.has(String(ts._id)) ||
+        !Array.isArray(ts.tingkat) ||
+        ts.tingkat.length === 0 ||
+        ts.tingkat.includes(kelas.tingkat)
+    );
+
+    const semMetaMap = new Map<
+      string,
+      { key: string; tahun_ajaran: string; semester: string; tingkatCounts: Map<number, number> }
+    >();
+    const gradesByStudent = new Map<string, typeof grades>();
+
+    for (const g of grades) {
+      const sid = String(g.student_id);
+      if (!gradesByStudent.has(sid)) gradesByStudent.set(sid, []);
+      gradesByStudent.get(sid)!.push(g);
+
+      const semKey = `${g.tahun_ajaran}__${g.semester}`;
+      if (!semMetaMap.has(semKey)) {
+        semMetaMap.set(semKey, {
+          key: semKey,
+          tahun_ajaran: g.tahun_ajaran,
+          semester: g.semester,
+          tingkatCounts: new Map<number, number>(),
+        });
+      }
+      const meta = semMetaMap.get(semKey)!;
+      meta.tingkatCounts.set(g.tingkat, (meta.tingkatCounts.get(g.tingkat) || 0) + 1);
+    }
+
+    const semesters = Array.from(semMetaMap.values())
+      .map((m) => {
+        let bestTingkat = kelas.tingkat;
+        let bestCount = -1;
+        for (const [t, c] of m.tingkatCounts.entries()) {
+          if (c > bestCount) {
+            bestCount = c;
+            bestTingkat = t;
+          }
+        }
+        return {
+          key: m.key,
+          tahun_ajaran: m.tahun_ajaran,
+          semester: m.semester,
+          tingkat: bestTingkat,
+          label: `Kls ${bestTingkat} · ${m.tahun_ajaran} ${m.semester}`,
+        };
+      })
+      .sort((a, b) => {
+        if (a.tahun_ajaran !== b.tahun_ajaran) return a.tahun_ajaran.localeCompare(b.tahun_ajaran);
+        return a.semester === b.semester ? 0 : a.semester === 'Ganjil' ? -1 : 1;
+      });
+
+    const studentRows = students.map((st) => {
+      const sid = String(st._id);
+      const stGrades = gradesByStudent.get(sid) || [];
+      const semesterValues: Record<string, Record<string, number>> = {};
+      const subjectBuckets = new Map<string, number[]>();
+
+      for (const g of stGrades) {
+        const semKey = `${g.tahun_ajaran}__${g.semester}`;
+        const subId = String(g.transkrip_subject_id);
+        if (!semesterValues[semKey]) semesterValues[semKey] = {};
+        semesterValues[semKey][subId] = g.nilai;
+        if (!subjectBuckets.has(subId)) subjectBuckets.set(subId, []);
+        subjectBuckets.get(subId)!.push(g.nilai);
+      }
+
+      const subjectAverages: Record<string, number | null> = {};
+      const validSubjAvgs: number[] = [];
+      let filledSubjectCount = 0;
+
+      for (const subj of subjects) {
+        const subId = String(subj._id);
+        const vals = subjectBuckets.get(subId) || [];
+        if (vals.length === 0) {
+          subjectAverages[subId] = null;
+        } else {
+          const rounded = Math.round((vals.reduce((acc, v) => acc + v, 0) / vals.length) * 100) / 100;
+          subjectAverages[subId] = rounded;
+          validSubjAvgs.push(rounded);
+          filledSubjectCount++;
+        }
+      }
+
+      const overallAverage =
+        validSubjAvgs.length > 0
+          ? Math.round((validSubjAvgs.reduce((acc, v) => acc + v, 0) / validSubjAvgs.length) * 100) / 100
+          : null;
+
+      return {
+        _id: sid,
+        nisn: st.nisn || '',
+        nis: st.nis || '',
+        nama: st.nama,
+        jk: st.jk,
+        kelas_id: String(kelas._id),
+        kelasNama: kelas.nama_kelas,
+        semesterValues,
+        subjectAverages,
+        overallAverage,
+        filledSemesterCount: Object.keys(semesterValues).length,
+        filledSubjectCount,
+        totalSubjects: subjects.length,
+      };
+    });
+
+    return {
+      kelas: {
+        _id: String(kelas._id),
+        nama_kelas: kelas.nama_kelas,
+        tingkat: kelas.tingkat,
+      },
+      activePeriod: activePeriod
+        ? {
+            _id: String(activePeriod._id),
+            tahun_ajaran: activePeriod.tahun_ajaran,
+            semester: activePeriod.semester,
+            type: activePeriod.type,
+          }
+        : null,
+      subjects: subjects.map((s) => ({
+        _id: String(s._id),
+        nama_mapel: s.nama_mapel,
+        kategori: s.kategori,
+        urutan: s.urutan,
+      })),
+      semesters,
+      students: studentRows,
+    };
+  }
+
+  router.get('/homeroom/leger/classes', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      await ensureDefaultTranskripSubjects();
+      const user = req.user!;
+      const isGlobal = user.role === 'admin' || user.role === 'kurikulum';
+      const classQuery = isGlobal
+        ? { is_active: true }
+        : { is_active: true, _id: { $in: user.homeroomClassIds } };
+
+      const [classes, activePeriod, subjects] = await Promise.all([
+        isGlobal || user.homeroomClassIds.length > 0
+          ? ClassModel.find(classQuery).sort({ tingkat: 1, nama_kelas: 1 }).select('_id nama_kelas tingkat')
+          : Promise.resolve([]),
+        Period.findOne({ is_active: true }),
+        TranskripSubject.find({ is_active: true }).sort({ urutan: 1, nama_mapel: 1 }).select('_id nama_mapel kategori tingkat'),
+      ]);
+
+      res.json({
+        classes: classes.map((c) => ({ _id: String(c._id), nama_kelas: c.nama_kelas, tingkat: c.tingkat })),
+        activePeriod: activePeriod
+          ? {
+              _id: String(activePeriod._id),
+              tahun_ajaran: activePeriod.tahun_ajaran,
+              semester: activePeriod.semester,
+              type: activePeriod.type,
+            }
+          : null,
+        subjects: subjects.map((s) => ({
+          _id: String(s._id),
+          nama_mapel: s.nama_mapel,
+          kategori: s.kategori,
+          tingkat: s.tingkat,
+        })),
+      });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal memuat daftar kelas perwalian.' });
+    }
+  });
+
+  router.post(
+    '/homeroom/leger/inspect-active',
+    requireAuth,
+    uploadExcel.single('file'),
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        await ensureDefaultTranskripSubjects();
+        const kelasId = String(req.body?.kelas_id || '').trim();
+        if (!kelasId || !mongoose.isValidObjectId(kelasId)) {
+          res.status(400).json({ error: 'Kelas perwalian wajib dipilih.' });
+          return;
+        }
+        if (!canManageHomeroomClass(req.user, kelasId)) {
+          res.status(403).json({ error: 'Akses ditolak. Fitur ini hanya untuk kelas perwalian Anda.' });
+          return;
+        }
+        if (!req.file) {
+          res.status(400).json({ error: 'File Excel leger eRapor (.xlsx/.xls) wajib diunggah.' });
+          return;
+        }
+
+        const [kelas, activePeriod, students, subjects] = await Promise.all([
+          ClassModel.findOne({ _id: kelasId, is_active: true }),
+          Period.findOne({ is_active: true }),
+          Student.find({ is_active: true, kelas_id: kelasId }).sort({ nama: 1 }),
+          TranskripSubject.find({ is_active: true }).sort({ urutan: 1, nama_mapel: 1 }),
+        ]);
+
+        if (!kelas) {
+          res.status(404).json({ error: 'Kelas tidak ditemukan.' });
+          return;
+        }
+        if (!activePeriod) {
+          res.status(400).json({ error: 'Belum ada periode akademik aktif. Hubungi Kurikulum/Admin.' });
+          return;
+        }
+
+        const preferredSheetName = String(req.body?.sheet_name || '').trim() || undefined;
+        const inspection = inspectTranskripLegerWorkbook({
+          buffer: req.file.buffer,
+          students,
+          subjects,
+          preferredSheetName,
+          uploadMode: 'per_semester',
+        });
+
+        res.json({
+          ...inspection,
+          activePeriod: {
+            tahun_ajaran: activePeriod.tahun_ajaran,
+            semester: activePeriod.semester,
+            type: activePeriod.type,
+          },
+          kelas: {
+            _id: String(kelas._id),
+            nama_kelas: kelas.nama_kelas,
+            tingkat: kelas.tingkat,
+          },
+          classStudentCount: students.length,
+          subjects: subjects.map((s) => ({
+            _id: String(s._id),
+            nama_mapel: s.nama_mapel,
+            kategori: s.kategori,
+          })),
+        });
+      } catch (err) {
+        res.status(400).json({ error: err instanceof Error ? err.message : 'Gagal menganalisis file Excel leger eRapor.' });
+      }
+    }
+  );
+
+  router.post(
+    '/homeroom/leger/upload-active',
+    requireAuth,
+    uploadExcel.single('file'),
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        await ensureDefaultTranskripSubjects();
+        const kelasId = String(req.body?.kelas_id || '').trim();
+        if (!kelasId || !mongoose.isValidObjectId(kelasId)) {
+          res.status(400).json({ error: 'Kelas perwalian wajib dipilih.' });
+          return;
+        }
+        if (!canManageHomeroomClass(req.user, kelasId)) {
+          res.status(403).json({ error: 'Akses ditolak. Fitur ini hanya untuk kelas perwalian Anda.' });
+          return;
+        }
+        if (!req.file) {
+          res.status(400).json({ error: 'File Excel leger eRapor (.xlsx/.xls) wajib diunggah.' });
+          return;
+        }
+
+        let columnMappings: Record<string, string> = {};
+        if (typeof req.body?.column_mappings === 'string' && req.body.column_mappings.trim()) {
+          try {
+            const parsedMap = JSON.parse(req.body.column_mappings);
+            if (parsedMap && typeof parsedMap === 'object' && !Array.isArray(parsedMap)) {
+              for (const [k, v] of Object.entries(parsedMap)) {
+                if (typeof v === 'string' && v.trim()) {
+                  columnMappings[k] = v.trim();
+                }
+              }
+            }
+          } catch {
+            res.status(400).json({ error: 'Format konfirmasi mapping kolom tidak valid.' });
+            return;
+          }
+        }
+
+        const [kelas, activePeriod, students, subjects] = await Promise.all([
+          ClassModel.findOne({ _id: kelasId, is_active: true }),
+          Period.findOne({ is_active: true }),
+          // Strictly isolate to active students belonging ONLY to kelasId
+          Student.find({ is_active: true, kelas_id: kelasId }).sort({ nama: 1 }),
+          TranskripSubject.find({ is_active: true }).sort({ urutan: 1, nama_mapel: 1 }),
+        ]);
+
+        if (!kelas) {
+          res.status(404).json({ error: 'Kelas tidak ditemukan.' });
+          return;
+        }
+        if (!activePeriod) {
+          res.status(400).json({ error: 'Belum ada periode akademik aktif. Hubungi Kurikulum/Admin.' });
+          return;
+        }
+
+        const preferredSheetName = String(req.body?.sheet_name || '').trim() || undefined;
+        const parsed = parseTranskripLegerWorkbook({
+          buffer: req.file.buffer,
+          students,
+          subjects,
+          preferredSheetName,
+          uploadMode: 'per_semester',
+          columnMappings,
+        });
+
+        if (parsed.entries.length === 0) {
+          res.status(400).json({
+            error: `Tidak ada nilai murid kelas ${kelas.nama_kelas} yang cocok tersimpan. Pastikan file leger sesuai kelas perwalian dan mapping kolom mata pelajaran sudah benar.`,
+            unmatchedColumns: parsed.unmatchedColumns,
+            unmatchedStudentSamples: parsed.unmatchedStudentSamples,
+          });
+          return;
+        }
+
+        // Strict guard: only persist for students in this homeroom class
+        const allowedStudentIds = new Set(students.map((s) => String(s._id)));
+        const validEntries = parsed.entries.filter((e) => allowedStudentIds.has(String(e.student_id)));
+        if (validEntries.length === 0) {
+          res.status(400).json({ error: `Tidak ada murid kelas ${kelas.nama_kelas} yang cocok pada file Excel.` });
+          return;
+        }
+
+        const ops = validEntries.map((e) => ({
+          updateOne: {
+            filter: {
+              student_id: new mongoose.Types.ObjectId(e.student_id),
+              tahun_ajaran: activePeriod.tahun_ajaran,
+              semester: activePeriod.semester,
+              transkrip_subject_id: new mongoose.Types.ObjectId(e.transkrip_subject_id),
+            },
+            update: {
+              $set: {
+                nisn: e.nisn,
+                nama: e.nama,
+                tingkat: kelas.tingkat,
+                kelas_label: kelas.nama_kelas,
+                nilai: e.nilai,
+                source: 'excel',
+                updated_by: req.user?.id ? new mongoose.Types.ObjectId(req.user.id) : null,
+              },
+            },
+            upsert: true,
+          },
+        }));
+
+        await TranskripSemesterGrade.bulkWrite(ops);
+
+        res.json({
+          savedCount: validEntries.length,
+          matchedStudents: parsed.matchedStudents,
+          totalRows: parsed.totalRows,
+          kelasNama: kelas.nama_kelas,
+          tahunAjaran: activePeriod.tahun_ajaran,
+          semester: activePeriod.semester,
+          unmatchedColumns: parsed.unmatchedColumns,
+          unmatchedStudentSamples: parsed.unmatchedStudentSamples,
+          message: `Berhasil menyimpan ${validEntries.length} nilai (${parsed.matchedStudents} murid) kelas ${kelas.nama_kelas} untuk TA ${activePeriod.tahun_ajaran} ${activePeriod.semester}.`,
+        });
+      } catch (err) {
+        res.status(400).json({ error: err instanceof Error ? err.message : 'Gagal menyimpan leger eRapor kelas perwalian.' });
+      }
+    }
+  );
+
+  router.get('/homeroom/leger/recap', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const kelasId = typeof req.query.kelas_id === 'string' ? req.query.kelas_id.trim() : '';
+      if (!kelasId || !mongoose.isValidObjectId(kelasId)) {
+        res.status(400).json({ error: 'Kelas perwalian wajib dipilih.' });
+        return;
+      }
+      if (!canManageHomeroomClass(req.user, kelasId)) {
+        res.status(403).json({ error: 'Akses ditolak. Fitur ini hanya untuk kelas perwalian Anda.' });
+        return;
+      }
+      const data = await computeClassSemesterRecapData(kelasId);
+      res.json(data);
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Gagal memuat rekap nilai semester kelas.' });
+    }
+  });
+
+  router.get('/homeroom/leger/export-excel', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const kelasId = typeof req.query.kelas_id === 'string' ? req.query.kelas_id.trim() : '';
+      const mode = req.query.mode === 'detail' ? 'detail' : 'matrix';
+      const studentId =
+        typeof req.query.student_id === 'string' && req.query.student_id.trim()
+          ? req.query.student_id.trim()
+          : undefined;
+
+      if (!kelasId || !mongoose.isValidObjectId(kelasId)) {
+        res.status(400).json({ error: 'Kelas perwalian wajib dipilih.' });
+        return;
+      }
+      if (!canManageHomeroomClass(req.user, kelasId)) {
+        res.status(403).json({ error: 'Akses ditolak. Fitur ini hanya untuk kelas perwalian Anda.' });
+        return;
+      }
+
+      const [settings, recap] = await Promise.all([
+        Setting.findOne(),
+        computeClassSemesterRecapData(kelasId, { studentId }),
+      ]);
+
+      const schoolName = settings?.nama_sekolah || 'SMP IBNU AQIL';
+      const safeKelas = recap.kelas.nama_kelas.replace(/[^a-zA-Z0-9_-]+/g, '_').replace(/^_+|_+$/g, '');
+
+      let buffer: Buffer;
+      let filename: string;
+      if (mode === 'detail') {
+        const targetLabel =
+          studentId && recap.students[0] ? recap.students[0].nama : `Kelas ${recap.kelas.nama_kelas}`;
+        buffer = await buildTranskripRecapDetailExcel({
+          schoolName,
+          title: `Rincian Nilai Semua Semester — ${targetLabel}`,
+          subtitle: `Kelas ${recap.kelas.nama_kelas} · ${recap.students.length} murid · ${recap.semesters.length} semester tersimpan`,
+          subjects: recap.subjects,
+          semesters: recap.semesters,
+          students: recap.students,
+        });
+        const safeTarget = targetLabel.replace(/[^a-zA-Z0-9_-]+/g, '_').replace(/^_+|_+$/g, '');
+        filename = `Rincian_Semester_${safeTarget || safeKelas}.xlsx`;
+      } else {
+        buffer = await buildTranskripRecapMatrixExcel({
+          schoolName,
+          title: `Rekap Nilai Semua Semester — Kelas ${recap.kelas.nama_kelas}`,
+          subtitle: `${recap.students.length} murid · ${recap.semesters.length} semester tersimpan · ${recap.subjects.length} mata pelajaran`,
+          subjects: recap.subjects,
+          semesters: recap.semesters,
+          students: recap.students,
+        });
+        filename = `Rekap_Semester_Kelas_${safeKelas}.xlsx`;
+      }
+
+      res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+      res.setHeader('Cache-Control', 'no-store');
+      res.send(buffer);
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal mengunduh file Excel rekap semester.' });
     }
   });
 

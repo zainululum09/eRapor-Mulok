@@ -37,6 +37,7 @@ import { LoginView } from './components/LoginView';
 import { DashboardHome } from './components/DashboardHome';
 import { GradeInputPage } from './components/GradeInputPage';
 import { HomeroomPage } from './components/HomeroomPage';
+import { HomeroomSemesterLegerPage } from './components/HomeroomSemesterLegerPage';
 import { PrintReportPage } from './components/PrintReportPage';
 import { CurriculumPages, CurriculumSection } from './components/CurriculumPages';
 import { AdminPages } from './components/AdminPages';
@@ -57,12 +58,12 @@ interface NavItem {
 }
 
 const SECTION_ICONS: Record<string, React.FC<{ className?: string }>> = {
+  'Penilaian': ClipboardCheck,
+  'Pengelolaan Kelas': Users,
   'Transkrip Nilai': GraduationCap,
-  Pengajaran: ClipboardCheck,
-  'Perwalian Kelas': Users,
-  'Koordinator Ekskul': Award,
-  Kurikulum: BookOpen,
-  'Menu Admin': Shield,
+  'Ekstrakurikuler': Award,
+  'Data Induk & Akademik': BookOpen,
+  'Pengaturan Sistem': Shield,
   Akun: UserCheck,
 };
 
@@ -77,12 +78,12 @@ export default function App() {
     }
   });
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({
+    'Penilaian': true,
+    'Pengelolaan Kelas': true,
     'Transkrip Nilai': false,
-    Pengajaran: true,
-    'Perwalian Kelas': true,
-    'Koordinator Ekskul': true,
-    Kurikulum: false,
-    'Menu Admin': false,
+    'Ekstrakurikuler': true,
+    'Data Induk & Akademik': false,
+    'Pengaturan Sistem': false,
     Akun: false,
   });
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -243,56 +244,62 @@ export default function App() {
 
     return [
       { id: 'beranda', label: 'Beranda', section: 'Utama', icon: Home, visible: true },
-      { id: 'transkrip-cetak', label: 'Cetak Transkrip', section: 'Transkrip Nilai', icon: FileText, visible: canSeeTranskrip },
-      { id: 'transkrip-cetak-detail', label: 'Cetak Transkrip Detail', section: 'Transkrip Nilai', icon: Layers, visible: canSeeTranskrip },
-      { id: 'transkrip-rekap', label: 'Rekap Nilai Semester', section: 'Transkrip Nilai', icon: FileSpreadsheet, visible: canSeeTranskrip },
-      { id: 'transkrip-upload', label: 'Upload Leger Semester', section: 'Transkrip Nilai', icon: Upload, visible: canSeeTranskrip },
-      { id: 'transkrip-ijazah', label: 'Nomor Ijazah & TTL', section: 'Transkrip Nilai', icon: BookOpen, visible: canSeeTranskrip },
-      { id: 'transkrip-mapping', label: 'Mapping & Pengaturan', section: 'Transkrip Nilai', icon: Settings, visible: canSeeTranskrip },
-      { id: 'nilai-sts', label: 'Input Nilai STS', section: 'Pengajaran', icon: ClipboardCheck, visible: canSeeSts && !isAsasActive },
+
+      // Penilaian
+      { id: 'nilai-sts', label: 'Input Nilai STS', section: 'Penilaian', icon: ClipboardCheck, visible: canSeeSts && !isAsasActive },
       {
         id: 'nilai-mulok',
         label: 'Input Nilai Mulok',
-        section: 'Pengajaran',
+        section: 'Penilaian',
         icon: BookOpen,
         visible: isTeacher && !isStsActive && (!isAsasActive || canSeeMulok),
       },
 
-      // Menu Perwalian Kelas (ekskul hanya aktif pada periode ASAS)
-      { id: 'kehadiran', label: 'Kehadiran Murid', section: 'Perwalian Kelas', icon: CalendarCheck, visible: isWali },
+      // Pengelolaan Kelas (ekskul hanya aktif pada periode ASAS)
+      { id: 'kehadiran', label: 'Kehadiran Murid', section: 'Pengelolaan Kelas', icon: CalendarCheck, visible: isWali },
       {
         id: 'ekskul-wali',
         label: 'Ekstrakurikuler',
-        section: 'Perwalian Kelas',
+        section: 'Pengelolaan Kelas',
         icon: Award,
         visible: isWali && isAsasActive,
       },
-      { id: 'catatan-wali', label: 'Catatan Wali Kelas', section: 'Perwalian Kelas', icon: MessageSquareText, visible: isWali },
-      { id: 'rekap-nilai', label: 'Rekap Nilai Kelas', section: 'Perwalian Kelas', icon: FileSpreadsheet, visible: isWali },
-      { id: 'cetak-pdf', label: 'Cetak Rapor', section: 'Perwalian Kelas', icon: FileText, visible: isWali },
+      { id: 'catatan-wali', label: 'Catatan Wali Kelas', section: 'Pengelolaan Kelas', icon: MessageSquareText, visible: isWali },
+      { id: 'rekap-nilai', label: 'Rekap Nilai Kelas', section: 'Pengelolaan Kelas', icon: FileSpreadsheet, visible: isWali },
+      { id: 'leger-semester', label: 'Leger & Rekap Semester', section: 'Pengelolaan Kelas', icon: Upload, visible: isWali },
+      { id: 'cetak-pdf', label: 'Cetak Rapor', section: 'Pengelolaan Kelas', icon: FileText, visible: isWali },
 
-      // Menu Koordinator Ekskul (hanya aktif saat periode ASAS aktif)
-      { id: 'ekskul-dashboard', label: 'Dashboard Ekskul', section: 'Koordinator Ekskul', icon: BarChart3, visible: isKoordinatorEkskul },
-      { id: 'ekskul-daftar', label: 'Daftar Ekskul', section: 'Koordinator Ekskul', icon: Award, visible: isKoordinatorEkskul },
-      { id: 'ekskul-deskripsi', label: 'Deskripsi Nilai Ekskul', section: 'Koordinator Ekskul', icon: Sparkles, visible: isKoordinatorEkskul },
-      { id: 'ekskul-nilai', label: 'Input Nilai Ekskul', section: 'Koordinator Ekskul', icon: ListChecks, visible: isKoordinatorEkskul },
+      // Transkrip Nilai (khusus Admin & Kurikulum saat periode ASAS aktif)
+      { id: 'transkrip-cetak', label: 'Cetak Transkrip', section: 'Transkrip Nilai', icon: FileText, visible: canSeeTranskrip },
+      { id: 'transkrip-cetak-detail', label: 'Cetak Transkrip Detail', section: 'Transkrip Nilai', icon: Layers, visible: canSeeTranskrip },
+      { id: 'transkrip-rekap', label: 'Rekap Nilai Semester', section: 'Transkrip Nilai', icon: FileSpreadsheet, visible: canSeeTranskrip },
+      { id: 'transkrip-input', label: 'Input Nilai Manual', section: 'Transkrip Nilai', icon: ClipboardCheck, visible: canSeeTranskrip },
+      { id: 'transkrip-upload', label: 'Upload Leger Semester', section: 'Transkrip Nilai', icon: Upload, visible: canSeeTranskrip },
+      { id: 'transkrip-ijazah', label: 'Nomor Ijazah & TTL', section: 'Transkrip Nilai', icon: BookOpen, visible: canSeeTranskrip },
+      { id: 'transkrip-mapping', label: 'Mapping & Pengaturan', section: 'Transkrip Nilai', icon: Settings, visible: canSeeTranskrip },
 
-      // Menu Kurikulum
-      { id: 'kelas', label: 'Data Kelas', section: 'Kurikulum', icon: Users, visible: isKurikulum },
-      { id: 'siswa', label: 'Data Siswa', section: 'Kurikulum', icon: GraduationCap, visible: isKurikulum },
-      { id: 'guru', label: 'Data Guru', section: 'Kurikulum', icon: UserCheck, visible: isKurikulum },
-      { id: 'mapel', label: 'Mata Pelajaran', section: 'Kurikulum', icon: BookOpen, visible: isKurikulum },
-      { id: 'pembelajaran', label: 'Data Pembelajaran', section: 'Kurikulum', icon: ClipboardCheck, visible: isKurikulum },
-      { id: 'mapping', label: 'Data Mapping Rapor', section: 'Kurikulum', icon: Layers, visible: isKurikulum },
-      { id: 'predikat-kolom', label: 'Predikat & Kolom Rapor', section: 'Kurikulum', icon: SlidersHorizontal, visible: isKurikulum },
-      { id: 'tanggal', label: 'Tanggal Rapor', section: 'Kurikulum', icon: Calendar, visible: isKurikulum },
+      // Ekstrakurikuler (hanya aktif saat periode ASAS aktif)
+      { id: 'ekskul-dashboard', label: 'Dashboard Ekskul', section: 'Ekstrakurikuler', icon: BarChart3, visible: isKoordinatorEkskul },
+      { id: 'ekskul-daftar', label: 'Daftar Ekskul', section: 'Ekstrakurikuler', icon: Award, visible: isKoordinatorEkskul },
+      { id: 'ekskul-deskripsi', label: 'Deskripsi Nilai Ekskul', section: 'Ekstrakurikuler', icon: Sparkles, visible: isKoordinatorEkskul },
+      { id: 'ekskul-nilai', label: 'Input Nilai Ekskul', section: 'Ekstrakurikuler', icon: ListChecks, visible: isKoordinatorEkskul },
 
-      // Menu Admin Teknis
-      { id: 'admin-sekolah', label: 'Data Sekolah', section: 'Menu Admin', icon: Building2, visible: isAdmin },
-      { id: 'admin-aset', label: 'Data Logo & TTD Kepsek', section: 'Menu Admin', icon: Image, visible: isAdmin },
-      { id: 'admin-dapodik', label: 'Koneksi WS & Tarik Data', section: 'Menu Admin', icon: Database, visible: isAdmin },
-      { id: 'admin-akun', label: 'Data Guru & Akun', section: 'Menu Admin', icon: Shield, visible: isAdmin },
-      { id: 'admin-backup', label: 'Backup & Restore DB', section: 'Menu Admin', icon: HardDrive, visible: isAdmin },
+      // Data Induk & Akademik
+      { id: 'kelas', label: 'Data Kelas', section: 'Data Induk & Akademik', icon: Users, visible: isKurikulum },
+      { id: 'siswa', label: 'Data Siswa', section: 'Data Induk & Akademik', icon: GraduationCap, visible: isKurikulum },
+      { id: 'guru', label: 'Data Guru', section: 'Data Induk & Akademik', icon: UserCheck, visible: isKurikulum },
+      { id: 'mapel', label: 'Mata Pelajaran', section: 'Data Induk & Akademik', icon: BookOpen, visible: isKurikulum },
+      { id: 'pembelajaran', label: 'Data Pembelajaran', section: 'Data Induk & Akademik', icon: ClipboardCheck, visible: isKurikulum },
+      { id: 'mapping', label: 'Data Mapping Rapor', section: 'Data Induk & Akademik', icon: Layers, visible: isKurikulum },
+      { id: 'predikat-kolom', label: 'Predikat & Kolom Rapor', section: 'Data Induk & Akademik', icon: SlidersHorizontal, visible: isKurikulum },
+      { id: 'tanggal', label: 'Tanggal Rapor', section: 'Data Induk & Akademik', icon: Calendar, visible: isKurikulum },
+
+      // Pengaturan Sistem
+      { id: 'admin-sekolah', label: 'Data Sekolah', section: 'Pengaturan Sistem', icon: Building2, visible: isAdmin },
+      { id: 'admin-aset', label: 'Data Logo & TTD Kepsek', section: 'Pengaturan Sistem', icon: Image, visible: isAdmin },
+      { id: 'admin-dapodik', label: 'Koneksi WS & Tarik Data', section: 'Pengaturan Sistem', icon: Database, visible: isAdmin },
+      { id: 'admin-akun', label: 'Data Guru & Akun', section: 'Pengaturan Sistem', icon: Shield, visible: isAdmin },
+      { id: 'admin-backup', label: 'Backup & Restore DB', section: 'Pengaturan Sistem', icon: HardDrive, visible: isAdmin },
 
       { id: 'profil', label: 'Profil & Tanda Tangan', section: 'Akun', icon: UserCheck, visible: true },
     ].filter((item) => item.visible);
@@ -350,12 +357,15 @@ export default function App() {
         return <HomeroomPage mode="catatan" user={user} onNotify={notify} />;
       case 'rekap-nilai':
         return <HomeroomPage mode="recap" user={user} onNotify={notify} />;
+      case 'leger-semester':
+        return <HomeroomSemesterLegerPage user={user} onNotify={notify} />;
       case 'cetak-pdf':
         return <PrintReportPage user={user} onNotify={notify} />;
       case 'transkrip-nilai':
       case 'transkrip-cetak':
       case 'transkrip-cetak-detail':
       case 'transkrip-rekap':
+      case 'transkrip-input':
       case 'transkrip-upload':
       case 'transkrip-ijazah':
       case 'transkrip-mapping': {
@@ -367,6 +377,7 @@ export default function App() {
           'transkrip-cetak': 'cetak',
           'transkrip-cetak-detail': 'cetak-detail',
           'transkrip-rekap': 'rekap',
+          'transkrip-input': 'input',
           'transkrip-upload': 'upload',
           'transkrip-ijazah': 'ijazah',
           'transkrip-mapping': 'mapping',
