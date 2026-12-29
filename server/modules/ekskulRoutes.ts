@@ -1,0 +1,566 @@
+import * as XLSX from 'xlsx';
+import type { Router, Request, Response } from 'express';
+import { AuthenticatedRequest, requireAuth, requireRoles } from '../auth.js';
+import {
+  GEMINI_TEXT_MODEL,
+  extractInteractionText,
+  getGeminiHttpError,
+  parseGeminiJson,
+  runGeminiWithRetry,
+} from '../ai.js';
+import {
+  ClassModel,
+  EkskulGradeDesc,
+  EkskulList,
+  Extracurricular,
+  Period,
+  Setting,
+  Student,
+} from '../models.js';
+import {
+  buildEkskulExcelWorkbook,
+  buildHomeroomEkskulExcelWorkbook,
+  matchStudentInList,
+  normalizeSheetCompare,
+  readWorkbookSafe,
+} from '../excel.js';
+import { ekskulPredicateLabel, trimTextMax } from '../utils.js';
+import { canManageHomeroomClass } from './helpers.js';
+import { createEkskulSchema, validateBody } from '../middleware/validate.js';
+import { uploadExcel, validateExcelUpload } from './uploads.js';
+
+export function registerEkskulRoutes(router: Router): void {
+  // --- EKSKUL & KOORDINATOR EKSKUL ---
+  router.get('/ekskul-list', requireAuth, async (_req: Request, res: Response) => {
+    const list = await EkskulList.find({ is_active: true })
+      .populate('pembina_id', 'nama_lengkap gelar username')
+      .sort({ nama_ekskul: 1 });
+    res.json(list);
+  });
+
+  router.post(
+    '/ekskul-list',
+    requireAuth,
+    requireRoles('kurikulum', 'admin', 'koordinator_ekskul'),
+    validateBody(createEkskulSchema),
+    async (req: Request, res: Response) => {
+      try {
+        const nama_ekskul = typeof req.body?.nama_ekskul === 'string' ? req.body.nama_ekskul.trim() : '';
+        const pembina = typeof req.body?.pembina === 'string' ? req.body.pembina.trim() : '';
+        const pembina_id = req.body?.pembina_id || null;
+        const deskripsi_umum = typeof req.body?.deskripsi_umum === 'string' ? req.body.deskripsi_umum.trim() : '';
+        if (!nama_ekskul) {
+          res.status(400).json({ error: 'Nama ekstrakurikuler wajib diisi.' });
+          return;
+        }
+        const item = await EkskulList.findOneAndUpdate(
+          { nama_ekskul },
+          { nama_ekskul, pembina, pembina_id, deskripsi_umum, is_active: true },
+          { upsert: true, new: true }
+        );
+        res.status(201).json(item);
+      } catch (err) {
+        res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal menambah ekskul.' });
+      }
+    }
+  );
+
+  router.put(
+    '/ekskul-list/:id',
+    requireAuth,
+    requireRoles('kurikulum', 'admin', 'koordinator_ekskul'),
+    async (req: Request, res: Response) => {
+      const item = await EkskulList.findById(req.params.id);
+      if (!item) {
+        res.status(404).json({ error: 'Ekstrakurikuler tidak ditemukan.' });
+        return;
+      }
+      if (typeof req.body?.nama_ekskul === 'string' && req.body.nama_ekskul.trim()) {
+        item.nama_ekskul = req.body.nama_ekskul.trim();
+      }
+      if (typeof req.body?.pembina === 'string') item.pembina = req.body.pembina.trim();
+      if (req.body?.pembina_id !== undefined) item.pembina_id = req.body.pembina_id || null;
+      if (typeof req.body?.deskripsi_umum === 'string') item.deskripsi_umum = req.body.deskripsi_umum.trim();
+      await item.save();
+      const populated = await item.populate('pembina_id', 'nama_lengkap gelar username');
+      res.json(populated);
+    }
+  );
+
+  router.delete(
+    '/ekskul-list/:id',
+    requireAuth,
+    requireRoles('kurikulum', 'admin', 'koordinator_ekskul'),
+    async (req: Request, res: Response) => {
+      await EkskulList.findByIdAndUpdate(req.params.id, { is_active: false });
+      res.json({ message: 'Ekstrakurikuler dinonaktifkan.' });
+    }
+  );
+
+  router.get('/ekskul/dashboard', requireAuth, async (_req: Request, res: Response) => {
+    const [activePeriod, settings, ekskulList, totalStudents] = await Promise.all([
+      Period.findOne({ is_active: true }),
+      Setting.findOne(),
+      EkskulList.find({ is_active: true }).populate('pembina_id', 'nama_lengkap gelar'),
+      Student.countDocuments({ is_active: true }),
+    ]);
+
+    const entries = activePeriod
+      ? await Extracurricular.find({ period_id: activePeriod._id })
+      : [];
+    const templates = await EkskulGradeDesc.find();
+
+    const perEkskul = ekskulList.map((ex) => {
+      const exEntries = entries.filter((e) => e.nama_ekskul === ex.nama_ekskul);
+      const dinilai = exEntries.filter((e) => e.keterangan && e.keterangan.trim()).length;
+      const dist: Record<'A' | 'B' | 'C' | 'D', number> = { A: 0, B: 0, C: 0, D: 0 };
+      for (const e of exEntries) {
+        if (e.nilai === 'A' || e.nilai === 'B' || e.nilai === 'C' || e.nilai === 'D') {
+          dist[e.nilai as 'A' | 'B' | 'C' | 'D']++;
+        }
+      }
+      const templateCount = templates.filter((t) => String(t.ekskul_id) === String(ex._id)).length;
+      return {
+        _id: ex._id,
+        nama_ekskul: ex.nama_ekskul,
+        pembina: ex.pembina || '-',
+        jumlahPeserta: exEntries.length,
+        jumlahDinilai: dinilai,
+        distribusi: dist,
+        templateCount,
+      };
+    });
+
+    res.json({
+      activePeriod,
+      ekskulInputBy: settings?.ekskul_input_by || 'walikelas',
+      totalStudents,
+      perEkskul,
+    });
+  });
+
+  router.get('/ekskul/descriptions', requireAuth, async (req: Request, res: Response) => {
+    const filter: Record<string, unknown> = {};
+    if (typeof req.query.ekskul_id === 'string' && req.query.ekskul_id) {
+      filter.ekskul_id = req.query.ekskul_id;
+    }
+    const list = await EkskulGradeDesc.find(filter);
+    res.json(list);
+  });
+
+  router.put(
+    '/ekskul/descriptions',
+    requireAuth,
+    requireRoles('koordinator_ekskul', 'admin', 'kurikulum'),
+    async (req: Request, res: Response) => {
+      const { ekskul_id, nilai, deskripsi } = req.body || {};
+      if (!ekskul_id || !['A', 'B', 'C', 'D'].includes(nilai)) {
+        res.status(400).json({ error: 'Ekskul dan predikat nilai (A/B/C/D) wajib valid.' });
+        return;
+      }
+      const rawDesc = typeof deskripsi === 'string' ? deskripsi.trim() : '';
+      const saved = await EkskulGradeDesc.findOneAndUpdate(
+        { ekskul_id, nilai },
+        { ekskul_id, nilai, deskripsi: trimTextMax(rawDesc, 120) },
+        { upsert: true, new: true }
+      );
+      res.json(saved);
+    }
+  );
+
+  router.post(
+    '/ekskul/ai-suggest',
+    requireAuth,
+    requireRoles('koordinator_ekskul', 'admin', 'kurikulum'),
+    async (req: Request, res: Response) => {
+      try {
+        const namaEkskul = typeof req.body?.nama_ekskul === 'string' ? req.body.nama_ekskul.trim() : '';
+        const nilai = typeof req.body?.nilai === 'string' ? req.body.nilai.trim() : 'B';
+        const konteks = typeof req.body?.konteks === 'string' ? req.body.konteks.trim() : '';
+        if (!namaEkskul) {
+          res.status(400).json({ error: 'Nama ekstrakurikuler wajib diisi.' });
+          return;
+        }
+
+        const predikatMap: Record<string, string> = {
+          A: 'Sangat Baik',
+          B: 'Baik',
+          C: 'Cukup',
+          D: 'Perlu Bimbingan',
+        };
+        const labelPredikat = predikatMap[nilai] || nilai;
+
+        const prompt = `Buatlah satu saran deskripsi nilai rapor ekstrakurikuler sekolah di Indonesia dalam Bahasa Indonesia yang baku, positif, dan padat (WAJIB maksimal 120 karakter termasuk spasi, tanpa tanda kutip dan tanpa awalan daftar).
+Ekstrakurikuler: ${namaEkskul}
+Predikat Nilai: ${nilai} (${labelPredikat})
+${konteks ? `Catatan tambahan pembina: ${konteks}` : ''}
+Fokus pada sikap, keaktifan latihan, dan capaian keterampilan murid pada kegiatan tersebut.`;
+
+        const suggestion = await runGeminiWithRetry('ekskul-single', async (ai) => {
+          const interaction = await ai.interactions.create({
+            model: GEMINI_TEXT_MODEL,
+            input: prompt,
+            system_instruction:
+              'Anda adalah koordinator ekstrakurikuler sekolah Indonesia. Setiap jawaban HARUS tidak lebih dari 120 karakter termasuk spasi.',
+            generation_config: { thinking_level: 'minimal' },
+            store: false,
+          });
+          const raw = extractInteractionText(interaction).replace(/^["']|["']$/g, '').trim();
+          const cleaned = trimTextMax(raw, 120);
+          if (!cleaned) {
+            throw new Error('Gemini tidak mengembalikan teks saran.');
+          }
+          return cleaned;
+        });
+
+        res.json({ suggestion });
+      } catch (err) {
+        const { status, message } = getGeminiHttpError(err, 'Gagal membuat saran deskripsi dengan Gemini.');
+        res.status(status).json({ error: message });
+      }
+    }
+  );
+
+  router.post(
+    '/ekskul/ai-suggest-bulk',
+    requireAuth,
+    requireRoles('koordinator_ekskul', 'admin', 'kurikulum'),
+    async (req: Request, res: Response) => {
+      try {
+        const namaEkskul = typeof req.body?.nama_ekskul === 'string' ? req.body.nama_ekskul.trim() : '';
+        const konteks = typeof req.body?.konteks === 'string' ? req.body.konteks.trim() : '';
+        if (!namaEkskul) {
+          res.status(400).json({ error: 'Nama ekstrakurikuler wajib diisi.' });
+          return;
+        }
+
+        const prompt = `Buatlah saran deskripsi nilai rapor ekstrakurikuler sekolah di Indonesia untuk keempat predikat nilai sekaligus (A = Sangat Baik, B = Baik, C = Cukup, D = Perlu Bimbingan).
+Ekstrakurikuler: ${namaEkskul}
+${konteks ? `Fokus/konteks pembina: ${konteks}` : ''}
+Aturan WAJIB:
+- Bahasa Indonesia baku, positif, dan padat.
+- MASING-MASING deskripsi (A, B, C, dan D) HARUS tidak lebih dari 120 karakter termasuk spasi.
+- Tanpa tanda kutip pembuka/penutup.`;
+
+        const suggestions = await runGeminiWithRetry('ekskul-bulk', async (ai) => {
+          const interaction = await ai.interactions.create({
+            model: GEMINI_TEXT_MODEL,
+            input: prompt,
+            system_instruction:
+              'Anda adalah koordinator ekstrakurikuler sekolah Indonesia. Kembalikan JSON object berisi key A, B, C, D dengan panjang masing-masing string maksimal 120 karakter.',
+            generation_config: { thinking_level: 'minimal' },
+            store: false,
+            response_format: {
+              type: 'text',
+              mime_type: 'application/json',
+              schema: {
+                type: 'object',
+                properties: {
+                  A: { type: 'string' },
+                  B: { type: 'string' },
+                  C: { type: 'string' },
+                  D: { type: 'string' },
+                },
+                required: ['A', 'B', 'C', 'D'],
+              },
+            },
+          });
+
+          const rawText = extractInteractionText(interaction);
+          const parsed = parseGeminiJson<Record<string, unknown>>(rawText, 'object');
+          return {
+            A: trimTextMax(String(parsed.A || '').trim(), 120),
+            B: trimTextMax(String(parsed.B || '').trim(), 120),
+            C: trimTextMax(String(parsed.C || '').trim(), 120),
+            D: trimTextMax(String(parsed.D || '').trim(), 120),
+          };
+        });
+
+        res.json({ suggestions });
+      } catch (err) {
+        const { status, message } = getGeminiHttpError(
+          err,
+          'Gagal membuat saran massal deskripsi ekskul dengan Gemini.'
+        );
+        res.status(status).json({ error: message });
+      }
+    }
+  );
+
+  router.get('/ekskul/grades', requireAuth, async (req: Request, res: Response) => {
+    const period_id = String(req.query.period_id || '');
+    const nama_ekskul = String(req.query.nama_ekskul || '');
+    const kelas_id = String(req.query.kelas_id || '');
+    if (!period_id || !nama_ekskul) {
+      res.status(400).json({ error: 'Parameter period_id dan nama_ekskul wajib diisi.' });
+      return;
+    }
+    const studentFilter: Record<string, unknown> = { is_active: true };
+    if (kelas_id) studentFilter.kelas_id = kelas_id;
+
+    const students = await Student.find(studentFilter).populate('kelas_id', 'nama_kelas').sort({ nama: 1 });
+    const entries = await Extracurricular.find({
+      period_id,
+      nama_ekskul,
+      student_id: { $in: students.map((s) => s._id) },
+    });
+    res.json({ students, entries });
+  });
+
+  router.post(
+    '/ekskul/grades/bulk',
+    requireAuth,
+    requireRoles('koordinator_ekskul', 'admin', 'kurikulum'),
+    async (req: Request, res: Response) => {
+      const { period_id, nama_ekskul, items } = req.body || {};
+      if (!period_id || !nama_ekskul || !Array.isArray(items)) {
+        res.status(400).json({ error: 'Data penilaian ekskul tidak lengkap.' });
+        return;
+      }
+      let saved = 0;
+      for (const item of items) {
+        if (!item?.student_id) continue;
+        if (!item.ikut) {
+          await Extracurricular.deleteMany({ student_id: item.student_id, period_id, nama_ekskul });
+          continue;
+        }
+        const rawKet = typeof item.keterangan === 'string' ? item.keterangan.trim() : '';
+        const predNilai = typeof item.nilai === 'string' && item.nilai.trim() ? item.nilai.trim().toUpperCase() : 'B';
+        const finalKet = trimTextMax(rawKet || ekskulPredicateLabel(predNilai), 120);
+        await Extracurricular.findOneAndUpdate(
+          { student_id: item.student_id, period_id, nama_ekskul },
+          {
+            student_id: item.student_id,
+            period_id,
+            nama_ekskul,
+            nilai: predNilai,
+            keterangan: finalKet,
+          },
+          { upsert: true, new: true }
+        );
+        saved++;
+      }
+      res.json({ message: `${saved} data nilai ekstrakurikuler disimpan.` });
+    }
+  );
+
+
+  router.get('/ekskul/excel-template', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const period_id = String(req.query.period_id || '');
+      const nama_ekskul = String(req.query.nama_ekskul || '').trim();
+      const kelas_id = String(req.query.kelas_id || '').trim();
+      if (!period_id) {
+        res.status(400).json({ error: 'Parameter period_id wajib diisi.' });
+        return;
+      }
+
+      if (req.user!.role === 'wali_kelas' && (!kelas_id || !canManageHomeroomClass(req.user, kelas_id))) {
+        res.status(403).json({ error: 'Akses ditolak untuk kelas ini.' });
+        return;
+      }
+
+      if (!nama_ekskul) {
+        if (!kelas_id) {
+          res.status(400).json({ error: 'Parameter kelas_id wajib diisi untuk template ekskul wali kelas.' });
+          return;
+        }
+        const [kelas, students, ekskulMasterList] = await Promise.all([
+          ClassModel.findById(kelas_id),
+          Student.find({ kelas_id, is_active: true }).sort({ nama: 1 }),
+          EkskulList.find({ is_active: true }).sort({ nama_ekskul: 1 }),
+        ]);
+        const entries = await Extracurricular.find({
+          period_id,
+          student_id: { $in: students.map((s) => s._id) },
+        });
+        const buffer = await buildHomeroomEkskulExcelWorkbook({
+          kelasName: kelas?.nama_kelas || 'Kelas',
+          students,
+          entries,
+          ekskulNames: ekskulMasterList.map((e) => e.nama_ekskul),
+        });
+        const safeKelas = (kelas?.nama_kelas || 'Kelas').replace(/[^a-zA-Z0-9_-]/g, '_');
+        res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        res.setHeader('Content-Disposition', `attachment; filename="Template_Ekskul_Kelas_${safeKelas}.xlsx"`);
+        res.status(200).end(buffer);
+        return;
+      }
+
+      const studentFilter: Record<string, unknown> = { is_active: true };
+      if (kelas_id) studentFilter.kelas_id = kelas_id;
+
+      const [students, entries] = await Promise.all([
+        Student.find(studentFilter).populate('kelas_id', 'nama_kelas').sort({ nama: 1 }),
+        Extracurricular.find({ period_id, nama_ekskul }),
+      ]);
+
+      const buffer = await buildEkskulExcelWorkbook({ students, entries });
+      const safeEx = nama_ekskul.replace(/[^a-zA-Z0-9_-]/g, '_');
+      res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      res.setHeader('Content-Disposition', `attachment; filename="Template_Ekskul_${safeEx}.xlsx"`);
+      res.status(200).end(buffer);
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal membuat template Excel ekskul.' });
+    }
+  });
+
+  router.post(
+    '/ekskul/excel-import',
+    requireAuth,
+    uploadExcel.single('file'),
+    validateExcelUpload,
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        const period_id = String(req.body?.period_id || '');
+        const nama_ekskul = String(req.body?.nama_ekskul || '').trim();
+        const kelas_id = String(req.body?.kelas_id || '').trim();
+        if (!period_id || !req.file) {
+          res.status(400).json({ error: 'File Excel dan period_id wajib disediakan.' });
+          return;
+        }
+
+        const settings = await Setting.findOne();
+        const isAllowedCoordinator = ['admin', 'kurikulum', 'koordinator_ekskul'].includes(req.user!.role);
+        const isAllowedHomeroom =
+          Boolean(kelas_id) &&
+          canManageHomeroomClass(req.user, kelas_id) &&
+          (settings?.ekskul_input_by || 'walikelas') === 'walikelas';
+
+        if (!isAllowedCoordinator && !isAllowedHomeroom) {
+          res.status(403).json({
+            error: 'Anda tidak memiliki izin mengimpor nilai ekstrakurikuler pada mode penilai saat ini.',
+          });
+          return;
+        }
+
+        const wb = readWorkbookSafe(req.file.buffer);
+        const firstSheet = wb.SheetNames.find((n) => normalizeSheetCompare(n) !== 'petunjuk pengisian') || wb.SheetNames[0];
+        if (!firstSheet) {
+          res.status(400).json({ error: 'File Excel tidak memiliki sheet.' });
+          return;
+        }
+        const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(wb.Sheets[firstSheet], { defval: '' });
+
+        const studentFilter: Record<string, unknown> = { is_active: true };
+        if (kelas_id) studentFilter.kelas_id = kelas_id;
+        const students = await Student.find(studentFilter);
+
+        if (!nama_ekskul) {
+          // Mode 3-slot ekskul wali kelas
+          let importedEntries = 0;
+          let matchedStudents = 0;
+          for (const row of rows) {
+            const st = matchStudentInList(row, students);
+            if (!st) continue;
+            matchedStudents++;
+
+            const getVal = (candidates: string[]) => {
+              for (const key of Object.keys(row)) {
+                if (candidates.includes(key.trim().toLowerCase())) {
+                  return String(row[key] ?? '').trim();
+                }
+              }
+              return '';
+            };
+
+            const slotCandidates = [
+              { nama: getVal(['ekskul 1', 'ekstrakurikuler 1']), nilai: getVal(['nilai 1', 'predikat 1']) },
+              { nama: getVal(['ekskul 2', 'ekstrakurikuler 2']), nilai: getVal(['nilai 2', 'predikat 2']) },
+              { nama: getVal(['ekskul 3', 'ekstrakurikuler 3']), nilai: getVal(['nilai 3', 'predikat 3']) },
+            ];
+
+            const seen = new Set<string>();
+            const toSave: Array<{
+              student_id: typeof st._id;
+              period_id: string;
+              nama_ekskul: string;
+              nilai: string;
+              keterangan: string;
+            }> = [];
+
+            for (const s of slotCandidates) {
+              if (!s.nama || seen.has(s.nama.toLowerCase())) continue;
+              seen.add(s.nama.toLowerCase());
+              const rawN = s.nilai.toUpperCase();
+              const pred = ['A', 'B', 'C', 'D'].includes(rawN) ? rawN : 'B';
+              toSave.push({
+                student_id: st._id,
+                period_id,
+                nama_ekskul: s.nama,
+                nilai: pred,
+                keterangan: ekskulPredicateLabel(pred),
+              });
+            }
+
+            await Extracurricular.deleteMany({ student_id: st._id, period_id });
+            if (toSave.length > 0) {
+              await Extracurricular.insertMany(toSave);
+              importedEntries += toSave.length;
+            }
+          }
+
+          res.json({
+            importedCount: importedEntries,
+            message: `Berhasil mengimpor ${importedEntries} entri ekskul untuk ${matchedStudents} murid.`,
+          });
+          return;
+        }
+
+        let importedCount = 0;
+        for (const row of rows) {
+          const st = matchStudentInList(row, students);
+          if (!st) continue;
+
+          const getField = (candidates: string[]) => {
+            for (const key of Object.keys(row)) {
+              if (candidates.includes(key.trim().toLowerCase())) {
+                return String(row[key] ?? '').trim();
+              }
+            }
+            return '';
+          };
+
+          const ikutRaw = getField(['ikut (ya/tidak)', 'ikut', 'peserta']).toLowerCase();
+          const predRaw = getField(['predikat (a/b/c/d)', 'predikat', 'nilai']).toUpperCase();
+          const descRaw = getField(['deskripsi', 'keterangan', 'keterangan (opsional)', 'deskripsi (maks 120 karakter)']);
+
+          const isNotParticipating = ['tidak', 'no', 'n', '0', 'false'].includes(ikutRaw);
+          const isParticipating =
+            ['ya', 'yes', 'y', '1', 'true', 'ikut'].includes(ikutRaw) ||
+            (!isNotParticipating && ['A', 'B', 'C', 'D'].includes(predRaw));
+
+          if (isNotParticipating) {
+            await Extracurricular.deleteMany({ student_id: st._id, period_id, nama_ekskul });
+            continue;
+          }
+          if (!isParticipating) continue;
+
+          const nilai = ['A', 'B', 'C', 'D'].includes(predRaw) ? predRaw : 'B';
+          const finalDesc = trimTextMax(descRaw || ekskulPredicateLabel(nilai), 120);
+
+          await Extracurricular.findOneAndUpdate(
+            { student_id: st._id, period_id, nama_ekskul },
+            {
+              student_id: st._id,
+              period_id,
+              nama_ekskul,
+              nilai,
+              keterangan: finalDesc,
+            },
+            { upsert: true, new: true }
+          );
+          importedCount++;
+        }
+
+        res.json({
+          importedCount,
+          message: `Berhasil mengimpor ${importedCount} data peserta & nilai ekskul ${nama_ekskul}.`,
+        });
+      } catch (err) {
+        res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal mengimpor Excel ekskul.' });
+      }
+    }
+  );
+
+}

@@ -30,7 +30,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { apiRequest, getAuthToken, setAuthToken } from './api';
+import { apiRequest } from './api';
 import { AuthUser, PeriodRecord } from './types';
 import { formatNamaGelar, roleLabel } from './utils/terbilang';
 import { LoginView } from './components/LoginView';
@@ -44,10 +44,20 @@ import { AdminPages } from './components/AdminPages';
 import { EkskulPages } from './components/EkskulPages';
 import { ProfilePage } from './components/ProfilePage';
 import { TranskripPage, TranskripTabId } from './components/TranskripPage';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { toastNotify } from './utils/notify';
 
 const DEFAULT_SCHOOL_LOGO = '/assets/aistudio/Logo_SMP_19759808.png';
 const ACTIVE_PAGE_STORAGE_KEY = 'erapor_active_page';
+
+function readPageFromHash(): string | null {
+  try {
+    const raw = window.location.hash.replace(/^#\/?/, '').split('?')[0].trim();
+    return /^[a-z0-9-]+$/i.test(raw) ? raw : null;
+  } catch {
+    return null;
+  }
+}
 
 interface NavItem {
   id: string;
@@ -69,8 +79,10 @@ const SECTION_ICONS: Record<string, React.FC<{ className?: string }>> = {
 
 export default function App() {
   const [user, setUser] = useState<AuthUser | null>(null);
-  const [authRestoring, setAuthRestoring] = useState<boolean>(() => Boolean(getAuthToken()));
+  const [authRestoring, setAuthRestoring] = useState<boolean>(true);
   const [activePage, setActivePage] = useState<string>(() => {
+    const fromHash = readPageFromHash();
+    if (fromHash) return fromHash;
     try {
       return window.localStorage.getItem(ACTIVE_PAGE_STORAGE_KEY) || 'beranda';
     } catch {
@@ -93,8 +105,8 @@ export default function App() {
     logo_path: string;
     isProduction?: boolean;
   }>({
-    nama_sekolah: 'SMP IBNU AQIL',
-    npsn: '20231072',
+    nama_sekolah: 'e-Rapor Sekolah',
+    npsn: '',
     logo_path: '',
     isProduction: true,
   });
@@ -113,31 +125,26 @@ export default function App() {
     apiRequest<PeriodRecord[]>('/api/periods')
       .then((list) => setActivePeriod(list.find((p) => p.is_active) || list[0] || null))
       .catch(() => {});
-    if (getAuthToken()) {
-      apiRequest<{ allow_wali_kelas_input_sts?: boolean; allow_wali_kelas_input_mulok?: boolean }>('/api/settings')
-        .then((s) => {
-          setAllowWaliSts(s?.allow_wali_kelas_input_sts !== false);
-          setAllowWaliMulok(s?.allow_wali_kelas_input_mulok !== false);
-        })
-        .catch(() => {});
-    }
+    apiRequest<{ allow_wali_kelas_input_sts?: boolean; allow_wali_kelas_input_mulok?: boolean }>('/api/settings')
+      .then((s) => {
+        setAllowWaliSts(s?.allow_wali_kelas_input_sts !== false);
+        setAllowWaliMulok(s?.allow_wali_kelas_input_mulok !== false);
+      })
+      .catch(() => {});
   }, []);
 
-  // Pulihkan sesi login dari token localStorage saat halaman di-reload
+  // Pulihkan sesi login dari cookie HttpOnly saat halaman di-reload
   useEffect(() => {
-    const token = getAuthToken();
-    if (!token) {
-      setAuthRestoring(false);
-      return;
-    }
     let cancelled = false;
     apiRequest<{ user: AuthUser }>('/api/auth/me')
       .then((res) => {
         if (cancelled) return;
         setUser(res.user);
         try {
+          const fromHash = readPageFromHash();
           const savedPage = window.localStorage.getItem(ACTIVE_PAGE_STORAGE_KEY);
-          if (savedPage) setActivePage(savedPage);
+          const targetPage = fromHash || savedPage;
+          if (targetPage) setActivePage(targetPage);
         } catch {
           // ignore
         }
@@ -149,7 +156,6 @@ export default function App() {
             ? Number((err as { status?: unknown }).status)
             : undefined;
         if (status === 401) {
-          setAuthToken(null);
           setUser(null);
           try {
             window.localStorage.removeItem(ACTIVE_PAGE_STORAGE_KEY);
@@ -175,10 +181,27 @@ export default function App() {
     if (!user) return;
     try {
       window.localStorage.setItem(ACTIVE_PAGE_STORAGE_KEY, activePage);
+      const targetHash = `#/${activePage}`;
+      if (window.location.hash !== targetHash) {
+        window.history.pushState(null, '', targetHash);
+      }
     } catch {
       // ignore
     }
   }, [user, activePage]);
+
+  useEffect(() => {
+    const onNavChange = () => {
+      const next = readPageFromHash();
+      if (next) setActivePage(next);
+    };
+    window.addEventListener('hashchange', onNavChange);
+    window.addEventListener('popstate', onNavChange);
+    return () => {
+      window.removeEventListener('hashchange', onNavChange);
+      window.removeEventListener('popstate', onNavChange);
+    };
+  }, []);
 
   const isStsActive = activePeriod?.type === 'STS';
   const isAsasActive = activePeriod?.type === 'ASAS';
@@ -218,7 +241,7 @@ export default function App() {
   }, [user, activePeriod, isStsActive, isAsasActive, activePage, allowWaliMulok]);
 
   const handleLogout = () => {
-    setAuthToken(null);
+    void apiRequest('/api/auth/logout', { method: 'POST' }).catch(() => {});
     setUser(null);
     setActivePage('beranda');
     try {
@@ -621,7 +644,7 @@ export default function App() {
 
         <main className="flex-1 p-4 sm:p-6 max-w-[1440px] w-full mx-auto">
 
-          {renderPage()}
+          <ErrorBoundary key={activePage}>{renderPage()}</ErrorBoundary>
         </main>
 
         <footer className="px-4 sm:px-6 py-4 border-t border-emerald-200/70 bg-white/70 text-center text-xs text-slate-500">

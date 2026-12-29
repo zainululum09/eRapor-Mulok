@@ -1,12 +1,91 @@
-import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
 import type { Request, Response, NextFunction } from 'express';
 import { User, ClassModel, TeacherSubject, UserRole } from './models.js';
+import { appConfig } from './config.js';
 
-const RUNTIME_JWT_FALLBACK = crypto.randomBytes(32).toString('hex');
+export const AUTH_COOKIE_NAME = 'erapor_session';
 
 function getJwtSecret(): string {
-  return process.env.JWT_SECRET?.trim() || RUNTIME_JWT_FALLBACK;
+  return appConfig.jwtSecret;
+}
+
+function parseDurationToMaxAgeSec(raw: string): number {
+  const m = String(raw || '').trim().match(/^(\d+)([smhd])?$/i);
+  if (!m) return 7 * 24 * 60 * 60;
+  const num = Number(m[1]);
+  const unit = (m[2] || 's').toLowerCase();
+  if (!Number.isFinite(num) || num <= 0) return 7 * 24 * 60 * 60;
+  switch (unit) {
+    case 'm':
+      return num * 60;
+    case 'h':
+      return num * 3600;
+    case 'd':
+      return num * 86400;
+    default:
+      return num;
+  }
+}
+
+export function parseCookies(cookieHeader: string | undefined): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!cookieHeader) return out;
+  for (const part of cookieHeader.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx <= 0) continue;
+    const key = part.slice(0, idx).trim();
+    const val = part.slice(idx + 1).trim();
+    if (!key) continue;
+    try {
+      out[key] = decodeURIComponent(val);
+    } catch {
+      out[key] = val;
+    }
+  }
+  return out;
+}
+
+export function setAuthCookie(res: Response, token: string): void {
+  const maxAge = parseDurationToMaxAgeSec(appConfig.jwtExpiresIn);
+  const cookieParts = [
+    `${AUTH_COOKIE_NAME}=${encodeURIComponent(token)}`,
+    'Path=/',
+    `Max-Age=${maxAge}`,
+    'HttpOnly',
+    'Secure',
+    'SameSite=None',
+    'Partitioned',
+  ];
+  res.setHeader('Set-Cookie', cookieParts.join('; '));
+}
+
+export function clearAuthCookie(res: Response): void {
+  const cookieParts = [
+    `${AUTH_COOKIE_NAME}=`,
+    'Path=/',
+    'Max-Age=0',
+    'HttpOnly',
+    'Secure',
+    'SameSite=None',
+    'Partitioned',
+  ];
+  res.setHeader('Set-Cookie', cookieParts.join('; '));
+}
+
+function isOriginAllowedForCsrf(req: Request): boolean {
+  const xrw = String(req.headers['x-requested-with'] || '').trim();
+  if (xrw === 'erapor-spa') return true;
+
+  const origin = req.headers.origin;
+  if (!origin) return false;
+  try {
+    const originHost = new URL(origin).host.toLowerCase();
+    const fwdHost = String(req.headers['x-forwarded-host'] || '').split(',')[0].trim().toLowerCase();
+    const host = String(req.headers.host || '').trim().toLowerCase();
+    return Boolean(originHost && (originHost === fwdHost || originHost === host));
+  } catch {
+    return false;
+  }
 }
 
 export interface AuthPayload {
@@ -32,18 +111,36 @@ export interface AuthenticatedRequest extends Request {
 }
 
 export function signAuthToken(payload: AuthPayload): string {
-  return jwt.sign(payload, getJwtSecret(), { expiresIn: '12h' });
+  return jwt.sign(payload, getJwtSecret(), { expiresIn: appConfig.jwtExpiresIn as jwt.SignOptions['expiresIn'] });
 }
 
 export async function requireAuth(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
   try {
     const authHeader = req.headers.authorization;
-    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    let token = '';
+    let viaCookie = false;
+
+    if (authHeader && authHeader.startsWith('Bearer ')) {
+      token = authHeader.slice(7).trim();
+    } else {
+      const cookies = parseCookies(req.headers.cookie);
+      if (cookies[AUTH_COOKIE_NAME]) {
+        token = cookies[AUTH_COOKIE_NAME];
+        viaCookie = true;
+      }
+    }
+
+    if (!token) {
       res.status(401).json({ error: 'Sesi login tidak ditemukan. Silakan masuk terlebih dahulu.' });
       return;
     }
 
-    const token = authHeader.slice(7).trim();
+    const isMutating = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method.toUpperCase());
+    if (viaCookie && isMutating && !isOriginAllowedForCsrf(req)) {
+      res.status(403).json({ error: 'Permintaan tidak valid atau asal permintaan tidak dikenali.' });
+      return;
+    }
+
     const decoded = jwt.verify(token, getJwtSecret()) as AuthPayload;
 
     const user = await User.findById(decoded.id).select('-password');

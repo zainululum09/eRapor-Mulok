@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { BookOpen, Download, Lock, LogIn, User as UserIcon } from 'lucide-react';
-import { apiRequest, setAuthToken } from '../api';
+import { apiRequest } from '../api';
 import { AuthUser } from '../types';
 import { hideLoading, notifySuccess, reportError, showLoading } from '../utils/notify';
 
@@ -39,9 +39,9 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
     activePeriodType?: 'STS' | 'ASAS' | null;
     isProduction?: boolean;
   }>({
-    nama_sekolah: 'SMP IBNU AQIL',
+    nama_sekolah: 'e-Rapor Sekolah',
     alamat: 'Jl. Lingkar Laladon No. 256, Laladon, Kec. Ciomas, Kab. Bogor, Jawa Barat 16610',
-    npsn: '20231072',
+    npsn: '',
     logo_path: '',
     activePeriodType: null,
     isProduction: true,
@@ -65,11 +65,10 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
     setLoading(true);
     showLoading('Memeriksa akun...');
     try {
-      const res = await apiRequest<{ token: string; user: AuthUser }>('/api/auth/login', {
+      const res = await apiRequest<{ user: AuthUser }>('/api/auth/login', {
         method: 'POST',
         body: JSON.stringify({ username, password }),
       });
-      setAuthToken(res.token);
       notifySuccess(`Selamat datang, ${res.user.nama_lengkap}!`);
       onLoginSuccess(res.user);
     } catch (err) {
@@ -142,7 +141,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
           <div className="relative z-10 p-6 sm:p-8 flex items-center gap-3.5">
             <img
               src={logoSrc}
-              alt="Logo SMP Ibnu Aqil"
+              alt="Logo Sekolah"
               referrerPolicy="no-referrer"
               className="w-14 h-14 rounded-2xl bg-white object-contain p-1.5 shadow-md shrink-0"
             />

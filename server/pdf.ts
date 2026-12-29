@@ -240,7 +240,7 @@ export async function buildReportHtml(options: ReportRenderOptions): Promise<{
       <div class="kop-header">
         ${logoUri ? `<img src="${logoUri}" class="kop-logo" alt="Logo" />` : `<div class="kop-logo-box">LOGO</div>`}
         <div class="kop-text">
-          <div class="kop-school">${escapeHtml(settings?.nama_sekolah || 'SMP IBNU AQIL')}</div>
+          <div class="kop-school">${escapeHtml(settings?.nama_sekolah || 'Sekolah')}</div>
           <div class="kop-meta">NPSN: ${escapeHtml(settings?.npsn || '-')}${akreditasi ? ` &middot; Status: <strong>${escapeHtml(akreditasi)}</strong>` : ''}</div>
           <div class="kop-addr">${escapeHtml(settings?.alamat || '')}</div>
           ${settings?.kontak ? `<div class="kop-addr">${escapeHtml(settings.kontak)}</div>` : ''}
@@ -1550,7 +1550,7 @@ export function buildTranskripHtml(
       <div class="kop-header">
         ${logoUri ? `<img src="${logoUri}" class="kop-logo" alt="Logo" />` : `<div class="kop-logo-box">LOGO</div>`}
         <div class="kop-text">
-          <div class="kop-school">${escapeHtml(payload.schoolName || 'SMP IBNU AQIL')}</div>
+          <div class="kop-school">${escapeHtml(payload.schoolName || 'Sekolah')}</div>
           <div class="kop-meta">NPSN: ${escapeHtml(payload.npsn || '-')}${
             payload.akreditasi ? ` &middot; Status: <strong>${escapeHtml(payload.akreditasi)}</strong>` : ''
           }</div>

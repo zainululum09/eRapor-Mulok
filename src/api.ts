@@ -1,49 +1,77 @@
-const AUTH_TOKEN_KEY = 'erapor_auth_token';
-
-function readStoredToken(): string | null {
+// Bersihkan token sesi lama dari localStorage jika sebelumnya pernah tersimpan
+if (typeof window !== 'undefined') {
   try {
-    return typeof window !== 'undefined' ? window.localStorage.getItem(AUTH_TOKEN_KEY) : null;
-  } catch {
-    return null;
-  }
-}
-
-let authToken: string | null = readStoredToken();
-
-export function setAuthToken(token: string | null): void {
-  authToken = token;
-  try {
-    if (typeof window !== 'undefined') {
-      if (token) {
-        window.localStorage.setItem(AUTH_TOKEN_KEY, token);
-      } else {
-        window.localStorage.removeItem(AUTH_TOKEN_KEY);
-      }
-    }
+    window.localStorage.removeItem('erapor_auth_token');
   } catch {
     // ignore storage errors
   }
 }
 
-export function getAuthToken(): string | null {
-  return authToken;
-}
+const DEFAULT_HEADERS: Record<string, string> = {
+  'X-Requested-With': 'erapor-spa',
+};
 
-export async function apiRequest<T>(
-  url: string,
-  options: RequestInit = {}
-): Promise<T> {
-  const headers = new Headers(options.headers || {});
-  if (authToken) {
-    headers.set('Authorization', `Bearer ${authToken}`);
+function buildHeaders(extra?: HeadersInit, isJson = false): Headers {
+  const headers = new Headers(extra || {});
+  for (const [k, v] of Object.entries(DEFAULT_HEADERS)) {
+    if (!headers.has(k)) headers.set(k, v);
   }
-  if (!(options.body instanceof FormData) && !headers.has('Content-Type')) {
+  if (isJson && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
+  return headers;
+}
+
+async function parseErrorMessage(res: Response, fallback: string): Promise<string> {
+  const text = await res.text().catch(() => '');
+  if (!text) return fallback;
+  try {
+    const parsed = JSON.parse(text) as { error?: unknown };
+    if (typeof parsed?.error === 'string' && parsed.error.trim()) {
+      return parsed.error;
+    }
+  } catch {
+    // ignore non-JSON body
+  }
+  return fallback;
+}
+
+function resolveDownloadFilename(res: Response, fallback: string): string {
+  const cd = res.headers.get('Content-Disposition') || '';
+  const utfMatch = cd.match(/filename\*=UTF-8''([^;]+)/i);
+  const plainMatch = cd.match(/filename="?([^";]+)"?/i);
+  if (utfMatch?.[1]) {
+    try {
+      return decodeURIComponent(utfMatch[1]);
+    } catch {
+      return utfMatch[1];
+    }
+  }
+  if (plainMatch?.[1]) return plainMatch[1];
+  return fallback;
+}
+
+function triggerBlobDownload(blob: Blob, filename: string): void {
+  const blobUrl = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = blobUrl;
+  link.download = filename;
+  link.style.display = 'none';
+  document.body.appendChild(link);
+  link.click();
+  setTimeout(() => {
+    link.remove();
+    URL.revokeObjectURL(blobUrl);
+  }, 10000);
+}
+
+export async function apiRequest<T>(url: string, options: RequestInit = {}): Promise<T> {
+  const isFormData = options.body instanceof FormData;
+  const headers = buildHeaders(options.headers, !isFormData);
 
   let res: Response;
   try {
-    res = await fetch(url, { ...options, headers });
+    res = await fetch(url, { ...options, headers, credentials: 'include' });
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Koneksi ke server terputus.';
     throw new Error(`Koneksi gagal (${msg}). Pastikan server aktif dan coba lagi.`);
@@ -71,136 +99,47 @@ export async function apiRequest<T>(
 }
 
 export async function downloadAuthenticatedPdf(fileId: string, filename: string, keep = false): Promise<void> {
-  const headers = new Headers();
-  if (authToken) {
-    headers.set('Authorization', `Bearer ${authToken}`);
-  }
   const url = `/api/pdf/download/${encodeURIComponent(fileId)}?name=${encodeURIComponent(filename)}${keep ? '&keep=1' : ''}`;
   let res: Response;
   try {
-    res = await fetch(url, { headers });
+    res = await fetch(url, { headers: buildHeaders(), credentials: 'include' });
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Koneksi terputus';
     throw new Error(`Gagal mengunduh PDF (${msg}). Silakan coba lagi atau gunakan tombol Cetak via Browser.`);
   }
-
   if (!res.ok) {
-    const text = await res.text().catch(() => '');
-    let errMsg = 'Gagal mengunduh file PDF.';
-    try {
-      const parsed = JSON.parse(text);
-      if (parsed?.error) errMsg = parsed.error;
-    } catch {
-      // ignore
-    }
-    throw new Error(errMsg);
+    throw new Error(await parseErrorMessage(res, 'Gagal mengunduh file PDF.'));
   }
-
-  const blob = await res.blob();
-  const blobUrl = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = blobUrl;
-  link.download = filename;
-  link.style.display = 'none';
-  document.body.appendChild(link);
-  link.click();
-  setTimeout(() => {
-    link.remove();
-    URL.revokeObjectURL(blobUrl);
-  }, 10000);
+  triggerBlobDownload(await res.blob(), filename);
 }
 
 export async function downloadAuthenticatedZip(fileId: string, filename: string): Promise<void> {
-  const headers = new Headers();
-  if (authToken) {
-    headers.set('Authorization', `Bearer ${authToken}`);
-  }
   const url = `/api/transkrip/download-zip/${encodeURIComponent(fileId)}?name=${encodeURIComponent(filename)}`;
   let res: Response;
   try {
-    res = await fetch(url, { headers });
+    res = await fetch(url, { headers: buildHeaders(), credentials: 'include' });
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Koneksi terputus';
     throw new Error(`Gagal mengunduh ZIP (${msg}). Silakan coba lagi.`);
   }
-
   if (!res.ok) {
-    const text = await res.text().catch(() => '');
-    let errMsg = 'Gagal mengunduh file ZIP.';
-    try {
-      const parsed = JSON.parse(text);
-      if (parsed?.error) errMsg = parsed.error;
-    } catch {
-      // ignore
-    }
-    throw new Error(errMsg);
+    throw new Error(await parseErrorMessage(res, 'Gagal mengunduh file ZIP.'));
   }
-
-  const blob = await res.blob();
-  const blobUrl = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = blobUrl;
-  link.download = filename;
-  link.style.display = 'none';
-  document.body.appendChild(link);
-  link.click();
-  setTimeout(() => {
-    link.remove();
-    URL.revokeObjectURL(blobUrl);
-  }, 10000);
+  triggerBlobDownload(await res.blob(), filename);
 }
 
 export async function downloadWithAuth(url: string, fallbackFilename: string): Promise<void> {
-  const headers = new Headers();
-  if (authToken) {
-    headers.set('Authorization', `Bearer ${authToken}`);
-  }
   let res: Response;
   try {
-    res = await fetch(url, { headers });
+    res = await fetch(url, { headers: buildHeaders(), credentials: 'include' });
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Koneksi terputus';
     throw new Error(`Gagal mengunduh file (${msg}).`);
   }
-
   if (!res.ok) {
-    const text = await res.text().catch(() => '');
-    let errMsg = `Gagal mengunduh file (${res.status}).`;
-    try {
-      const parsed = JSON.parse(text);
-      if (parsed?.error) errMsg = parsed.error;
-    } catch {
-      // ignore
-    }
-    throw new Error(errMsg);
+    throw new Error(await parseErrorMessage(res, `Gagal mengunduh file (${res.status}).`));
   }
-
-  let filename = fallbackFilename;
-  const cd = res.headers.get('Content-Disposition') || '';
-  const utfMatch = cd.match(/filename\*=UTF-8''([^;]+)/i);
-  const plainMatch = cd.match(/filename="?([^";]+)"?/i);
-  if (utfMatch?.[1]) {
-    try {
-      filename = decodeURIComponent(utfMatch[1]);
-    } catch {
-      filename = utfMatch[1];
-    }
-  } else if (plainMatch?.[1]) {
-    filename = plainMatch[1];
-  }
-
-  const blob = await res.blob();
-  const blobUrl = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = blobUrl;
-  link.download = filename;
-  link.style.display = 'none';
-  document.body.appendChild(link);
-  link.click();
-  setTimeout(() => {
-    link.remove();
-    URL.revokeObjectURL(blobUrl);
-  }, 10000);
+  triggerBlobDownload(await res.blob(), resolveDownloadFilename(res, fallbackFilename));
 }
 
 export async function uploadWithAuth<T>(
@@ -225,60 +164,20 @@ export async function postDownloadWithAuth(
   body: unknown,
   fallbackFilename: string
 ): Promise<void> {
-  const headers = new Headers();
-  if (authToken) {
-    headers.set('Authorization', `Bearer ${authToken}`);
-  }
-  headers.set('Content-Type', 'application/json');
-
   let res: Response;
   try {
     res = await fetch(url, {
       method: 'POST',
-      headers,
+      headers: buildHeaders(undefined, true),
+      credentials: 'include',
       body: JSON.stringify(body),
     });
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Koneksi terputus';
     throw new Error(`Gagal mengunduh file (${msg}).`);
   }
-
   if (!res.ok) {
-    const text = await res.text().catch(() => '');
-    let errMsg = `Gagal mengunduh file (${res.status}).`;
-    try {
-      const parsed = JSON.parse(text);
-      if (parsed?.error) errMsg = parsed.error;
-    } catch {
-      // ignore
-    }
-    throw new Error(errMsg);
+    throw new Error(await parseErrorMessage(res, `Gagal mengunduh file (${res.status}).`));
   }
-
-  let filename = fallbackFilename;
-  const cd = res.headers.get('Content-Disposition') || '';
-  const utfMatch = cd.match(/filename\*=UTF-8''([^;]+)/i);
-  const plainMatch = cd.match(/filename="?([^";]+)"?/i);
-  if (utfMatch?.[1]) {
-    try {
-      filename = decodeURIComponent(utfMatch[1]);
-    } catch {
-      filename = utfMatch[1];
-    }
-  } else if (plainMatch?.[1]) {
-    filename = plainMatch[1];
-  }
-
-  const blob = await res.blob();
-  const blobUrl = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = blobUrl;
-  link.download = filename;
-  link.style.display = 'none';
-  document.body.appendChild(link);
-  link.click();
-  setTimeout(() => {
-    link.remove();
-    URL.revokeObjectURL(blobUrl);
-  }, 10000);
+  triggerBlobDownload(await res.blob(), resolveDownloadFilename(res, fallbackFilename));
 }

@@ -350,9 +350,9 @@ export interface ISetting extends Document {
 
 const SettingSchema = new Schema<ISetting>(
   {
-    nama_sekolah: { type: String, default: 'SMP IBNU AQIL' },
+    nama_sekolah: { type: String, default: 'Sekolah' },
     alamat: { type: String, default: 'Jl. Lingkar Laladon No. 256, Laladon, Kec. Ciomas, Kab. Bogor, Jawa Barat 16610' },
-    npsn: { type: String, default: '20231072' },
+    npsn: { type: String, default: '' },
     status_akreditasi: { type: String, default: 'Terakreditasi A' },
     kontak: { type: String, default: '(0251) 8632104' },
     email_sekolah: { type: String, default: 'info@smpibnuaqil.sch.id' },
