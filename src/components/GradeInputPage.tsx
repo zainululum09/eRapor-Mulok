@@ -701,7 +701,7 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
             <input
               ref={excelInputRef}
               type="file"
-              accept=".xlsx,.xls"
+              accept=".xlsx,.csv"
               className="hidden"
               onChange={handleImportExcel}
             />

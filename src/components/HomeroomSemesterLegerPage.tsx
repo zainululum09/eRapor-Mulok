@@ -248,7 +248,7 @@ export const HomeroomSemesterLegerPage: React.FC<HomeroomSemesterLegerPageProps>
     } catch (err) {
       await reportError(
         'Gagal Membaca File Leger',
-        err instanceof Error ? err.message : 'Pastikan format file Excel (.xlsx/.xls) sesuai leger eRapor.'
+        err instanceof Error ? err.message : 'Pastikan format file Excel (.xlsx/.csv) sesuai leger eRapor.'
       );
     } finally {
       hideLoading();
@@ -449,7 +449,7 @@ export const HomeroomSemesterLegerPage: React.FC<HomeroomSemesterLegerPageProps>
             <input
               ref={fileInputRef}
               type="file"
-              accept=".xlsx,.xls"
+              accept=".xlsx,.csv"
               onChange={handleSelectFile}
               className="hidden"
             />
@@ -460,7 +460,7 @@ export const HomeroomSemesterLegerPage: React.FC<HomeroomSemesterLegerPageProps>
               className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg bg-[#0c4a36] text-white hover:bg-[#083828] disabled:opacity-50"
             >
               <Upload className="w-3.5 h-3.5" />
-              Pilih File Leger eRapor (.xlsx/.xls)
+              Pilih File Leger eRapor (.xlsx/.csv)
             </button>
           </div>
         </div>

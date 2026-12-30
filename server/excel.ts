@@ -8,8 +8,13 @@ export {
 } from './excel/coreTemplates.js';
 export {
   readWorkbookSafe,
+  sheetToRows,
+  sheetToGrid,
   matchStudentInList,
   parseOfficialEraporLeger,
+  type ParsedWorkbook,
+  type ParsedSheet,
+  type CellMergeRange,
 } from './excel/parsers.js';
 export {
   buildTranskripNomorIjazahTemplate,

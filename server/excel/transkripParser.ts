@@ -1,7 +1,12 @@
-import * as XLSX from 'xlsx';
 import type { IStudent, ITranskripSubject } from '../models.js';
 import { normalizeSheetCompare } from './styles.js';
-import { extractDetectedClassFromSheet, matchStudentInList, readWorkbookSafe } from './parsers.js';
+import {
+  type CellMergeRange,
+  extractDetectedClassFromSheet,
+  matchStudentInList,
+  readWorkbookSafe,
+  sheetToGrid,
+} from './parsers.js';
 
 function normalizeMapelKey(raw: string): string {
   return String(raw ?? '')
@@ -163,8 +168,9 @@ function matchColumnToTranskripSubjectDetailed(
   return undefined;
 }
 
-function analyzeTranskripLegerWorkbook(params: {
+async function analyzeTranskripLegerWorkbook(params: {
   buffer: Buffer;
+  filename?: string;
   students: IStudent[];
   subjects: ITranskripSubject[];
   preferredSheetName?: string;
@@ -172,7 +178,7 @@ function analyzeTranskripLegerWorkbook(params: {
   baseTaKelas9?: string;
   columnMappings?: Record<string, string>;
   collectEntries: boolean;
-}): {
+}): Promise<{
   detectedMode: TranskripUploadMode;
   detectedTahunAjaran: string;
   detectedSemester: 'Ganjil' | 'Genap' | '';
@@ -198,8 +204,8 @@ function analyzeTranskripLegerWorkbook(params: {
     transkrip_subject_id: string;
     nilai: number;
   }>;
-} {
-  const wb = readWorkbookSafe(params.buffer);
+}> {
+  const wb = await readWorkbookSafe(params.buffer, params.filename);
   if (wb.SheetNames.length === 0) {
     throw new Error('File Excel Leger tidak memiliki sheet.');
   }
@@ -293,11 +299,11 @@ function analyzeTranskripLegerWorkbook(params: {
   for (const sheetName of targetSheets) {
     const ws = wb.Sheets[sheetName];
     if (!ws) continue;
-    const grid = XLSX.utils.sheet_to_json<Array<unknown>>(ws, { header: 1, defval: '' });
+    const grid = sheetToGrid(ws);
     if (grid.length < 2) continue;
 
-    const merges: XLSX.Range[] = Array.isArray(ws['!merges']) ? (ws['!merges'] as XLSX.Range[]) : [];
-    const findMergeAt = (r: number, c: number): XLSX.Range | undefined =>
+    const merges: CellMergeRange[] = ws.merges || [];
+    const findMergeAt = (r: number, c: number): CellMergeRange | undefined =>
       merges.find((m) => r >= m.s.r && r <= m.e.r && c >= m.s.c && c <= m.e.c);
     const mergedTextAt = (r: number, c: number): string => {
       const m = findMergeAt(r, c);
@@ -749,14 +755,15 @@ function analyzeTranskripLegerWorkbook(params: {
   };
 }
 
-export function inspectTranskripLegerWorkbook(params: {
+export async function inspectTranskripLegerWorkbook(params: {
   buffer: Buffer;
+  filename?: string;
   students: IStudent[];
   subjects: ITranskripSubject[];
   preferredSheetName?: string;
   uploadMode?: 'auto' | TranskripUploadMode;
 }) {
-  const res = analyzeTranskripLegerWorkbook({
+  const res = await analyzeTranskripLegerWorkbook({
     ...params,
     collectEntries: false,
   });
@@ -776,8 +783,9 @@ export function inspectTranskripLegerWorkbook(params: {
   };
 }
 
-export function parseTranskripLegerWorkbook(params: {
+export async function parseTranskripLegerWorkbook(params: {
   buffer: Buffer;
+  filename?: string;
   students: IStudent[];
   subjects: ITranskripSubject[];
   preferredSheetName?: string;

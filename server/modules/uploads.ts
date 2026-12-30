@@ -7,10 +7,9 @@ import { UPLOADS_DIR } from '../pdf.js';
 const ALLOWED_IMAGE_EXT = new Set(['.png', '.jpg', '.jpeg', '.webp']);
 const ALLOWED_IMAGE_MIME = new Set(['image/png', 'image/jpeg', 'image/webp']);
 
-const ALLOWED_EXCEL_EXT = new Set(['.xlsx', '.xls', '.csv']);
+const ALLOWED_EXCEL_EXT = new Set(['.xlsx', '.csv']);
 const ALLOWED_EXCEL_MIME = new Set([
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-  'application/vnd.ms-excel',
   'text/csv',
   'text/plain',
   'application/csv',
@@ -53,10 +52,12 @@ export const uploadExcel = multer({
   limits: { fileSize: 5 * 1024 * 1024, files: 1 },
   fileFilter: (_req, file, cb) => {
     const ext = path.extname(file.originalname).toLowerCase();
-    if (ALLOWED_EXCEL_EXT.has(ext) && ALLOWED_EXCEL_MIME.has(file.mimetype)) {
+    if (ext === '.xls') {
+      cb(createUploadError('Format .xls lama (Excel 97–2003) tidak lagi didukung. Buka file di Excel/LibreOffice lalu Simpan Sebagai .xlsx.', 400));
+    } else if (ALLOWED_EXCEL_EXT.has(ext) && ALLOWED_EXCEL_MIME.has(file.mimetype)) {
       cb(null, true);
     } else {
-      cb(createUploadError('Format file harus Excel (.xlsx, .xls) atau CSV (.csv) maksimal 5MB.', 400));
+      cb(createUploadError('Format file harus Excel (.xlsx) atau CSV (.csv) maksimal 5MB.', 400));
     }
   },
 });
@@ -132,13 +133,8 @@ export function validateExcelUpload(req: Request, res: Response, next: NextFunct
       return;
     }
   } else if (ext === '.xls') {
-    const isOle2 = buf.length >= 8 && buf[0] === 0xd0 && buf[1] === 0xcf && buf[2] === 0x11 && buf[3] === 0xe0;
-    const isZip = buf[0] === 0x50 && buf[1] === 0x4b;
-    const isXmlOrHtml = buf.subarray(0, 64).toString('utf8').trimStart().startsWith('<');
-    if (!isOle2 && !isZip && !isXmlOrHtml) {
-      res.status(400).json({ error: 'Isi file bukan dokumen Excel (.xls) yang valid.' });
-      return;
-    }
+    res.status(400).json({ error: 'Format .xls lama (Excel 97–2003) tidak lagi didukung. Buka file di Excel/LibreOffice lalu Simpan Sebagai .xlsx.' });
+    return;
   } else if (ext === '.csv') {
     const sample = buf.subarray(0, Math.min(buf.length, 4096));
     if (sample.includes(0x00)) {

@@ -1,5 +1,4 @@
 import mongoose from 'mongoose';
-import * as XLSX from 'xlsx';
 import type { Router, Request, Response } from 'express';
 import { appConfig } from '../config.js';
 import { AuthenticatedRequest, requireAuth } from '../auth.js';
@@ -40,6 +39,7 @@ import {
   normalizeSheetCompare,
   parseOfficialEraporLeger,
   readWorkbookSafe,
+  sheetToRows,
 } from '../excel.js';
 import { generateLegerPdfFile } from '../pdf.js';
 import {
@@ -876,7 +876,7 @@ Aturan WAJIB:
           }
         }
 
-        const wb = readWorkbookSafe(req.file.buffer);
+        const wb = await readWorkbookSafe(req.file.buffer, req.file.originalname);
         let importedCount = 0;
         const classesProcessed: string[] = [];
         const skippedSheets: string[] = [];
@@ -898,7 +898,7 @@ Aturan WAJIB:
           const hasSubMapel = activeSubMapel.length > 0;
 
           const ws = wb.Sheets[sheetName];
-          const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(ws, { defval: '' });
+          const rows = sheetToRows(ws);
           const classStudents = await Student.find({ kelas_id: matchedClass._id, is_active: true });
           classesProcessed.push(matchedClass.nama_kelas);
 
@@ -1065,13 +1065,13 @@ Aturan WAJIB:
           return;
         }
 
-        const wb = readWorkbookSafe(req.file.buffer);
+        const wb = await readWorkbookSafe(req.file.buffer, req.file.originalname);
         const firstSheet = wb.SheetNames.find((n) => normalizeSheetCompare(n) !== 'petunjuk pengisian') || wb.SheetNames[0];
         if (!firstSheet) {
           res.status(400).json({ error: 'File Excel tidak memiliki sheet.' });
           return;
         }
-        const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(wb.Sheets[firstSheet], { defval: '' });
+        const rows = sheetToRows(wb.Sheets[firstSheet]);
         const students = await Student.find({ kelas_id, is_active: true });
 
         let importedCount = 0;
@@ -1246,7 +1246,7 @@ Aturan WAJIB:
           ClassModel.findById(kelas_id),
           Student.find({ kelas_id, is_active: true }).sort({ nama: 1 }),
         ]);
-        const parsed = parseOfficialEraporLeger(req.file.buffer, students, kelas?.nama_kelas);
+        const parsed = await parseOfficialEraporLeger(req.file.buffer, students, kelas?.nama_kelas, req.file.originalname);
         res.json(parsed);
       } catch (err) {
         res.status(400).json({ error: err instanceof Error ? err.message : 'Gagal membaca file Leger eRapor resmi.' });

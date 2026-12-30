@@ -79,7 +79,7 @@ export const KehadiranTab: React.FC<{ c: HomeroomController }> = ({ c }) => {
               <input
                 ref={attExcelInputRef}
                 type="file"
-                accept=".xlsx,.xls"
+                accept=".xlsx,.csv"
                 className="hidden"
                 onChange={handleImportAttendanceExcel}
               />

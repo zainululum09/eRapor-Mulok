@@ -262,7 +262,7 @@ export const EkskulNilaiSection: React.FC<{ onNotify: (m: string, e?: boolean) =
           <input
             ref={excelInputRef}
             type="file"
-            accept=".xlsx,.xls"
+            accept=".xlsx,.csv"
             className="hidden"
             onChange={handleImportExcel}
           />

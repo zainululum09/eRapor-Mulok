@@ -1,4 +1,3 @@
-import * as XLSX from 'xlsx';
 import type { Router, Request, Response } from 'express';
 import { AuthenticatedRequest, requireAuth, requireRoles } from '../auth.js';
 import {
@@ -23,6 +22,7 @@ import {
   matchStudentInList,
   normalizeSheetCompare,
   readWorkbookSafe,
+  sheetToRows,
 } from '../excel.js';
 import { ekskulPredicateLabel, trimTextMax } from '../utils.js';
 import { canManageHomeroomClass } from './helpers.js';
@@ -434,13 +434,13 @@ Aturan WAJIB:
           return;
         }
 
-        const wb = readWorkbookSafe(req.file.buffer);
+        const wb = await readWorkbookSafe(req.file.buffer, req.file.originalname);
         const firstSheet = wb.SheetNames.find((n) => normalizeSheetCompare(n) !== 'petunjuk pengisian') || wb.SheetNames[0];
         if (!firstSheet) {
           res.status(400).json({ error: 'File Excel tidak memiliki sheet.' });
           return;
         }
-        const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(wb.Sheets[firstSheet], { defval: '' });
+        const rows = sheetToRows(wb.Sheets[firstSheet]);
 
         const studentFilter: Record<string, unknown> = { is_active: true };
         if (kelas_id) studentFilter.kelas_id = kelas_id;

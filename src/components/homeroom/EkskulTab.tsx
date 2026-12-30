@@ -93,7 +93,7 @@ export const EkskulTab: React.FC<{ c: HomeroomController }> = ({ c }) => {
                   <input
                     ref={ekskulExcelInputRef}
                     type="file"
-                    accept=".xlsx,.xls"
+                    accept=".xlsx,.csv"
                     className="hidden"
                     onChange={handleImportEkskulExcel}
                   />

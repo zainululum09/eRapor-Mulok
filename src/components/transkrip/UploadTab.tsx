@@ -223,7 +223,7 @@ export const UploadTab: React.FC<{ c: TranskripController }> = ({ c }) => {
                     <input
                       ref={legerFileInputRef}
                       type="file"
-                      accept=".xlsx,.xls"
+                      accept=".xlsx,.csv"
                       className="hidden"
                       onChange={(e) => {
                         const file = e.target.files?.[0];

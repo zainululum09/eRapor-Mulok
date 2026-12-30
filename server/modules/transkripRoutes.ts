@@ -1,7 +1,6 @@
 import fs from "fs";
 import path from "path";
 import mongoose from "mongoose";
-import * as XLSX from "xlsx";
 import { Router, type Request, type Response } from "express";
 import { appConfig } from "../config.js";
 import {
@@ -34,6 +33,7 @@ import {
   matchStudentInList,
   parseTranskripLegerWorkbook,
   readWorkbookSafe,
+  sheetToRows,
   type TranskripUploadMode,
 } from "../excel.js";
 import {
@@ -553,13 +553,13 @@ export function registerTranskripRoutes(router: Router): void {
         const kelas9Ids = kelas9List.map((k) => k._id);
         const students = await Student.find({ is_active: true, kelas_id: { $in: kelas9Ids } });
 
-        const wb = readWorkbookSafe(req.file.buffer);
+        const wb = await readWorkbookSafe(req.file.buffer, req.file.originalname);
         const targetSheet =
           wb.SheetNames.find((n) => n.toLowerCase().includes('ijazah') || n.toLowerCase().includes('data')) ||
           wb.SheetNames.find((n) => !['panduan', 'petunjuk', 'info'].includes(n.toLowerCase())) ||
           wb.SheetNames[0];
         const ws = wb.Sheets[targetSheet];
-        const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(ws, { defval: '' });
+        const rows = sheetToRows(ws);
 
         let updatedCount = 0;
         let unmatchedCount = 0;
@@ -757,8 +757,9 @@ export function registerTranskripRoutes(router: Router): void {
           TranskripSubject.find({ is_active: true }).sort({ urutan: 1, nama_mapel: 1 }),
         ]);
 
-        const inspection = inspectTranskripLegerWorkbook({
+        const inspection = await inspectTranskripLegerWorkbook({
           buffer: req.file.buffer,
+          filename: req.file.originalname,
           students,
           subjects,
           preferredSheetName,
@@ -830,8 +831,9 @@ export function registerTranskripRoutes(router: Router): void {
         ]);
 
         const effectiveBaseTa = baseTaKelas9 || inputTa;
-        const parsed = parseTranskripLegerWorkbook({
+        const parsed = await parseTranskripLegerWorkbook({
           buffer: req.file.buffer,
+          filename: req.file.originalname,
           students,
           subjects,
           preferredSheetName,

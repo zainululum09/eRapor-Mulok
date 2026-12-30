@@ -102,8 +102,9 @@ export function registerHomeroomLegerRoutes(router: Router): void {
         }
 
         const preferredSheetName = String(req.body?.sheet_name || '').trim() || undefined;
-        const inspection = inspectTranskripLegerWorkbook({
+        const inspection = await inspectTranskripLegerWorkbook({
           buffer: req.file.buffer,
+          filename: req.file.originalname,
           students,
           subjects,
           preferredSheetName,
@@ -192,8 +193,9 @@ export function registerHomeroomLegerRoutes(router: Router): void {
         }
 
         const preferredSheetName = String(req.body?.sheet_name || '').trim() || undefined;
-        const parsed = parseTranskripLegerWorkbook({
+        const parsed = await parseTranskripLegerWorkbook({
           buffer: req.file.buffer,
+          filename: req.file.originalname,
           students,
           subjects,
           preferredSheetName,

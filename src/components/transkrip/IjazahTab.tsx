@@ -87,7 +87,7 @@ export const IjazahTab: React.FC<{ c: TranskripController }> = ({ c }) => {
                   <input
                     ref={ijazahFileInputRef}
                     type="file"
-                    accept=".xlsx,.xls"
+                    accept=".xlsx,.csv"
                     className="hidden"
                     onChange={(e) => {
                       const file = e.target.files?.[0];
