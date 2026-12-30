@@ -53,7 +53,7 @@ import {
   hitungPredikat,
   trimTextMax,
 } from '../utils.js';
-import { canManageHomeroomClass, ensureDefaultTranskripSubjects } from './helpers.js';
+import { canManageHomeroomClass, ensureActiveAsasPeriod, ensureDefaultTranskripSubjects } from './helpers.js';
 import { attendanceBulkSchema, notesBulkSchema, validateBody } from '../middleware/validate.js';
 import { uploadExcel, validateExcelUpload } from './uploads.js';
 
@@ -1233,9 +1233,10 @@ Aturan WAJIB:
     validateExcelUpload,
     async (req: AuthenticatedRequest, res: Response) => {
       try {
+        if (!(await ensureActiveAsasPeriod(res))) return;
         const kelas_id = String(req.body?.kelas_id || '');
         if (!kelas_id || !req.file) {
-          res.status(400).json({ error: 'File Leger eRapor resmi (.xlsx/.xls) dan kelas_id wajib disediakan.' });
+          res.status(400).json({ error: 'File Leger eRapor resmi (.xlsx/.csv) dan kelas_id wajib disediakan.' });
           return;
         }
         if (!canManageHomeroomClass(req.user, kelas_id)) {

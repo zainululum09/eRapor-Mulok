@@ -45,6 +45,7 @@ import {
 import {
   computeTranskripRecapData,
   deduplicateTranskripSubjects,
+  ensureActiveAsasPeriod,
   ensureDefaultTranskripSubjects,
   isTranskripSubjectForKelas9,
 } from "./helpers.js";
@@ -742,9 +743,10 @@ export function registerTranskripRoutes(router: Router): void {
     validateExcelUpload,
     async (req: AuthenticatedRequest, res: Response) => {
       try {
+        if (!(await ensureActiveAsasPeriod(res))) return;
         await ensureDefaultTranskripSubjects();
         if (!req.file) {
-          res.status(400).json({ error: 'File Excel leger (.xlsx/.xls) wajib diunggah.' });
+          res.status(400).json({ error: 'File Excel leger (.xlsx/.csv) wajib diunggah.' });
           return;
         }
         const preferredSheetName = String(req.body?.sheet_name || '').trim() || undefined;
@@ -788,9 +790,10 @@ export function registerTranskripRoutes(router: Router): void {
     validateExcelUpload,
     async (req: AuthenticatedRequest, res: Response) => {
       try {
+        if (!(await ensureActiveAsasPeriod(res))) return;
         await ensureDefaultTranskripSubjects();
         if (!req.file) {
-          res.status(400).json({ error: 'File Excel leger (.xlsx/.xls) wajib diunggah.' });
+          res.status(400).json({ error: 'File Excel leger (.xlsx/.csv) wajib diunggah.' });
           return;
         }
         const rawMode = String(req.body?.upload_mode || 'auto').trim();

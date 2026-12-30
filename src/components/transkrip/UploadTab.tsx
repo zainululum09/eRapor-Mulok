@@ -81,6 +81,8 @@ export const UploadTab: React.FC<{ c: TranskripController }> = ({ c }) => {
     user,
   } = c;
 
+  const isAsasActive = meta?.activePeriod?.type === 'ASAS';
+
   return (
     <>
       {activeTab === 'upload' && (
@@ -218,7 +220,7 @@ export const UploadTab: React.FC<{ c: TranskripController }> = ({ c }) => {
                   <FileSpreadsheet className="w-3.5 h-3.5" />
                   Template 6 Semester
                 </button>
-                {canEditData && (
+                {canEditData && isAsasActive && (
                   <>
                     <input
                       ref={legerFileInputRef}

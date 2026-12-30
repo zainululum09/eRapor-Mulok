@@ -17,6 +17,16 @@ interface GuideStep {
   tip?: string;
 }
 
+interface PeriodTaskGuide {
+  astsTitle: string;
+  astsSubtitle: string;
+  astsTasks: Array<{ menu: string; task: string; howTo: string }>;
+  asasTitle: string;
+  asasSubtitle: string;
+  asasTasks: Array<{ menu: string; task: string; howTo: string }>;
+  note?: string;
+}
+
 interface RoleGuideConfig {
   role: 'admin' | 'kurikulum' | 'wali_kelas' | 'guru' | 'koordinator_ekskul';
   filename: string;
@@ -25,6 +35,7 @@ interface RoleGuideConfig {
   username: string;
   summary: string;
   responsibilities: string[];
+  periodGuide?: PeriodTaskGuide;
   steps: GuideStep[];
 }
 
@@ -213,78 +224,168 @@ const ROLE_GUIDES: RoleGuideConfig[] = [
     role: 'wali_kelas',
     filename: 'Panduan_eRapor_Wali_Kelas.pdf',
     roleTitle: 'Wali Kelas',
-    subtitle: 'Panduan Kehadiran, Catatan Wali Kelas, Rekap Nilai & Cetak Rapor PDF',
+    subtitle: 'Panduan Kerja ASTS & ASAT: Kehadiran, Ekskul, Catatan, Leger & Cetak Rapor',
     username: 'agamabdilahsaputra',
     summary:
-      'Panduan ini memandu Wali Kelas dalam menyelesaikan administrasi perwalian kelas mulai dari pengisian kehadiran murid, pemberian catatan wali kelas, peninjauan rekap nilai (leger), hingga pencetakan rapor STS dan Mulok dalam format PDF siap bagi.',
+      'Panduan ini memandu Wali Kelas dalam menyelesaikan seluruh tugas perwalian kelas pada periode ASTS (Sumatif Tengah Semester / periode STS) maupun ASAT/ASAS (Akhir Semester / periode ASAS). Seluruh menu ditampilkan otomatis sesuai periode aktif agar alur kerja lebih fokus dan minim kesalahan.',
     responsibilities: [
-      'Mengisi rekap ketidakhadiran murid (Sakit, Izin, Tanpa Keterangan) per periode.',
-      'Menyusun catatan perkembangan siswa (manual atau berbantuan saran draf otomatis).',
-      'Meninjau dan mengunduh rekap/leger nilai kelas dalam format Excel maupun PDF.',
-      'Mencetak rapor PDF per murid atau seluruh kelas sekaligus.',
-      'Melengkapi tanda tangan digital pada menu Profil & Tanda Tangan.',
+      'Mengisi rekap ketidakhadiran murid (Sakit, Izin, Tanpa Keterangan) pada periode ASTS maupun ASAT/ASAS.',
+      'Menyusun catatan wali kelas yang membangun untuk setiap murid pada kedua periode.',
+      'Khusus ASAT/ASAS: memverifikasi/mengisi Ekstrakurikuler kelas dan mengunggah Leger eRapor Resmi (.xlsx/.csv).',
+      'Memantau kelengkapan nilai guru mapel melalui menu Rekap Nilai Kelas (dan Leger Gabungan otomatis saat ASAT/ASAS).',
+      'Mencetak rapor PDF (STS atau Mulok) serta melengkapi tanda tangan digital di Profil & Tanda Tangan.',
     ],
+    periodGuide: {
+      astsTitle: 'Tugas Saat ASTS (Periode STS)',
+      astsSubtitle: 'Fokus penyelesaian Rapor Tengah Semester (STS)',
+      astsTasks: [
+        {
+          menu: 'Input Nilai STS (jika mengajar)',
+          task: 'Mengisi nilai STS untuk mapel yang Anda ampu.',
+          howTo: 'Buka Penilaian → Input Nilai STS, pilih kelas & mapel, isi nilai 0–100 atau unggah template .xlsx/.csv, lalu klik Simpan Nilai.',
+        },
+        {
+          menu: 'Kehadiran Murid',
+          task: 'Mendata Sakit (S), Izin (I), dan Tanpa Keterangan (A).',
+          howTo: 'Buka Pengelolaan Kelas → Kehadiran Murid, isi langsung di tabel atau gunakan template .xlsx/.csv, lalu klik Simpan Kehadiran.',
+        },
+        {
+          menu: 'Catatan Wali Kelas',
+          task: 'Menulis catatan motivasi & perkembangan tiap murid.',
+          howTo: 'Buka Pengelolaan Kelas → Catatan Wali Kelas, ketik manual atau gunakan saran draf otomatis, sesuaikan bahasanya, lalu klik Simpan Catatan.',
+        },
+        {
+          menu: 'Rekap Nilai Kelas',
+          task: 'Memastikan seluruh nilai mapel kelas sudah lengkap.',
+          howTo: 'Buka Pengelolaan Kelas → Rekap Nilai Kelas, periksa kolom kosong, lalu unduh Excel atau cetak PDF bila diperlukan.',
+        },
+        {
+          menu: 'Cetak Rapor (STS)',
+          task: 'Mencetak dan mengunduh rapor STS siswa.',
+          howTo: 'Buka Pengelolaan Kelas → Cetak Rapor, atur margin kertas, lalu buat dan unduh PDF per murid atau satu kelas sekaligus.',
+        },
+      ],
+      asasTitle: 'Tugas Saat ASAT / ASAS (Periode ASAS)',
+      asasSubtitle: 'Fokus Rapor Mulok, Ekstrakurikuler & Leger eRapor',
+      asasTasks: [
+        {
+          menu: 'Input Nilai Mulok (jika mengampu)',
+          task: 'Mengisi nilai Muatan Lokal kelas yang diampu.',
+          howTo: 'Buka Penilaian → Input Nilai Mulok, pilih kelas, mapel Mulok & sub-mapel (bila ada), isi/import .xlsx/.csv, lalu klik Simpan Nilai.',
+        },
+        {
+          menu: 'Ekstrakurikuler',
+          task: 'Melengkapi predikat & deskripsi ekskul murid perwalian.',
+          howTo: 'Buka Pengelolaan Kelas → Ekstrakurikuler, pilih kegiatan & predikat (A/B/C/D) atau impor .xlsx/.csv, lalu simpan.',
+        },
+        {
+          menu: 'Leger & Rekap Semester',
+          task: 'Mengunggah Leger eRapor Resmi semester aktif.',
+          howTo: 'Buka Pengelolaan Kelas → Leger & Rekap Semester, klik Upload pada kartu Upload Leger eRapor Resmi (.xlsx/.csv), cocokkan kolom mapel, lalu konfirmasi simpan.',
+        },
+        {
+          menu: 'Kehadiran & Catatan Wali Kelas',
+          task: 'Memperbarui rekap absensi dan catatan akhir semester.',
+          howTo: 'Isi ulang data periode ASAS pada menu Kehadiran Murid dan Catatan Wali Kelas, lalu klik tombol Simpan.',
+        },
+        {
+          menu: 'Rekap Nilai Kelas & Cetak Rapor',
+          task: 'Cek Leger Gabungan otomatis dan cetak Rapor Mulok.',
+          howTo: 'Periksa tab Leger Gabungan (otomatis menarik nilai eRapor tersimpan), lalu cetak Rapor Mulok di menu Cetak Rapor.',
+        },
+      ],
+      note: 'Selama periode ASTS/STS, menu Ekstrakurikuler dan kartu Upload Leger eRapor Resmi disembunyikan secara otomatis. Pada menu Leger & Rekap Semester saat ASTS, Anda tetap dapat melihat dan mengunduh arsip rekap semester yang sudah tersimpan.',
+    },
     steps: [
       {
-        title: 'Beranda Wali Kelas',
+        title: 'Beranda & Memahami Periode Aktif',
         pageId: 'beranda',
-        caption: 'Dashboard Wali Kelas dengan akses cepat ke menu Pengajaran dan Perwalian Kelas.',
+        caption: 'Dashboard Wali Kelas menampilkan periode aktif di kanan atas serta menu Pengelolaan Kelas sesuai periode.',
         instructions: [
-          'Masuk menggunakan akun Wali Kelas yang telah ditentukan oleh Kurikulum/Admin.',
-          'Perhatikan menu Perwalian Kelas di sidebar: Kehadiran Murid, Catatan Wali Kelas, Rekap Nilai Kelas, dan Cetak Rapor.',
-          'Pada periode ASAS, menu Ekstrakurikuler juga otomatis muncul pada kelompok Perwalian Kelas.',
+          'Masuk menggunakan akun Wali Kelas yang diberikan Admin/Kurikulum.',
+          'Selalu periksa label periode aktif (STS untuk ASTS atau ASAS untuk ASAT/Akhir Semester) di bagian atas layar sebelum mulai mengisi data.',
+          'Kelompok menu Pengelolaan Kelas berisi: Kehadiran Murid, Catatan Wali Kelas, Rekap Nilai Kelas, Leger & Rekap Semester, dan Cetak Rapor. Menu Ekstrakurikuler hanya muncul saat periode ASAS/ASAT aktif.',
         ],
       },
       {
-        title: 'Input Kehadiran Murid',
+        title: 'Input Kehadiran Murid (ASTS & ASAT)',
         pageId: 'kehadiran',
-        caption: 'Formulir pengisian Sakit, Izin, dan Tanpa Keterangan per murid.',
+        caption: 'Formulir pengisian Sakit (S), Izin (I), dan Tanpa Keterangan (A) per murid.',
         instructions: [
-          'Pilih kelas binaan dan pastikan periode aktif sudah benar.',
-          'Isi jumlah hari Sakit (S), Izin (I), dan Tanpa Keterangan (A) pada masing-masing baris murid.',
-          'Tersedia fitur Unduh Template & Unggah Excel apabila Anda ingin mengisi kehadiran secara massal di spreadsheet.',
-          'Klik Simpan Kehadiran sebelum meninggalkan halaman.',
+          'Buka Pengelolaan Kelas → Kehadiran Murid, lalu pastikan kelas binaan dan periode aktif sudah sesuai.',
+          'Masukkan jumlah hari Sakit, Izin, dan Tanpa Keterangan pada masing-masing baris murid.',
+          'Untuk pengisian massal, gunakan tombol unduh template, lengkapi di spreadsheet (.xlsx atau .csv), lalu unggah kembali.',
+          'Klik Simpan Kehadiran sebelum berpindah ke menu lain.',
         ],
       },
       {
-        title: 'Catatan Wali Kelas',
+        title: 'Ekstrakurikuler Kelas (Khusus ASAT/ASAS)',
+        pageId: 'ekskul-wali',
+        requiresAsas: true,
+        caption: 'Halaman pengelolaan dan verifikasi nilai ekstrakurikuler siswa khusus pada periode ASAS/ASAT.',
+        instructions: [
+          'Menu ini tampil otomatis hanya ketika Admin/Kurikulum mengaktifkan periode ASAS/ASAT.',
+          'Pilih kegiatan ekstrakurikuler murid, tetapkan predikat (A/B/C/D), dan pastikan deskripsi sesuai.',
+          'Tersedia juga fitur unduh template dan unggah file .xlsx/.csv untuk pembaruan cepat.',
+          'Klik Simpan agar nilai ekskul masuk ke laporan kelas.',
+        ],
+        tip: 'Jika nilai ekskul sudah diinput oleh Koordinator Ekskul, cukup periksa kesesuaian nama kegiatan dan predikatnya.',
+      },
+      {
+        title: 'Catatan Wali Kelas (ASTS & ASAT)',
         pageId: 'catatan-wali',
-        caption: 'Halaman pengelolaan catatan motivasi dan perkembangan murid per periode.',
+        caption: 'Halaman penyusunan catatan motivasi dan perkembangan murid per periode.',
         instructions: [
-          'Tuliskan catatan singkat yang membangun dan personal untuk setiap murid.',
-          'Jika diperlukan, gunakan tombol saran otomatis untuk membuat draf catatan yang kemudian dapat Anda sesuaikan kembali.',
-          'Klik Simpan Catatan agar tampil pada bagian catatan rapor PDF.',
+          'Buka Pengelolaan Kelas → Catatan Wali Kelas dan pastikan periode aktif benar.',
+          'Tuliskan catatan singkat yang positif dan membangun untuk setiap murid.',
+          'Gunakan tombol saran draf otomatis jika ingin mempercepat penyusunan, lalu sunting agar sesuai kondisi masing-masing murid.',
+          'Klik Simpan Catatan agar tampil pada lembar rapor PDF.',
         ],
       },
       {
-        title: 'Rekap Nilai Kelas (Leger)',
+        title: 'Rekap Nilai Kelas & Leger Gabungan',
         pageId: 'rekap-nilai',
-        caption: 'Tabel rekap seluruh nilai mata pelajaran, jumlah, rata-rata (dibulatkan ke atas), dan peringkat.',
+        caption: 'Tabel pantauan seluruh nilai mapel, jumlah, rata-rata (dibulatkan ke atas), dan peringkat kelas.',
         instructions: [
-          'Gunakan halaman ini untuk memverifikasi kelengkapan nilai dari seluruh guru pengampu.',
-          'Perhatikan bahwa nilai rata-rata dan nilai akhir otomatis dibulatkan ke atas tanpa angka desimal.',
-          'Klik Unduh Excel atau Cetak Leger PDF untuk dokumentasi arsip kelas.',
+          'Buka Pengelolaan Kelas → Rekap Nilai Kelas untuk mengecek kelengkapan nilai dari seluruh guru pengampu.',
+          'Saat ASTS/STS, verifikasi tidak ada mapel wajib yang masih kosong sebelum rapor dicetak.',
+          'Saat ASAT/ASAS, Leger Gabungan akan otomatis menggabungkan nilai eRapor resmi yang sudah tersimpan tanpa input ulang.',
+          'Gunakan tombol Unduh Excel atau Cetak Leger PDF untuk arsip perwalian kelas.',
         ],
       },
       {
-        title: 'Cetak Rapor PDF',
-        pageId: 'cetak-pdf',
-        caption: 'Halaman pengaturan margin kertas, pemilihan jenis rapor (STS/Mulok), dan unduh PDF per siswa atau massal.',
+        title: 'Leger & Rekap Semester (Upload Khusus ASAT/ASAS)',
+        pageId: 'leger-semester',
+        requiresAsas: true,
+        caption: 'Kartu Upload Leger eRapor Resmi tampil hanya saat periode ASAS/ASAT aktif; di luar itu hanya rekap & unduh Excel.',
         instructions: [
-          'Atur margin PDF (atas, kanan, bawah, kiri dalam mm) sesuai ukuran kertas yang digunakan.',
-          'Klik tombol Generate/Buat PDF untuk membuat berkas rapor per murid atau seluruh kelas sekaligus.',
-          'Unduh rapor per siswa atau arsip cetak menggunakan tombol Unduh yang tersedia pada tabel.',
+          'Buka Pengelolaan Kelas → Leger & Rekap Semester dan pilih kelas perwalian Anda.',
+          'Saat periode ASAS/ASAT aktif, kartu Upload Leger eRapor Resmi — Semester Aktif akan muncul. Siapkan file leger resmi berformat .xlsx atau .csv (format lama .xls wajib disimpan ulang menjadi .xlsx terlebih dahulu).',
+          'Klik tombol unggah file (isi nama sheet jika diperlukan), periksa hasil pemetaan kolom mapel pada jendela pratinjau, lalu simpan.',
+          'Baris murid dari kelas lain pada file Excel akan diabaikan otomatis sehingga aman untuk kelas perwalian Anda.',
+          'Saat periode ASTS/STS, kartu unggah disembunyikan sepenuhnya — Anda tetap dapat melihat dan mengunduh rekap lintas semester yang sudah tersimpan.',
+        ],
+        tip: 'Gunakan format .xlsx atau .csv agar seluruh kolom dan angka 0 di depan NISN/NIS terbaca utuh tanpa terpotong.',
+      },
+      {
+        title: 'Cetak Rapor PDF (STS & Mulok)',
+        pageId: 'cetak-pdf',
+        caption: 'Pengaturan margin kertas serta pembuatan dan pengunduhan rapor PDF per murid atau massal.',
+        instructions: [
+          'Buka Pengelolaan Kelas → Cetak Rapor dan sesuaikan margin PDF (atas, kanan, bawah, kiri dalam mm).',
+          'Pilih buat/generate rapor per murid atau seluruh kelas sekaligus sesuai periode aktif (STS saat ASTS, Mulok saat ASAT/ASAS).',
+          'Unduh berkas PDF hasil cetak dan periksa kembali ejaan nama, nilai, kehadiran, catatan, dan tanda tangan.',
         ],
         tip: 'Pastikan Tanda Tangan Wali Kelas sudah diunggah di menu Profil & Tanda Tangan sebelum mencetak rapor final.',
       },
       {
         title: 'Profil & Tanda Tangan Digital',
         pageId: 'profil',
-        caption: 'Halaman pembaruan identitas, ganti kata sandi, dan unggah tanda tangan transparan.',
+        caption: 'Pembaruan data identitas, penggantian kata sandi, dan unggah tanda tangan transparan.',
         instructions: [
-          'Periksa nama lengkap, gelar, NIP/NUPTK Anda agar tercetak akurat pada lembar pengesahan rapor.',
-          'Unggah gambar tanda tangan berlatar belakang putih bersih—sistem otomatis menjadikannya PNG transparan.',
-          'Ganti kata sandi default menjadi kata sandi pribadi demi keamanan akun Anda.',
+          'Buka Akun → Profil & Tanda Tangan untuk memastikan nama lengkap, gelar, serta NIP/NUPTK Anda sudah benar.',
+          'Unggah foto tanda tangan berlatar putih polos (PNG/JPG/WEBP); sistem otomatis membersihkannya menjadi PNG transparan.',
+          'Ganti kata sandi default menjadi kata sandi pribadi demi keamanan akun.',
         ],
       },
     ],
@@ -293,56 +394,102 @@ const ROLE_GUIDES: RoleGuideConfig[] = [
     role: 'guru',
     filename: 'Panduan_eRapor_Guru_Pengampu.pdf',
     roleTitle: 'Guru Pengampu',
-    subtitle: 'Panduan Input Nilai STS, Nilai Mulok & Pengelolaan Profil Guru',
+    subtitle: 'Panduan Kerja ASTS & ASAT: Input Nilai STS, Input Nilai Mulok & Profil Guru',
     username: 'nurulhidayah',
     summary:
-      'Panduan ringkas ini membantu Guru Pengampu dalam menginput, mengimpor dari Excel, memvalidasi pembulatan nilai, dan menyimpan nilai STS maupun Muatan Lokal (Mulok) untuk setiap kelas yang diampu.',
+      'Panduan praktis ini menjelaskan tugas yang wajib diselesaikan Guru Pengampu pada periode ASTS (periode STS) dan ASAT/ASAS (periode ASAS), termasuk cara mengisi nilai manual maupun impor spreadsheet (.xlsx/.csv), memeriksa predikat/capaian kompetensi, hingga memperbarui profil akun.',
     responsibilities: [
-      'Memastikan seluruh kelas dan mata pelajaran yang diampu sudah muncul di menu Pengajaran.',
-      'Mengisi nilai STS (pada periode STS) dan nilai Mulok (pada periode ASAS) secara akurat.',
-      'Menggunakan fitur Unduh Template & Unggah Excel bila mengolah nilai secara offline.',
-      'Memperbarui profil, gelar, dan kata sandi akun pada menu Profil & Tanda Tangan.',
+      'Memastikan seluruh kelas dan mata pelajaran yang diampu tampil pada kelompok menu Penilaian.',
+      'Pada ASTS (periode STS): menyelesaikan input nilai STS seluruh kelas dan mapel yang diampu hingga tersimpan.',
+      'Pada ASAT/ASAS (periode ASAS): menyelesaikan input nilai Muatan Lokal (Mulok) bagi guru pengampu Mulok.',
+      'Memastikan tidak ada nilai kosong dan seluruh perubahan telah disimpan sebelum batas akhir pengisian.',
+      'Memperbarui kata sandi default dan memeriksa nama/gelar pada menu Profil & Tanda Tangan.',
     ],
+    periodGuide: {
+      astsTitle: 'Tugas Saat ASTS (Periode STS)',
+      astsSubtitle: 'Wajib bagi seluruh Guru Pengampu mapel STS',
+      astsTasks: [
+        {
+          menu: 'Cek Periode & Daftar Kelas',
+          task: 'Pastikan periode aktif adalah STS dan penugasan kelas lengkap.',
+          howTo: 'Lihat badge periode di kanan atas header. Jika ada kelas/mapel yang belum muncul, hubungi Admin/Kurikulum.',
+        },
+        {
+          menu: 'Input Nilai STS',
+          task: 'Mengisi nilai angka 0–100 untuk semua murid di tiap kelas ajar.',
+          howTo: 'Buka Penilaian → Input Nilai STS, pilih Kelas & Mapel, ketik nilai langsung atau unduh template & unggah file .xlsx/.csv.',
+        },
+        {
+          menu: 'Verifikasi & Simpan Nilai',
+          task: 'Memastikan Terbilang, Predikat & Capaian sudah tepat lalu simpan.',
+          howTo: 'Periksa baris siswa yang masih kosong, pastikan nilai desimal sudah dibulatkan ke atas otomatis, lalu klik Simpan Nilai.',
+        },
+      ],
+      asasTitle: 'Tugas Saat ASAT / ASAS (Periode ASAS)',
+      asasSubtitle: 'Berlaku khusus bagi Guru Pengampu Muatan Lokal (Mulok)',
+      asasTasks: [
+        {
+          menu: 'Cek Akses Menu Mulok',
+          task: 'Pastikan periode aktif adalah ASAS dan menu Input Nilai Mulok tampil.',
+          howTo: 'Menu Input Nilai STS otomatis disembunyikan saat ASAS dan diganti Input Nilai Mulok (bagi pengampu Mulok).',
+        },
+        {
+          menu: 'Input Nilai Mulok',
+          task: 'Mengisi nilai Mulok sesuai format (Angka, Huruf, atau Level).',
+          howTo: 'Buka Penilaian → Input Nilai Mulok, pilih Kelas, Mapel Mulok & sub-mapel (jika ada), lalu isi manual atau unggah .xlsx/.csv.',
+        },
+        {
+          menu: 'Konfirmasi & Koordinasi',
+          task: 'Simpan seluruh nilai Mulok sebelum Wali Kelas mencetak rapor.',
+          howTo: 'Klik Simpan Nilai di tiap kelas ajar. Guru yang tidak mengampu Mulok cukup memastikan profil & sandi sudah aman.',
+        },
+      ],
+      note: 'Untuk unggah/impor nilai dari spreadsheet, gunakan format .xlsx atau .csv. Apabila file lama masih berformat .xls, silakan buka di Excel lalu Save As → Excel Workbook (.xlsx) terlebih dahulu.',
+    },
     steps: [
       {
-        title: 'Masuk & Beranda Guru Pengampu',
+        title: 'Masuk & Cek Beranda Guru Pengampu',
         pageId: 'beranda',
-        caption: 'Beranda menampilkan ringkasan tugas mengajar dan status periode rapor aktif.',
+        caption: 'Beranda menampilkan periode rapor aktif dan akses cepat kelompok menu Penilaian.',
         instructions: [
           'Masuk menggunakan username (huruf kecil tanpa spasi) dan kata sandi yang diberikan Admin.',
-          'Menu Input Nilai STS tampil ketika periode STS aktif, sedangkan Input Nilai Mulok tampil ketika periode ASAS aktif (khusus guru pengampu Mulok).',
+          'Periksa periode aktif di kanan atas layar: pada ASTS menu yang tampil adalah Input Nilai STS; pada ASAT/ASAS menu berganti menjadi Input Nilai Mulok (khusus guru pengampu Mulok).',
+          'Segera laporkan ke Admin/Kurikulum apabila ada kelas atau mata pelajaran yang belum muncul pada pilihan filter.',
         ],
       },
       {
-        title: 'Input Nilai STS',
+        title: 'Input Nilai STS (Saat Periode ASTS Aktif)',
         pageId: 'nilai-sts',
-        caption: 'Tabel pengisian nilai STS per kelas dan mapel dengan terbilang, predikat, dan capaian otomatis.',
+        caption: 'Tabel pengisian nilai STS per kelas & mapel dengan Terbilang, Predikat, dan Capaian otomatis.',
         instructions: [
-          'Pilih Kelas dan Mata Pelajaran yang Anda ampu pada bagian filter atas.',
-          'Masukkan nilai angka (0–100); jika ada nilai desimal, sistem otomatis membulatkannya ke atas (ceiling) sehingga rapor rapi tanpa koma.',
-          'Untuk pengisian massal, klik Unduh Template Excel, lengkapi nilai di Excel, lalu unggah kembali melalui tombol Import Excel.',
-          'Periksa pratinjau Terbilang dan Capaian Kompetensi, lalu klik Simpan Nilai.',
+          'Buka Penilaian → Input Nilai STS, lalu pilih Kelas dan Mata Pelajaran pada bagian filter atas.',
+          'Masukkan nilai angka (0–100) untuk setiap siswa. Nilai desimal otomatis dibulatkan ke atas (ceiling) agar rapor rapi tanpa angka koma.',
+          'Untuk pengisian massal dari spreadsheet: klik Unduh Template Excel, lengkapi nilai di file tersebut, simpan dalam format .xlsx atau .csv, lalu unggah kembali lewat tombol Import.',
+          'Periksa pratinjau Terbilang dan Capaian Kompetensi, pastikan tidak ada siswa yang terlewat, lalu klik Simpan Nilai.',
         ],
+        tip: 'Jika mengajar di beberapa kelas, ulangi langkah pilih Kelas → isi/import nilai → Simpan Nilai pada setiap kelas.',
       },
       {
-        title: 'Input Nilai Mulok (Saat Periode ASAS Aktif)',
+        title: 'Input Nilai Mulok (Saat Periode ASAT/ASAS Aktif)',
         pageId: 'nilai-mulok',
         requiresAsas: true,
-        caption: 'Halaman input nilai Muatan Lokal (seperti PKKA, Tahfiz, atau IQRO) pada periode ASAS.',
+        caption: 'Halaman pengisian nilai Muatan Lokal (mis. PKKA, Tahfiz, atau IQRO) yang tampil otomatis saat periode ASAS aktif.',
         instructions: [
-          'Saat Admin/Kurikulum mengaktifkan periode ASAS, menu Input Nilai Mulok akan muncul di kelompok Pengajaran.',
-          'Pilih kelas dan mata pelajaran Mulok (beserta sub-mapel bila tersedia).',
-          'Masukkan nilai sesuai format (Angka, Huruf, atau Level) dan pastikan setiap siswa sudah terisi.',
-          'Klik Simpan Nilai untuk menyimpan seluruh perubahan ke database.',
+          'Saat Admin/Kurikulum mengaktifkan periode ASAS/ASAT, buka Penilaian → Input Nilai Mulok.',
+          'Pilih Kelas, Mata Pelajaran Mulok, serta sub-mapel bila mata pelajaran tersebut memiliki cabang penilaian.',
+          'Masukkan nilai sesuai format yang ditetapkan sekolah (Angka, Huruf, atau Level), atau gunakan Unduh Template & Import (.xlsx/.csv).',
+          'Periksa kembali kelengkapan setiap baris siswa, lalu klik Simpan Nilai untuk menyimpan ke database.',
         ],
+        tip: 'Guru yang hanya mengajar mapel nasional reguler (non-Mulok) tidak perlu mengisi nilai di menu ini saat ASAT/ASAS.',
       },
       {
         title: 'Profil & Kata Sandi',
         pageId: 'profil',
-        caption: 'Halaman pembaruan informasi pribadi, unggah tanda tangan, dan ganti kata sandi.',
+        caption: 'Halaman pembaruan informasi pribadi, unggah tanda tangan, dan penggantian kata sandi akun.',
         instructions: [
-          'Segera ubah kata sandi default menjadi kata sandi pribadi Anda.',
-          'Pastikan nama lengkap dan gelar sarjana sudah benar apabila dibutuhkan dalam pelaporan sekolah.',
+          'Buka Akun → Profil & Tanda Tangan.',
+          'Segera ubah kata sandi default menjadi kata sandi pribadi demi keamanan akun Anda.',
+          'Pastikan penulisan nama lengkap, gelar, dan NIP/NUPTK sudah sesuai untuk kebutuhan administrasi rapor.',
         ],
       },
     ],
@@ -448,30 +595,46 @@ async function capturePageScreenshot(
   activePageId: string | undefined,
   useLoginPage?: boolean
 ): Promise<string> {
-  if (useLoginPage) {
-    await page.goto(BASE_URL, { waitUntil: 'networkidle0' });
-    await page.evaluate(() => {
-      window.localStorage.clear();
-    });
-    await page.reload({ waitUntil: 'networkidle0' });
-    await new Promise((r) => setTimeout(r, 450));
-    const buf = await page.screenshot({ type: 'jpeg', quality: 82, fullPage: true });
-    return `data:image/jpeg;base64,${Buffer.from(buf).toString('base64')}`;
-  }
+  const client = await page.createCDPSession();
+  try {
+    if (useLoginPage) {
+      await client.send('Network.clearBrowserCookies');
+      await page.goto(BASE_URL, { waitUntil: 'networkidle0' });
+      await page.evaluate(() => {
+        window.localStorage.clear();
+      });
+      await page.reload({ waitUntil: 'networkidle0' });
+      await new Promise((r) => setTimeout(r, 450));
+      const buf = await page.screenshot({ type: 'jpeg', quality: 82, fullPage: true });
+      return `data:image/jpeg;base64,${Buffer.from(buf).toString('base64')}`;
+    }
 
-  await page.evaluate(
-    (args) => {
+    await client.send('Network.clearBrowserCookies');
+    if (token) {
+      await page.setCookie({
+        name: 'erapor_session',
+        value: token,
+        domain: '127.0.0.1',
+        path: '/',
+        httpOnly: true,
+        secure: false,
+        sameSite: 'Lax',
+      });
+    }
+    await page.evaluate((pageId) => {
       window.localStorage.clear();
-      if (args.token) window.localStorage.setItem('erapor_auth_token', args.token);
-      if (args.activePageId) window.localStorage.setItem('erapor_active_page', args.activePageId);
-    },
-    { token, activePageId }
-  );
-  await page.goto(BASE_URL, { waitUntil: 'networkidle0' });
-  await page.waitForSelector('aside nav', { timeout: 15000 });
-  await new Promise((r) => setTimeout(r, 1100));
-  const buf = await page.screenshot({ type: 'jpeg', quality: 82, fullPage: false });
-  return `data:image/jpeg;base64,${Buffer.from(buf).toString('base64')}`;
+      if (pageId) window.localStorage.setItem('erapor_active_page', pageId);
+    }, activePageId);
+    const targetUrl = activePageId ? `${BASE_URL}/#/${activePageId}` : BASE_URL;
+    await page.goto('about:blank');
+    await page.goto(targetUrl, { waitUntil: 'networkidle0' });
+    await page.waitForSelector('aside nav', { timeout: 15000 });
+    await new Promise((r) => setTimeout(r, 1200));
+    const buf = await page.screenshot({ type: 'jpeg', quality: 82, fullPage: false });
+    return `data:image/jpeg;base64,${Buffer.from(buf).toString('base64')}`;
+  } finally {
+    await client.detach().catch(() => {});
+  }
 }
 
 function buildManualHtml(
@@ -518,6 +681,57 @@ function buildManualHtml(
       (s, i) => `<li><span class="toc-num">${String(i + 1).padStart(2, '0')}</span><span>${escapeHtml(s.title)}</span></li>`
     )
     .join('');
+
+  const periodGuideHtml = guide.periodGuide
+    ? `<section class="period-page">
+        <div class="period-header">
+          <div class="period-kicker">Ringkasan Tugas per Periode</div>
+          <h2>Perbedaan Tugas &amp; Cara Penyelesaian: ASTS vs ASAT (ASAS)</h2>
+          <p>Gunakan daftar periksa di bawah ini agar seluruh kewajiban pada masing-masing periode selesai tepat waktu.</p>
+        </div>
+        <div class="period-grid">
+          <div class="period-card period-card-sts">
+            <div class="period-card-head">
+              <h3>${escapeHtml(guide.periodGuide.astsTitle)}</h3>
+              <p>${escapeHtml(guide.periodGuide.astsSubtitle)}</p>
+            </div>
+            <div class="period-card-body">
+              ${guide.periodGuide.astsTasks
+                .map(
+                  (t, idx) => `<div class="task-item">
+                    <div class="task-title"><span class="task-check">${idx + 1}</span><span>${escapeHtml(t.menu)}</span></div>
+                    <div class="task-desc"><strong>Tugas:</strong> ${escapeHtml(t.task)}</div>
+                    <div class="task-how"><strong>Cara:</strong> ${escapeHtml(t.howTo)}</div>
+                  </div>`
+                )
+                .join('')}
+            </div>
+          </div>
+          <div class="period-card period-card-asas">
+            <div class="period-card-head">
+              <h3>${escapeHtml(guide.periodGuide.asasTitle)}</h3>
+              <p>${escapeHtml(guide.periodGuide.asasSubtitle)}</p>
+            </div>
+            <div class="period-card-body">
+              ${guide.periodGuide.asasTasks
+                .map(
+                  (t, idx) => `<div class="task-item">
+                    <div class="task-title"><span class="task-check task-check-asas">${idx + 1}</span><span>${escapeHtml(t.menu)}</span></div>
+                    <div class="task-desc"><strong>Tugas:</strong> ${escapeHtml(t.task)}</div>
+                    <div class="task-how"><strong>Cara:</strong> ${escapeHtml(t.howTo)}</div>
+                  </div>`
+                )
+                .join('')}
+            </div>
+          </div>
+        </div>
+        ${
+          guide.periodGuide.note
+            ? `<div class="tip-box period-note"><strong>Catatan Periode &amp; Format File:</strong> ${escapeHtml(guide.periodGuide.note)}</div>`
+            : ''
+        }
+      </section>`
+    : '';
 
   return `<!DOCTYPE html>
 <html lang="id">
@@ -746,6 +960,113 @@ function buildManualHtml(
       font-size: 8.9pt;
       color: #92400e;
     }
+    .period-page {
+      page-break-after: always;
+      break-after: page;
+      padding: 6px 0 8px;
+    }
+    .period-header {
+      margin-bottom: 14px;
+      border-bottom: 2px solid #0c4a36;
+      padding-bottom: 8px;
+    }
+    .period-kicker {
+      font-size: 8.2pt;
+      font-weight: 700;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+      color: #0c4a36;
+      margin-bottom: 3px;
+    }
+    .period-header h2 {
+      margin: 0 0 4px;
+      font-size: 14.5pt;
+      color: #0f172a;
+    }
+    .period-header p {
+      margin: 0;
+      font-size: 9pt;
+      color: #475569;
+    }
+    .period-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      align-items: stretch;
+    }
+    .period-card {
+      border-radius: 8px;
+      overflow: hidden;
+      border: 1px solid #cbd5e1;
+      background: #fff;
+      display: flex;
+      flex-direction: column;
+    }
+    .period-card-head {
+      padding: 10px 12px;
+      color: #fff;
+    }
+    .period-card-sts .period-card-head {
+      background: #0c4a36;
+    }
+    .period-card-asas .period-card-head {
+      background: #1e3a8a;
+    }
+    .period-card-head h3 {
+      margin: 0 0 2px;
+      font-size: 10.6pt;
+    }
+    .period-card-head p {
+      margin: 0;
+      font-size: 8pt;
+      opacity: 0.9;
+    }
+    .period-card-body {
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      flex: 1;
+    }
+    .task-item {
+      padding: 8px 9px;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 6px;
+      font-size: 8.2pt;
+      line-height: 1.42;
+    }
+    .task-title {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-weight: 700;
+      color: #0f172a;
+      margin-bottom: 3px;
+      font-size: 8.6pt;
+    }
+    .task-check {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 17px;
+      height: 17px;
+      border-radius: 4px;
+      background: #ecfdf5;
+      color: #0c4a36;
+      border: 1px solid #6ee7b7;
+      font-size: 7.4pt;
+      font-weight: 700;
+      flex-shrink: 0;
+    }
+    .task-check-asas {
+      background: #eff6ff;
+      color: #1e3a8a;
+      border-color: #93c5fd;
+    }
+    .task-desc { color: #1e293b; margin-bottom: 2px; }
+    .task-how { color: #475569; }
+    .period-note { margin-top: 12px; font-size: 8.4pt; }
     .doc-footer {
       margin-top: 16px;
       padding-top: 10px;
@@ -784,14 +1105,16 @@ function buildManualHtml(
 
     <div class="cover-foot">
       <span>${escapeHtml(schoolAddress)}</span>
-      <span>© ${year} ${escapeHtml(schoolName)} · Powered by Google AI Studio</span>
+      <span>© ${year} ${escapeHtml(schoolName)} · Portal e-Rapor Sekolah</span>
     </div>
   </div>
+
+  ${periodGuideHtml}
 
   ${stepPages}
 
   <div class="doc-footer">
-    &copy; ${year} ${escapeHtml(schoolName)} · Dikembangkan oleh Pengelola Aplikasi ${escapeHtml(schoolName)} bersama Google AI Studio · Powered by Google AI Studio
+    &copy; ${year} ${escapeHtml(schoolName)} · Dokumen Panduan Resmi Pengguna Portal e-Rapor
   </div>
 </body>
 </html>`;
@@ -860,7 +1183,25 @@ async function main() {
 
     let currentMode: 'STS' | 'ASAS' = originalActivePeriod?.type || 'STS';
 
-    for (const guide of ROLE_GUIDES) {
+    const onlyArg = process.argv.find((a) => a.startsWith('--only='));
+    const roleFilter = onlyArg
+      ? new Set(
+          onlyArg
+            .slice('--only='.length)
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean)
+        )
+      : null;
+    const guidesToBuild = roleFilter
+      ? ROLE_GUIDES.filter((g) => roleFilter.has(g.role))
+      : ROLE_GUIDES;
+
+    if (guidesToBuild.length === 0) {
+      throw new Error(`Tidak ada panduan yang cocok dengan filter: ${onlyArg}`);
+    }
+
+    for (const guide of guidesToBuild) {
       console.log(`[MANUAL] Memproses ${guide.filename}...`);
       const token = await loginApi(guide.username);
       const screenshots: Array<string | null> = [];

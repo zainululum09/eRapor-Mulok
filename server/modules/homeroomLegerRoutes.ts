@@ -19,6 +19,7 @@ import {
 import {
   canManageHomeroomClass,
   computeClassSemesterRecapData,
+  ensureActiveAsasPeriod,
   ensureDefaultTranskripSubjects,
 } from "./helpers.js";
 import { uploadExcel, validateExcelUpload } from "./uploads.js";
@@ -70,6 +71,7 @@ export function registerHomeroomLegerRoutes(router: Router): void {
     validateExcelUpload,
     async (req: AuthenticatedRequest, res: Response) => {
       try {
+        if (!(await ensureActiveAsasPeriod(res))) return;
         await ensureDefaultTranskripSubjects();
         const kelasId = String(req.body?.kelas_id || '').trim();
         if (!kelasId || !mongoose.isValidObjectId(kelasId)) {
@@ -81,7 +83,7 @@ export function registerHomeroomLegerRoutes(router: Router): void {
           return;
         }
         if (!req.file) {
-          res.status(400).json({ error: 'File Excel leger eRapor (.xlsx/.xls) wajib diunggah.' });
+          res.status(400).json({ error: 'File Excel leger eRapor (.xlsx/.csv) wajib diunggah.' });
           return;
         }
 
@@ -97,7 +99,13 @@ export function registerHomeroomLegerRoutes(router: Router): void {
           return;
         }
         if (!activePeriod) {
-          res.status(400).json({ error: 'Belum ada periode akademik aktif. Hubungi Kurikulum/Admin.' });
+          res.status(403).json({ error: 'Belum ada periode akademik aktif. Upload leger hanya aktif ketika periode ASAS aktif.' });
+          return;
+        }
+        if (activePeriod.type !== 'ASAS') {
+          res.status(403).json({
+            error: `Upload leger hanya aktif ketika periode ASAS sedang aktif (periode saat ini: ${activePeriod.type}).`,
+          });
           return;
         }
 
@@ -143,6 +151,7 @@ export function registerHomeroomLegerRoutes(router: Router): void {
     validateExcelUpload,
     async (req: AuthenticatedRequest, res: Response) => {
       try {
+        if (!(await ensureActiveAsasPeriod(res))) return;
         await ensureDefaultTranskripSubjects();
         const kelasId = String(req.body?.kelas_id || '').trim();
         if (!kelasId || !mongoose.isValidObjectId(kelasId)) {
@@ -154,7 +163,7 @@ export function registerHomeroomLegerRoutes(router: Router): void {
           return;
         }
         if (!req.file) {
-          res.status(400).json({ error: 'File Excel leger eRapor (.xlsx/.xls) wajib diunggah.' });
+          res.status(400).json({ error: 'File Excel leger eRapor (.xlsx/.csv) wajib diunggah.' });
           return;
         }
 
@@ -188,7 +197,13 @@ export function registerHomeroomLegerRoutes(router: Router): void {
           return;
         }
         if (!activePeriod) {
-          res.status(400).json({ error: 'Belum ada periode akademik aktif. Hubungi Kurikulum/Admin.' });
+          res.status(403).json({ error: 'Belum ada periode akademik aktif. Upload leger hanya aktif ketika periode ASAS aktif.' });
+          return;
+        }
+        if (activePeriod.type !== 'ASAS') {
+          res.status(403).json({
+            error: `Upload leger hanya aktif ketika periode ASAS sedang aktif (periode saat ini: ${activePeriod.type}).`,
+          });
           return;
         }
 

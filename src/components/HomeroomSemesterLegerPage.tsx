@@ -127,6 +127,7 @@ export const HomeroomSemesterLegerPage: React.FC<HomeroomSemesterLegerPageProps>
   } | null>(null);
 
   const isGlobalViewer = user.role === 'admin' || user.role === 'kurikulum';
+  const isAsasActive = activePeriod?.type === 'ASAS';
 
   const loadClasses = useCallback(async () => {
     setLoadingInit(true);
@@ -221,6 +222,10 @@ export const HomeroomSemesterLegerPage: React.FC<HomeroomSemesterLegerPageProps>
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file || !selectedKelasId) return;
+    if (!isAsasActive) {
+      onNotify('Upload leger hanya aktif ketika periode ASAS sedang aktif.', true);
+      return;
+    }
 
     showLoading('Menganalisis file leger eRapor...');
     try {
@@ -372,9 +377,11 @@ export const HomeroomSemesterLegerPage: React.FC<HomeroomSemesterLegerPageProps>
           <div>
             <h2 className="text-lg font-bold text-[#0c4a36]">Leger eRapor &amp; Rekap Nilai Semester</h2>
             <p className="text-xs text-slate-600 mt-1">
-              {isGlobalViewer
-                ? 'Unggah file leger eRapor resmi untuk semester aktif dan pantau rekap nilai lintas semester per kelas.'
-                : 'Unggah leger eRapor resmi khusus kelas perwalian Anda untuk semester aktif. Seluruh nilai tersimpan otomatis dan dapat direkap lintas semester.'}
+              {isAsasActive
+                ? isGlobalViewer
+                  ? 'Unggah file leger eRapor resmi untuk semester aktif dan pantau rekap nilai lintas semester per kelas.'
+                  : 'Unggah leger eRapor resmi khusus kelas perwalian Anda untuk semester aktif. Seluruh nilai tersimpan otomatis dan dapat direkap lintas semester.'
+                : 'Lihat dan unduh rekap nilai semester yang sudah tersimpan. Fitur unggah leger eRapor akan tampil otomatis saat periode ASAS/ASAT aktif.'}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -421,66 +428,68 @@ export const HomeroomSemesterLegerPage: React.FC<HomeroomSemesterLegerPageProps>
         </div>
       </div>
 
-      {/* Upload Card */}
-      <div className="bg-white border border-emerald-200 rounded-xl p-5 shadow-xs space-y-4">
-        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-          <div className="space-y-1">
-            <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-              <FileSpreadsheet className="w-4 h-4 text-[#0c4a36]" />
-              Upload Leger eRapor Resmi — Semester Aktif
-            </h3>
-            <p className="text-xs text-slate-600">
-              Nilai akan disimpan permanen untuk kelas <strong>{selectedKelas?.nama_kelas}</strong> pada{' '}
-              <strong>
-                TA {activePeriod?.tahun_ajaran || '-'} {activePeriod?.semester || ''}
-              </strong>
-              . Baris murid dari kelas lain pada file Excel akan diabaikan secara otomatis.
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <input
-              type="text"
-              value={sheetNameInput}
-              onChange={(e) => setSheetNameInput(e.target.value)}
-              placeholder="Nama sheet (opsional)"
-              className="px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white w-44"
-            />
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept=".xlsx,.csv"
-              onChange={handleSelectFile}
-              className="hidden"
-            />
-            <button
-              type="button"
-              disabled={!activePeriod || !selectedKelasId}
-              onClick={() => fileInputRef.current?.click()}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg bg-[#0c4a36] text-white hover:bg-[#083828] disabled:opacity-50"
-            >
-              <Upload className="w-3.5 h-3.5" />
-              Pilih File Leger eRapor (.xlsx/.csv)
-            </button>
-          </div>
-        </div>
-
-        {lastUploadInfo && (
-          <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-900 space-y-1">
-            <div className="font-semibold flex items-center gap-1.5">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-              {lastUploadInfo.message}
+      {/* Upload Card (hanya tampil saat periode ASAS aktif) */}
+      {isAsasActive && (
+        <div className="bg-white border border-emerald-200 rounded-xl p-5 shadow-xs space-y-4">
+          <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+            <div className="space-y-1">
+              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                <FileSpreadsheet className="w-4 h-4 text-[#0c4a36]" />
+                Upload Leger eRapor Resmi — Semester Aktif
+              </h3>
+              <p className="text-xs text-slate-600">
+                Nilai akan disimpan permanen untuk kelas <strong>{selectedKelas?.nama_kelas}</strong> pada{' '}
+                <strong>
+                  TA {activePeriod?.tahun_ajaran || '-'} {activePeriod?.semester || ''}
+                </strong>
+                . Baris murid dari kelas lain pada file Excel akan diabaikan secara otomatis.
+              </p>
             </div>
-            {lastUploadInfo.unmatchedStudentSamples && lastUploadInfo.unmatchedStudentSamples.length > 0 && (
-              <div className="text-[11px] text-amber-800">
-                Baris tidak cocok dengan kelas {selectedKelas?.nama_kelas}:{' '}
-                {lastUploadInfo.unmatchedStudentSamples.slice(0, 5).join(', ')}
-                {lastUploadInfo.unmatchedStudentSamples.length > 5 ? '…' : ''}
-              </div>
-            )}
+
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="text"
+                value={sheetNameInput}
+                onChange={(e) => setSheetNameInput(e.target.value)}
+                placeholder="Nama sheet (opsional)"
+                className="px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white w-44"
+              />
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".xlsx,.csv"
+                onChange={handleSelectFile}
+                className="hidden"
+              />
+              <button
+                type="button"
+                disabled={!activePeriod || !selectedKelasId}
+                onClick={() => fileInputRef.current?.click()}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg bg-[#0c4a36] text-white hover:bg-[#083828] disabled:opacity-50"
+              >
+                <Upload className="w-3.5 h-3.5" />
+                Pilih File Leger eRapor (.xlsx/.csv)
+              </button>
+            </div>
           </div>
-        )}
-      </div>
+
+          {lastUploadInfo && (
+            <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-900 space-y-1">
+              <div className="font-semibold flex items-center gap-1.5">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                {lastUploadInfo.message}
+              </div>
+              {lastUploadInfo.unmatchedStudentSamples && lastUploadInfo.unmatchedStudentSamples.length > 0 && (
+                <div className="text-[11px] text-amber-800">
+                  Baris tidak cocok dengan kelas {selectedKelas?.nama_kelas}:{' '}
+                  {lastUploadInfo.unmatchedStudentSamples.slice(0, 5).join(', ')}
+                  {lastUploadInfo.unmatchedStudentSamples.length > 5 ? '…' : ''}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Multi-Semester Recap Card */}
       <div className="bg-white border border-emerald-200 rounded-xl overflow-hidden shadow-xs">

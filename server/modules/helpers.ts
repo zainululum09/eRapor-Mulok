@@ -9,6 +9,7 @@ import {
   TranskripSemesterGrade,
   TranskripSubject,
 } from "../models.js";
+import type { Response } from "express";
 import type { AuthenticatedRequest } from "../auth.js";
 import { filterActiveSubMapelForTingkat } from "../utils.js";
 
@@ -30,6 +31,23 @@ export function canManageHomeroomClass(user: AuthenticatedRequest["user"], kelas
   if (!user) return false;
   if (user.role === "admin" || user.role === "kurikulum") return true;
   return user.homeroomClassIds.includes(String(kelasId));
+}
+
+export async function ensureActiveAsasPeriod(res: Response): Promise<boolean> {
+  const activePeriod = await Period.findOne({ is_active: true }).select("type tahun_ajaran semester").lean();
+  if (!activePeriod) {
+    res.status(403).json({
+      error: "Belum ada periode akademik aktif. Fitur upload leger hanya aktif ketika periode ASAS aktif.",
+    });
+    return false;
+  }
+  if (activePeriod.type !== "ASAS") {
+    res.status(403).json({
+      error: `Upload leger hanya aktif ketika periode ASAS sedang aktif (periode saat ini: ${activePeriod.type}).`,
+    });
+    return false;
+  }
+  return true;
 }
 
 let ensureTranskripPromise: Promise<void> | null = null;
