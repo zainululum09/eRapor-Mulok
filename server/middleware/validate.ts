@@ -137,3 +137,20 @@ export const transkripGradesBulkSchema = z
     ),
   })
   .passthrough();
+
+export const transkripGradesBulk6SemSchema = z
+  .object({
+    base_ta_kelas_9: z.string().trim().max(20).optional().default(''),
+    entries: z.array(
+      z
+        .object({
+          student_id: objectIdSchema,
+          transkrip_subject_id: objectIdSchema,
+          slot: z.coerce.number().int().min(1).max(6),
+          nilai: z.union([z.number().min(0).max(100), z.string(), z.null()]).optional(),
+          tahun_ajaran: z.string().trim().max(20).optional(),
+        })
+        .passthrough()
+    ),
+  })
+  .passthrough();

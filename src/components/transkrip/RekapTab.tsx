@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   BookOpen,
   CheckCircle2,
+  ClipboardCheck,
   Download,
   Eye,
   FileSpreadsheet,
@@ -51,11 +52,14 @@ export const RekapTab: React.FC<{ c: TranskripController }> = ({ c }) => {
     filteredStudents,
     handleExportRecapExcel,
     handlePreview,
+    openInputForStudent,
     recap,
     recapViewMode,
     setDetailStudentId,
     setRecapViewMode,
   } = c;
+
+  const [showOnlyMismatch, setShowOnlyMismatch] = useState(false);
 
   const getGradeLevelKey = (kelasNama: string): string => {
     const raw = (kelasNama || '').trim().toUpperCase();
@@ -108,6 +112,17 @@ export const RekapTab: React.FC<{ c: TranskripController }> = ({ c }) => {
   const visibleMismatchCount = useMemo(
     () => filteredStudents.filter((st) => mismatchedStudentIds.has(st._id)).length,
     [filteredStudents, mismatchedStudentIds]
+  );
+
+  useEffect(() => {
+    if (visibleMismatchCount === 0 && showOnlyMismatch) {
+      setShowOnlyMismatch(false);
+    }
+  }, [visibleMismatchCount, showOnlyMismatch]);
+
+  const displayedStudents = useMemo(
+    () => (showOnlyMismatch ? filteredStudents.filter((st) => mismatchedStudentIds.has(st._id)) : filteredStudents),
+    [filteredStudents, mismatchedStudentIds, showOnlyMismatch]
   );
 
   return (
@@ -171,12 +186,26 @@ export const RekapTab: React.FC<{ c: TranskripController }> = ({ c }) => {
           {recapViewMode === 'matrix' ? (
             <>
               {visibleMismatchCount > 0 && (
-                <div className="px-5 py-2.5 bg-amber-50 border-b border-amber-200 flex items-center gap-2 text-xs text-amber-900">
-                  <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
-                  <span>
-                    Ditemukan <strong>{visibleMismatchCount} murid</strong> dengan jumlah semester terisi yang berbeda
-                    dari teman 1 tingkatnya (baris ditandai warna kuning).
-                  </span>
+                <div className="px-5 py-2.5 bg-amber-50 border-b border-amber-200 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-900">
+                  <div className="flex items-center gap-2">
+                    <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                    <span>
+                      Ditemukan <strong>{visibleMismatchCount} murid</strong> dengan jumlah semester terisi yang berbeda
+                      dari teman 1 tingkatnya (baris ditandai warna kuning).
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowOnlyMismatch((prev) => !prev)}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border text-xs font-semibold transition-colors whitespace-nowrap ${
+                      showOnlyMismatch
+                        ? 'bg-amber-700 text-white border-amber-800 hover:bg-amber-800'
+                        : 'bg-white text-amber-900 border-amber-400 hover:bg-amber-100'
+                    }`}
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                    {showOnlyMismatch ? 'Tampilkan Semua' : 'Tampilkan'}
+                  </button>
                 </div>
               )}
               <div className="overflow-x-auto">
@@ -207,7 +236,7 @@ export const RekapTab: React.FC<{ c: TranskripController }> = ({ c }) => {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200">
-                    {filteredStudents.map((st, idx) => {
+                    {displayedStudents.map((st, idx) => {
                       const isSemMismatch = mismatchedStudentIds.has(st._id);
                       const expectedSem = expectedSemesterByLevel.get(getGradeLevelKey(st.kelasNama)) ?? 0;
                       const mismatchTitle = `Jumlah semester terisi (${st.filledSemesterCount}) berbeda dengan teman 1 tingkat (umumnya ${expectedSem} semester).`;
@@ -274,20 +303,36 @@ export const RekapTab: React.FC<{ c: TranskripController }> = ({ c }) => {
                             <button
                               type="button"
                               onClick={() => {
-                                setDetailStudentId(st._id);
-                                setRecapViewMode('detail');
+                                if (isSemMismatch) {
+                                  openInputForStudent(st._id, st.nama, st.kelas_id);
+                                } else {
+                                  setDetailStudentId(st._id);
+                                  setRecapViewMode('detail');
+                                }
                               }}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-emerald-50 hover:bg-[#0c4a36] text-[#0c4a36] hover:text-white border border-emerald-300 text-[11px] font-semibold transition-colors"
-                              title={`Lihat rincian nilai per semester ${st.nama}`}
+                              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border text-[11px] font-semibold transition-colors ${
+                                isSemMismatch
+                                  ? 'bg-amber-100 hover:bg-amber-600 text-amber-900 hover:text-white border-amber-400'
+                                  : 'bg-emerald-50 hover:bg-[#0c4a36] text-[#0c4a36] hover:text-white border-emerald-300'
+                              }`}
+                              title={
+                                isSemMismatch
+                                  ? `Jumlah semester berbeda (${st.filledSemesterCount}/${expectedSem}) — klik untuk melengkapi nilai di halaman Input Nilai Manual`
+                                  : `Lihat rincian nilai per semester ${st.nama}`
+                              }
                             >
-                              <Eye className="w-3.5 h-3.5" />
+                              {isSemMismatch ? (
+                                <ClipboardCheck className="w-3.5 h-3.5" />
+                              ) : (
+                                <Eye className="w-3.5 h-3.5" />
+                              )}
                               Rincian
                             </button>
                           </td>
                         </tr>
                       );
                     })}
-                    {filteredStudents.length === 0 && (
+                    {displayedStudents.length === 0 && (
                       <tr>
                         <td
                           colSpan={6 + (recap?.subjects.length || 0)}

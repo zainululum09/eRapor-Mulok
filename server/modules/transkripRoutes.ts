@@ -49,7 +49,11 @@ import {
   ensureDefaultTranskripSubjects,
   isTranskripSubjectForKelas9,
 } from "./helpers.js";
-import { transkripGradesBulkSchema, validateBody } from "../middleware/validate.js";
+import {
+  transkripGradesBulk6SemSchema,
+  transkripGradesBulkSchema,
+  validateBody,
+} from "../middleware/validate.js";
 import { uploadExcel, validateExcelUpload } from "./uploads.js";
 
 export function registerTranskripRoutes(router: Router): void {
@@ -1406,6 +1410,423 @@ export function registerTranskripRoutes(router: Router): void {
         });
       } catch (err) {
         res.status(400).json({ error: err instanceof Error ? err.message : 'Gagal menyimpan nilai manual transkrip.' });
+      }
+    }
+  );
+
+  // Helper slot 1..6 -> { index, tingkat, semester, label, fullLabel }
+  const TRANSKRIP_SLOTS = [
+    { slot: 1, index: 0, tingkat: 7, semester: 'Ganjil' as const, label: 'S1', fullLabel: 'Kls 7 Ganjil' },
+    { slot: 2, index: 1, tingkat: 7, semester: 'Genap' as const, label: 'S2', fullLabel: 'Kls 7 Genap' },
+    { slot: 3, index: 2, tingkat: 8, semester: 'Ganjil' as const, label: 'S3', fullLabel: 'Kls 8 Ganjil' },
+    { slot: 4, index: 3, tingkat: 8, semester: 'Genap' as const, label: 'S4', fullLabel: 'Kls 8 Genap' },
+    { slot: 5, index: 4, tingkat: 9, semester: 'Ganjil' as const, label: 'S5', fullLabel: 'Kls 9 Ganjil' },
+    { slot: 6, index: 5, tingkat: 9, semester: 'Genap' as const, label: 'S6', fullLabel: 'Kls 9 Genap' },
+  ];
+
+  const deriveTaForTingkat = (baseTaKelas9: string, tingkat: number): string => {
+    const m = String(baseTaKelas9 || '').match(/\b(20\d{2})\b/);
+    const y9 = m ? Number(m[1]) : new Date().getFullYear();
+    const offset = 9 - tingkat;
+    const startYear = y9 - offset;
+    return `${startYear}/${startYear + 1}`;
+  };
+
+  // Grid input nilai manual 6 semester (seperti Excel: 1 mapel punya 6 kolom S1..S6)
+  router.get('/transkrip/grades-grid-6sem', requireAuth, requireRoles('admin', 'kurikulum'), async (req: Request, res: Response) => {
+    try {
+      await ensureDefaultTranskripSubjects();
+      const kelasId = typeof req.query.kelas_id === 'string' ? req.query.kelas_id.trim() : 'ALL';
+      const requestedBaseTa = typeof req.query.base_ta_kelas_9 === 'string' ? req.query.base_ta_kelas_9.trim() : '';
+
+      const [activePeriod, kelas9List, allActiveSubjects, allInternalSubjects] = await Promise.all([
+        Period.findOne({ is_active: true }).select('tahun_ajaran semester'),
+        ClassModel.find({ is_active: true, tingkat: 9 }).sort({ nama_kelas: 1 }),
+        TranskripSubject.find({ is_active: true }).sort({ urutan: 1, nama_mapel: 1 }),
+        Subject.find({ is_active: true }).select('_id sub_mapel'),
+      ]);
+      const internalSubjMap = new Map(allInternalSubjects.map((s) => [String(s._id), s]));
+      const subjects = allActiveSubjects.filter((ts) => isTranskripSubjectForKelas9(ts, internalSubjMap));
+
+      const kelas9Ids = kelas9List.map((k) => String(k._id));
+      const kelasNameMap = new Map(kelas9List.map((k) => [String(k._id), k.nama_kelas]));
+      const targetClassIds =
+        kelasId && kelasId !== 'ALL' ? (kelas9Ids.includes(kelasId) ? [kelasId] : []) : kelas9Ids;
+
+      const students =
+        targetClassIds.length > 0
+          ? await Student.find({ is_active: true, kelas_id: { $in: targetClassIds } }).sort({ nama: 1 })
+          : [];
+      const studentIds = students.map((s) => s._id);
+
+      const grades =
+        studentIds.length > 0
+          ? await TranskripSemesterGrade.find({ student_id: { $in: studentIds } })
+          : [];
+
+      // Deteksi TA dominan per slot (tingkat + semester) dari data yang sudah ada
+      const taFreqBySlot = new Map<number, Map<string, number>>();
+      let detectedKelas9Ta = '';
+      for (const g of grades) {
+        const t = Number(g.tingkat);
+        const ta = String(g.tahun_ajaran || '').trim();
+        if (t >= 7 && t <= 9 && ta) {
+          const slotIdx = (t - 7) * 2 + (g.semester === 'Genap' ? 1 : 0);
+          if (!taFreqBySlot.has(slotIdx)) taFreqBySlot.set(slotIdx, new Map());
+          const freq = taFreqBySlot.get(slotIdx)!;
+          freq.set(ta, (freq.get(ta) || 0) + 1);
+          if (t === 9 && (!detectedKelas9Ta || ta.localeCompare(detectedKelas9Ta) > 0)) {
+            detectedKelas9Ta = ta;
+          }
+        }
+      }
+
+      const resolvedBaseTa =
+        requestedBaseTa || detectedKelas9Ta || activePeriod?.tahun_ajaran || `${new Date().getFullYear()}/${new Date().getFullYear() + 1}`;
+
+      const slotDominantTa: string[] = TRANSKRIP_SLOTS.map((sl) => {
+        const freq = taFreqBySlot.get(sl.index);
+        if (freq && freq.size > 0) {
+          let bestTa = '';
+          let bestCount = -1;
+          for (const [ta, cnt] of freq.entries()) {
+            if (cnt > bestCount || (cnt === bestCount && ta.localeCompare(bestTa) > 0)) {
+              bestCount = cnt;
+              bestTa = ta;
+            }
+          }
+          if (bestTa) return bestTa;
+        }
+        return deriveTaForTingkat(resolvedBaseTa, sl.tingkat);
+      });
+
+      const slots = TRANSKRIP_SLOTS.map((sl) => ({
+        ...sl,
+        defaultTa: slotDominantTa[sl.index],
+      }));
+
+      // Susun nilai per murid -> mapel -> [slot0..slot5] (pilih record terbaru bila duplikat TA di slot yang sama)
+      type CellMeta = {
+        nilai: number;
+        source: string;
+        tahun_ajaran: string;
+        semester: 'Ganjil' | 'Genap';
+        tingkat: number;
+        updatedAtMs: number;
+      };
+      const valuesInternal: Record<string, Record<string, Array<CellMeta | null>>> = {};
+      const filledSlotsByStudent = new Map<string, Set<number>>();
+
+      for (const g of grades) {
+        const sid = String(g.student_id);
+        const subId = String(g.transkrip_subject_id);
+        const t = Number(g.tingkat);
+        const semClean: 'Ganjil' | 'Genap' = g.semester === 'Genap' ? 'Genap' : 'Ganjil';
+        const nilaiNum = Number(g.nilai);
+        if (!Number.isFinite(nilaiNum) || t < 7 || t > 9) continue;
+
+        const slotIdx = (t - 7) * 2 + (semClean === 'Genap' ? 1 : 0);
+        if (!filledSlotsByStudent.has(sid)) filledSlotsByStudent.set(sid, new Set());
+        filledSlotsByStudent.get(sid)!.add(slotIdx);
+
+        if (!valuesInternal[sid]) valuesInternal[sid] = {};
+        if (!valuesInternal[sid][subId]) {
+          valuesInternal[sid][subId] = [null, null, null, null, null, null];
+        }
+        const prev = valuesInternal[sid][subId][slotIdx];
+        const ts = g.updatedAt ? new Date(g.updatedAt).getTime() : 0;
+        const src = String(g.source || 'excel');
+        const taClean = String(g.tahun_ajaran || '').trim();
+        const shouldReplace =
+          !prev ||
+          ts > prev.updatedAtMs ||
+          (ts === prev.updatedAtMs && src === 'manual' && prev.source !== 'manual') ||
+          (ts === prev.updatedAtMs && src === prev.source && taClean.localeCompare(prev.tahun_ajaran) >= 0);
+        if (shouldReplace) {
+          valuesInternal[sid][subId][slotIdx] = {
+            nilai: nilaiNum,
+            source: src,
+            tahun_ajaran: taClean,
+            semester: semClean,
+            tingkat: t,
+            updatedAtMs: ts,
+          };
+        }
+      }
+
+      const values: Record<
+        string,
+        Record<
+          string,
+          Array<{
+            nilai: number;
+            source: string;
+            tahun_ajaran: string;
+            semester: 'Ganjil' | 'Genap';
+            tingkat: number;
+          } | null>
+        >
+      > = {};
+      for (const [sid, subMap] of Object.entries(valuesInternal)) {
+        values[sid] = {};
+        for (const [subId, arr] of Object.entries(subMap)) {
+          values[sid][subId] = arr.map((item) =>
+            item
+              ? {
+                  nilai: item.nilai,
+                  source: item.source,
+                  tahun_ajaran: item.tahun_ajaran,
+                  semester: item.semester,
+                  tingkat: item.tingkat,
+                }
+              : null
+          );
+        }
+      }
+
+      // Hitung modus semester terisi agar InputTab bisa menandai & memfilter murid dengan semester berbeda
+      const studentSemCounts = students.map((st) => filledSlotsByStudent.get(String(st._id))?.size || 0);
+      const countFreq = new Map<number, number>();
+      for (const c of studentSemCounts) countFreq.set(c, (countFreq.get(c) || 0) + 1);
+      let expectedSemesterCount = 0;
+      let bestFreq = -1;
+      for (const [cnt, f] of countFreq.entries()) {
+        if (f > bestFreq || (f === bestFreq && cnt > expectedSemesterCount)) {
+          bestFreq = f;
+          expectedSemesterCount = cnt;
+        }
+      }
+
+      res.json({
+        base_ta_kelas_9: resolvedBaseTa,
+        kelas_id: kelasId || 'ALL',
+        expectedSemesterCount,
+        kelas9List,
+        slots,
+        subjects: subjects.map((s) => ({
+          _id: String(s._id),
+          nama_mapel: s.nama_mapel,
+          kategori: s.kategori,
+          urutan: s.urutan,
+        })),
+        students: students.map((st) => {
+          const filledSemesterCount = filledSlotsByStudent.get(String(st._id))?.size || 0;
+          return {
+            _id: String(st._id),
+            nisn: st.nisn || '',
+            nis: st.nis || '',
+            nama: st.nama,
+            kelas_id: st.kelas_id ? String(st.kelas_id) : '',
+            kelasNama: kelasNameMap.get(String(st.kelas_id)) || '-',
+            filledSemesterCount,
+            isSemMismatch: expectedSemesterCount > 0 && filledSemesterCount !== expectedSemesterCount,
+          };
+        }),
+        values,
+      });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal memuat grid nilai 6 semester.' });
+    }
+  });
+
+  // Simpan massal nilai manual transkrip 6 semester (menjaga 1 record bersih per slot agar sinkron dengan rata-rata & cetak detail)
+  router.post(
+    '/transkrip/grades-bulk-6sem',
+    requireAuth,
+    requireRoles('admin', 'kurikulum'),
+    validateBody(transkripGradesBulk6SemSchema),
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        await ensureDefaultTranskripSubjects();
+        const activePeriod = await Period.findOne({ is_active: true }).select('tahun_ajaran');
+        const requestedBaseTa = String(req.body?.base_ta_kelas_9 || '').trim();
+        const entries = Array.isArray(req.body?.entries) ? req.body.entries : [];
+
+        if (entries.length === 0) {
+          res.status(400).json({ error: 'Tidak ada perubahan nilai untuk disimpan.' });
+          return;
+        }
+
+        const studentIdSet = new Set<string>();
+        const subjectIdSet = new Set<string>();
+        for (const item of entries) {
+          if (item?.student_id && mongoose.isValidObjectId(item.student_id)) {
+            studentIdSet.add(String(item.student_id));
+          }
+          if (item?.transkrip_subject_id && mongoose.isValidObjectId(item.transkrip_subject_id)) {
+            subjectIdSet.add(String(item.transkrip_subject_id));
+          }
+        }
+
+        const [students, subjects, classes, existingForStudents, allGradeSlotTa] = await Promise.all([
+          Student.find({ _id: { $in: Array.from(studentIdSet) }, is_active: true }).select('_id nisn nama kelas_id'),
+          TranskripSubject.find({ _id: { $in: Array.from(subjectIdSet) }, is_active: true }).select('_id'),
+          ClassModel.find({ is_active: true }).select('_id nama_kelas'),
+          TranskripSemesterGrade.find({
+            student_id: { $in: Array.from(studentIdSet) },
+            transkrip_subject_id: { $in: Array.from(subjectIdSet) },
+          }),
+          TranskripSemesterGrade.aggregate<{ _id: { tingkat: number; semester: string; tahun_ajaran: string }; cnt: number }>([
+            {
+              $group: {
+                _id: { tingkat: '$tingkat', semester: '$semester', tahun_ajaran: '$tahun_ajaran' },
+                cnt: { $sum: 1 },
+              },
+            },
+          ]),
+        ]);
+
+        const studentMap = new Map(students.map((s) => [String(s._id), s]));
+        const validSubjectIds = new Set(subjects.map((s) => String(s._id)));
+        const classNameMap = new Map(classes.map((c) => [String(c._id), c.nama_kelas]));
+
+        // Hitung TA dominan per (tingkat, semester) secara global
+        const slotTaBest = new Map<string, { ta: string; cnt: number }>();
+        let detectedKelas9Ta = '';
+        for (const row of allGradeSlotTa) {
+          const t = Number(row._id?.tingkat);
+          const sem = row._id?.semester === 'Genap' ? 'Genap' : 'Ganjil';
+          const ta = String(row._id?.tahun_ajaran || '').trim();
+          if (!ta || t < 7 || t > 9) continue;
+          const k = `${t}__${sem}`;
+          const prev = slotTaBest.get(k);
+          if (!prev || row.cnt > prev.cnt || (row.cnt === prev.cnt && ta.localeCompare(prev.ta) > 0)) {
+            slotTaBest.set(k, { ta, cnt: row.cnt });
+          }
+          if (t === 9 && (!detectedKelas9Ta || ta.localeCompare(detectedKelas9Ta) > 0)) {
+            detectedKelas9Ta = ta;
+          }
+        }
+        const effectiveBaseTa =
+          requestedBaseTa || detectedKelas9Ta || activePeriod?.tahun_ajaran || `${new Date().getFullYear()}/${new Date().getFullYear() + 1}`;
+
+        // Indeks existing docs per (student, subject, tingkat, semester)
+        const existingBucket = new Map<string, typeof existingForStudents>();
+        for (const g of existingForStudents) {
+          const key = `${String(g.student_id)}__${String(g.transkrip_subject_id)}__${Number(g.tingkat)}__${g.semester}`;
+          if (!existingBucket.has(key)) existingBucket.set(key, []);
+          existingBucket.get(key)!.push(g);
+        }
+
+        const ops: Array<Parameters<typeof TranskripSemesterGrade.bulkWrite>[0][number]> = [];
+        let upsertedCount = 0;
+        let deletedCount = 0;
+
+        for (const item of entries) {
+          const sid = String(item?.student_id || '');
+          const subId = String(item?.transkrip_subject_id || '');
+          const slotNum = Number(item?.slot);
+          const slotDef = TRANSKRIP_SLOTS.find((s) => s.slot === slotNum);
+          const student = studentMap.get(sid);
+          if (!student || !validSubjectIds.has(subId) || !slotDef) continue;
+
+          const bucketKey = `${sid}__${subId}__${slotDef.tingkat}__${slotDef.semester}`;
+          const existingDocs = (existingBucket.get(bucketKey) || []).sort((a, b) => {
+            const ta = a.updatedAt ? new Date(a.updatedAt).getTime() : 0;
+            const tb = b.updatedAt ? new Date(b.updatedAt).getTime() : 0;
+            return tb - ta;
+          });
+
+          const rawNilai = item?.nilai;
+          if (rawNilai === null || rawNilai === undefined || String(rawNilai).trim() === '') {
+            if (existingDocs.length > 0) {
+              ops.push({
+                deleteMany: {
+                  filter: {
+                    student_id: student._id,
+                    transkrip_subject_id: new mongoose.Types.ObjectId(subId),
+                    tingkat: slotDef.tingkat,
+                    semester: slotDef.semester,
+                  },
+                },
+              });
+              deletedCount++;
+            }
+            continue;
+          }
+
+          const num = Number(String(rawNilai).replace(',', '.').trim());
+          if (!Number.isFinite(num) || num < 0 || num > 100) {
+            res.status(400).json({
+              error: `Nilai untuk ${student.nama} (${slotDef.fullLabel}) tidak valid (${String(rawNilai)}). Gunakan angka 0 sampai 100.`,
+            });
+            return;
+          }
+          const rounded = Math.round(num * 100) / 100;
+          const kelasLabel = classNameMap.get(String(student.kelas_id)) || '';
+
+          if (existingDocs.length > 0) {
+            const primary = existingDocs[0];
+            ops.push({
+              updateOne: {
+                filter: { _id: primary._id },
+                update: {
+                  $set: {
+                    nisn: student.nisn || '',
+                    nama: student.nama,
+                    tingkat: slotDef.tingkat,
+                    semester: slotDef.semester,
+                    kelas_label: kelasLabel,
+                    nilai: rounded,
+                    source: 'manual',
+                    updated_by: req.user?.id ? new mongoose.Types.ObjectId(req.user.id) : null,
+                  },
+                },
+              },
+            });
+            // Bersihkan duplikat lama di slot yang sama agar rata-rata & detail 100% sinkron
+            for (let i = 1; i < existingDocs.length; i++) {
+              ops.push({ deleteOne: { filter: { _id: existingDocs[i]._id } } });
+            }
+          } else {
+            const optTa = typeof item?.tahun_ajaran === 'string' ? item.tahun_ajaran.trim() : '';
+            const taToUse =
+              optTa ||
+              slotTaBest.get(`${slotDef.tingkat}__${slotDef.semester}`)?.ta ||
+              deriveTaForTingkat(effectiveBaseTa, slotDef.tingkat);
+            ops.push({
+              updateOne: {
+                filter: {
+                  student_id: student._id,
+                  tahun_ajaran: taToUse,
+                  semester: slotDef.semester,
+                  transkrip_subject_id: new mongoose.Types.ObjectId(subId),
+                },
+                update: {
+                  $set: {
+                    nisn: student.nisn || '',
+                    nama: student.nama,
+                    tingkat: slotDef.tingkat,
+                    kelas_label: kelasLabel,
+                    nilai: rounded,
+                    source: 'manual',
+                    updated_by: req.user?.id ? new mongoose.Types.ObjectId(req.user.id) : null,
+                  },
+                },
+                upsert: true,
+              },
+            });
+          }
+          upsertedCount++;
+        }
+
+        if (ops.length === 0) {
+          res.json({
+            upsertedCount: 0,
+            deletedCount: 0,
+            message: 'Tidak ada perubahan nilai yang perlu disimpan.',
+          });
+          return;
+        }
+
+        await TranskripSemesterGrade.bulkWrite(ops);
+        res.json({
+          upsertedCount,
+          deletedCount,
+          message: `Berhasil menyimpan ${upsertedCount} nilai${deletedCount > 0 ? ` dan menghapus ${deletedCount} nilai kosong` : ''}. Data sudah disinkronkan ke rekap, rata-rata, dan pratinjau transkrip detail.`,
+        });
+      } catch (err) {
+        res.status(400).json({ error: err instanceof Error ? err.message : 'Gagal menyimpan nilai 6 semester.' });
       }
     }
   );

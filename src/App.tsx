@@ -22,6 +22,8 @@ import {
   LogOut,
   Menu,
   MessageSquareText,
+  PanelLeftClose,
+  PanelLeftOpen,
   Printer,
   Settings,
   Shield,
@@ -51,6 +53,7 @@ import { toastNotify } from './utils/notify';
 
 const DEFAULT_SCHOOL_LOGO = '/assets/aistudio/Logo_SMP_19759808.png';
 const ACTIVE_PAGE_STORAGE_KEY = 'erapor_active_page';
+const SIDEBAR_OPEN_STORAGE_KEY = 'erapor_sidebar_open';
 
 function readPageFromPathname(pathname: string): string | null {
   const raw = pathname.replace(/^\/+/, '').split('/')[0].trim();
@@ -87,6 +90,25 @@ export default function App() {
 
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState<boolean>(() => {
+    try {
+      const saved = window.localStorage.getItem(SIDEBAR_OPEN_STORAGE_KEY);
+      return saved === null ? true : saved === '1';
+    } catch {
+      return true;
+    }
+  });
+  const toggleSidebar = useCallback(() => {
+    setSidebarOpen((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(SIDEBAR_OPEN_STORAGE_KEY, next ? '1' : '0');
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }, []);
   const [schoolHeader, setSchoolHeader] = useState<{
     nama_sekolah: string;
     npsn: string;
@@ -453,7 +475,14 @@ export default function App() {
           'transkrip-ijazah': 'ijazah',
           'transkrip-mapping': 'mapping',
         };
-        return <TranskripPage user={user} activeTab={tabMap[pageId] || 'cetak'} onNotify={notify} />;
+        return (
+          <TranskripPage
+            user={user}
+            activeTab={tabMap[pageId] || 'cetak'}
+            onNotify={notify}
+            onNavigate={setActivePage}
+          />
+        );
       }
       case 'ekskul-dashboard':
       case 'ekskul-daftar':
@@ -704,7 +733,14 @@ export default function App() {
       )}
 
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:block w-[284px] shrink-0 sticky top-0 h-screen">{SidebarContent}</aside>
+      <aside
+        className={`hidden lg:block shrink-0 sticky top-0 h-screen overflow-hidden transition-[width] duration-200 ease-in-out ${
+          sidebarOpen ? 'w-[284px]' : 'w-0'
+        }`}
+        aria-hidden={!sidebarOpen}
+      >
+        <div className="w-[284px] h-full">{SidebarContent}</div>
+      </aside>
 
       {/* Mobile Drawer */}
       {mobileMenuOpen && (
@@ -726,6 +762,16 @@ export default function App() {
             >
               {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
             </button>
+            <button
+              type="button"
+              onClick={toggleSidebar}
+              className="hidden lg:inline-flex items-center justify-center p-2 rounded-lg border border-emerald-200 text-[#0c4a36] hover:bg-emerald-50 transition-colors"
+              title={sidebarOpen ? 'Tutup Sidebar' : 'Buka Sidebar'}
+              aria-label={sidebarOpen ? 'Tutup Sidebar' : 'Buka Sidebar'}
+              aria-expanded={sidebarOpen}
+            >
+              {sidebarOpen ? <PanelLeftClose className="w-5 h-5" /> : <PanelLeftOpen className="w-5 h-5" />}
+            </button>
             <div className="min-w-0">
               <div className="text-xs font-semibold text-[#059669] truncate">
                 {currentNav.section} / {currentNav.label}
@@ -744,7 +790,7 @@ export default function App() {
           </div>
         </header>
 
-        <main className="flex-1 p-4 sm:p-6 max-w-[1440px] w-full mx-auto">
+        <main className={`flex-1 p-4 sm:p-6 w-full mx-auto transition-[max-width] duration-200 ${sidebarOpen ? 'max-w-[1440px]' : 'max-w-full'}`}>
           <ErrorBoundary key={activePage}>
             <Routes>
               {ROUTE_IDS.map((id) => (

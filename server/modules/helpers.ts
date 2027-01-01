@@ -278,7 +278,7 @@ async function computeTranskripRecapData(opts: { kelasId?: string; studentId?: s
   const kelasNameMap = new Map(kelas9List.map((k) => [String(k._id), k.nama_kelas]));
 
   let targetClassIds = kelas9Ids;
-  if (opts.kelasId && opts.kelasId !== 'ALL') {
+  if (opts.kelasId && opts.kelasId !== 'ALL' && !opts.studentId) {
     if (!kelas9Ids.includes(opts.kelasId)) {
       return {
         kelas9List,
@@ -316,17 +316,22 @@ async function computeTranskripRecapData(opts: { kelasId?: string; studentId?: s
     if (!gradesByStudent.has(sid)) gradesByStudent.set(sid, []);
     gradesByStudent.get(sid)!.push(g);
 
-    const semKey = `${g.tahun_ajaran}__${g.semester}`;
+    const taClean = String(g.tahun_ajaran || '').trim();
+    const semClean = g.semester === 'Genap' ? 'Genap' : 'Ganjil';
+    const tingkatNum = Number(g.tingkat);
+    const semKey = `${taClean}__${semClean}`;
     if (!semMetaMap.has(semKey)) {
       semMetaMap.set(semKey, {
         key: semKey,
-        tahun_ajaran: g.tahun_ajaran,
-        semester: g.semester,
+        tahun_ajaran: taClean,
+        semester: semClean,
         tingkatCounts: new Map<number, number>(),
       });
     }
     const meta = semMetaMap.get(semKey)!;
-    meta.tingkatCounts.set(g.tingkat, (meta.tingkatCounts.get(g.tingkat) || 0) + 1);
+    if (Number.isFinite(tingkatNum) && tingkatNum >= 7 && tingkatNum <= 9) {
+      meta.tingkatCounts.set(tingkatNum, (meta.tingkatCounts.get(tingkatNum) || 0) + 1);
+    }
   }
 
   const semesters = Array.from(semMetaMap.values())
@@ -352,32 +357,58 @@ async function computeTranskripRecapData(opts: { kelasId?: string; studentId?: s
       return a.semester === b.semester ? 0 : a.semester === 'Ganjil' ? -1 : 1;
     });
 
+  // Fallback mapping tahun_ajaran__semester -> tingkat dominan jika ada record dengan tingkat di luar 7..9
+  const semDominantTingkat = new Map<string, number>();
+  for (const s of semesters) {
+    semDominantTingkat.set(s.key, s.tingkat);
+  }
+
   const studentRows: TranskripRecapRow[] = students.map((st) => {
     const sid = String(st._id);
     const stGrades = gradesByStudent.get(sid) || [];
     const semesterValues: Record<string, Record<string, number>> = {};
     const slotValues: Record<string, Array<number | null>> = {};
-    const slotYearTracker: Record<string, string[]> = {};
-    const subjectBuckets = new Map<string, number[]>();
+    const slotUpdatedTracker: Record<string, Array<{ updatedAt: number; ta: string; source: string } | null>> = {};
+    const nonSlottedBuckets = new Map<string, number[]>();
+    const filledSlotsSet = new Set<number>();
 
     for (const g of stGrades) {
-      const semKey = `${g.tahun_ajaran}__${g.semester}`;
+      const nilaiNum = Number(g.nilai);
+      if (!Number.isFinite(nilaiNum)) continue;
+      const taClean = String(g.tahun_ajaran || '').trim();
+      const semClean: 'Ganjil' | 'Genap' = g.semester === 'Genap' ? 'Genap' : 'Ganjil';
+      const semKey = `${taClean}__${semClean}`;
       const subjId = String(g.transkrip_subject_id);
       if (!semesterValues[semKey]) semesterValues[semKey] = {};
-      semesterValues[semKey][subjId] = g.nilai;
-      if (!subjectBuckets.has(subjId)) subjectBuckets.set(subjId, []);
-      subjectBuckets.get(subjId)!.push(g.nilai);
+      semesterValues[semKey][subjId] = nilaiNum;
 
-      if (g.tingkat >= 7 && g.tingkat <= 9) {
-        const slotIdx = (g.tingkat - 7) * 2 + (g.semester === 'Genap' ? 1 : 0);
+      const rawTingkat = Number(g.tingkat);
+      const effectiveTingkat =
+        rawTingkat >= 7 && rawTingkat <= 9 ? rawTingkat : semDominantTingkat.get(semKey) || 0;
+
+      if (effectiveTingkat >= 7 && effectiveTingkat <= 9) {
+        const slotIdx = (effectiveTingkat - 7) * 2 + (semClean === 'Genap' ? 1 : 0);
+        filledSlotsSet.add(slotIdx);
         if (!slotValues[subjId]) {
           slotValues[subjId] = [null, null, null, null, null, null];
-          slotYearTracker[subjId] = ['', '', '', '', '', ''];
+          slotUpdatedTracker[subjId] = [null, null, null, null, null, null];
         }
-        if (!slotYearTracker[subjId][slotIdx] || g.tahun_ajaran.localeCompare(slotYearTracker[subjId][slotIdx]) >= 0) {
-          slotValues[subjId][slotIdx] = g.nilai;
-          slotYearTracker[subjId][slotIdx] = g.tahun_ajaran;
+        const prev = slotUpdatedTracker[subjId][slotIdx];
+        const ts = g.updatedAt ? new Date(g.updatedAt).getTime() : 0;
+        const src = String(g.source || 'excel');
+        // Pilih record terbaru pada slot yang sama (jika timestamp sama, dahulukan input manual)
+        const shouldReplace =
+          !prev ||
+          ts > prev.updatedAt ||
+          (ts === prev.updatedAt && src === 'manual' && prev.source !== 'manual') ||
+          (ts === prev.updatedAt && src === prev.source && taClean.localeCompare(prev.ta) >= 0);
+        if (shouldReplace) {
+          slotValues[subjId][slotIdx] = nilaiNum;
+          slotUpdatedTracker[subjId][slotIdx] = { updatedAt: ts, ta: taClean, source: src };
         }
+      } else {
+        if (!nonSlottedBuckets.has(subjId)) nonSlottedBuckets.set(subjId, []);
+        nonSlottedBuckets.get(subjId)!.push(nilaiNum);
       }
     }
 
@@ -387,7 +418,14 @@ async function computeTranskripRecapData(opts: { kelasId?: string; studentId?: s
 
     for (const subj of subjects) {
       const subId = String(subj._id);
-      const vals = subjectBuckets.get(subId) || [];
+      const slots = slotValues[subId] || [];
+      const vals: number[] = [];
+      for (const v of slots) {
+        if (typeof v === 'number' && Number.isFinite(v)) vals.push(v);
+      }
+      const extra = nonSlottedBuckets.get(subId);
+      if (extra && extra.length > 0) vals.push(...extra);
+
       if (vals.length === 0) {
         subjectAverages[subId] = null;
       } else {
@@ -404,6 +442,10 @@ async function computeTranskripRecapData(opts: { kelasId?: string; studentId?: s
         ? Math.round((validSubjAvgs.reduce((acc, v) => acc + v, 0) / validSubjAvgs.length) * 100) / 100
         : null;
 
+    // Pastikan jumlah semester terisi mencerminkan slot semester unik (1..6) atau fallback semKey
+    const filledSemesterCount =
+      filledSlotsSet.size > 0 ? filledSlotsSet.size : Object.keys(semesterValues).length;
+
     return {
       _id: sid,
       nisn: st.nisn || '',
@@ -419,7 +461,7 @@ async function computeTranskripRecapData(opts: { kelasId?: string; studentId?: s
       slotValues,
       subjectAverages,
       overallAverage,
-      filledSemesterCount: Object.keys(semesterValues).length,
+      filledSemesterCount,
       filledSubjectCount,
       totalSubjects: subjects.length,
     };

@@ -40,9 +40,51 @@ import {
 } from '../../types';
 import { askConfirm, hideLoading, reportError, reportSuccess, showLoading } from '../../utils/notify';
 import { TablePagination } from '../TablePagination';
-import { fmtId, getSourceIdList, type TranskripPageProps } from './helpers';
+import {
+  TRANSKRIP_FOCUS_STUDENT_KEY,
+  fmtId,
+  getSourceIdList,
+  type TranskripPageProps,
+} from './helpers';
 
-export function useTranskripController({ user, activeTab, onNotify }: TranskripPageProps) {
+export interface TranskripInput6SemSlot {
+  slot: number;
+  index: number;
+  tingkat: number;
+  semester: SemesterType;
+  label: string;
+  fullLabel: string;
+  defaultTa: string;
+}
+
+export interface TranskripInput6SemCell {
+  nilai: number;
+  source: string;
+  tahun_ajaran: string;
+  semester: SemesterType;
+  tingkat: number;
+}
+
+export interface TranskripInput6SemGrid {
+  base_ta_kelas_9: string;
+  kelas_id: string;
+  expectedSemesterCount: number;
+  subjects: Array<{ _id: string; nama_mapel: string; kategori: string; urutan: number }>;
+  slots: TranskripInput6SemSlot[];
+  students: Array<{
+    _id: string;
+    nisn: string;
+    nis: string;
+    nama: string;
+    kelas_id: string;
+    kelasNama: string;
+    filledSemesterCount: number;
+    isSemMismatch: boolean;
+  }>;
+  values: Record<string, Record<string, Array<TranskripInput6SemCell | null>>>;
+}
+
+export function useTranskripController({ user, activeTab, onNotify, onNavigate }: TranskripPageProps) {
   const isAdminOrKurikulum = user.role === 'admin' || user.role === 'kurikulum';
   const canEditData = isAdminOrKurikulum;
   const isCetakView = activeTab === 'cetak' || activeTab === 'cetak-detail';
@@ -107,23 +149,17 @@ export function useTranskripController({ user, activeTab, onNotify }: TranskripP
   const [pullSemester, setPullSemester] = useState<SemesterType>('Ganjil');
   const [pullTingkat, setPullTingkat] = useState<string>('');
 
-  // Manual Grade Input state
+  // Manual Grade Input 6-semester Excel-like state
   const [inputKelasId, setInputKelasId] = useState<string>('ALL');
-  const [inputTa, setInputTa] = useState<string>('');
-  const [inputSemester, setInputSemester] = useState<SemesterType>('Ganjil');
-  const [inputTingkat, setInputTingkat] = useState<number>(9);
+  const [inputBaseTa, setInputBaseTa] = useState<string>('');
   const [inputSearch, setInputSearch] = useState<string>('');
+  const [inputOnlyMismatch, setInputOnlyMismatch] = useState<boolean>(false);
+  const [inputFocusStudentId, setInputFocusStudentId] = useState<string>('');
   const [inputPage, setInputPage] = useState<number>(1);
   const [inputPageSize, setInputPageSize] = useState<number>(25);
-  const [inputGrid, setInputGrid] = useState<{
-    tahun_ajaran: string;
-    semester: SemesterType;
-    tingkat: number;
-    subjects: Array<{ _id: string; nama_mapel: string; kategori: string; urutan: number }>;
-    students: Array<{ _id: string; nisn: string; nis: string; nama: string; kelas_id: string; kelasNama: string }>;
-    values: Record<string, Record<string, { nilai: number; source: string; tingkat: number }>>;
-  } | null>(null);
+  const [inputGrid, setInputGrid] = useState<TranskripInput6SemGrid | null>(null);
   const [inputDrafts, setInputDrafts] = useState<Record<string, string>>({});
+  const [inputOriginalDrafts, setInputOriginalDrafts] = useState<Record<string, string>>({});
   const [inputDirtyKeys, setInputDirtyKeys] = useState<Set<string>>(() => new Set());
   const [loadingInputGrid, setLoadingInputGrid] = useState(false);
   const [savingInputGrid, setSavingInputGrid] = useState(false);
@@ -187,8 +223,7 @@ export function useTranskripController({ user, activeTab, onNotify }: TranskripP
         setPullPeriodId((prev) => prev || m.activePeriod!._id);
         setPullTa((prev) => prev || m.activePeriod!.tahun_ajaran);
         setPullSemester(m.activePeriod.semester);
-        setInputTa((prev) => prev || m.activePeriod!.tahun_ajaran);
-        setInputSemester(m.activePeriod.semester);
+        setInputBaseTa((prev) => prev || m.activePeriod!.tahun_ajaran);
       }
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Gagal memuat metadata transkrip.', true);
@@ -253,62 +288,109 @@ export function useTranskripController({ user, activeTab, onNotify }: TranskripP
   }, [selectedKelasId, loadRecap]);
 
   const loadInputGrid = useCallback(
-    async (opts?: { kelasId?: string; ta?: string; sem?: SemesterType; tingkat?: number }) => {
-      const targetTa = (opts?.ta ?? inputTa).trim();
-      const targetSem = opts?.sem ?? inputSemester;
-      const targetTingkat = opts?.tingkat ?? inputTingkat;
+    async (opts?: { kelasId?: string; baseTa?: string }) => {
       const targetKelas = opts?.kelasId ?? inputKelasId;
-      if (!targetTa) {
-        onNotify('Tahun ajaran wajib diisi sebelum memuat form input nilai.', true);
-        return;
-      }
+      const targetBaseTa = (opts?.baseTa ?? inputBaseTa).trim();
       setLoadingInputGrid(true);
       try {
         const qs = new URLSearchParams({
-          kelas_id: targetKelas,
-          tahun_ajaran: targetTa,
-          semester: targetSem,
-          tingkat: String(targetTingkat),
+          kelas_id: targetKelas || 'ALL',
         });
-        const data = await apiRequest<{
-          tahun_ajaran: string;
-          semester: SemesterType;
-          tingkat: number;
-          subjects: Array<{ _id: string; nama_mapel: string; kategori: string; urutan: number }>;
-          students: Array<{ _id: string; nisn: string; nis: string; nama: string; kelas_id: string; kelasNama: string }>;
-          values: Record<string, Record<string, { nilai: number; source: string; tingkat: number }>>;
-        }>(`/api/transkrip/grades-grid?${qs.toString()}`);
+        if (targetBaseTa) qs.set('base_ta_kelas_9', targetBaseTa);
+        const data = await apiRequest<TranskripInput6SemGrid>(
+          `/api/transkrip/grades-grid-6sem?${qs.toString()}`
+        );
         setInputGrid(data);
+        if (!targetBaseTa && data.base_ta_kelas_9) {
+          setInputBaseTa(data.base_ta_kelas_9);
+        }
         const drafts: Record<string, string> = {};
         for (const st of data.students) {
           const rowMap = data.values[st._id] || {};
           for (const subj of data.subjects) {
-            const cell = rowMap[subj._id];
-            if (cell && typeof cell.nilai === 'number') {
-              drafts[`${st._id}__${subj._id}`] = String(cell.nilai).replace('.', ',');
+            const slotArr = rowMap[subj._id];
+            if (!Array.isArray(slotArr)) continue;
+            for (let idx = 0; idx < 6; idx++) {
+              const cell = slotArr[idx];
+              if (cell && typeof cell.nilai === 'number') {
+                const formatted = Number.isInteger(cell.nilai)
+                  ? String(cell.nilai)
+                  : String(cell.nilai).replace('.', ',');
+                drafts[`${st._id}__${subj._id}__${idx + 1}`] = formatted;
+              }
             }
           }
         }
         setInputDrafts(drafts);
+        setInputOriginalDrafts(drafts);
         setInputDirtyKeys(new Set());
         setInputPage(1);
       } catch (err) {
-        onNotify(err instanceof Error ? err.message : 'Gagal memuat form input nilai transkrip.', true);
+        onNotify(err instanceof Error ? err.message : 'Gagal memuat form input nilai 6 semester.', true);
       } finally {
         setLoadingInputGrid(false);
       }
     },
-    [inputTa, inputSemester, inputTingkat, inputKelasId, onNotify]
+    [inputKelasId, inputBaseTa, onNotify]
   );
 
+  const openInputForStudent = useCallback(
+    (studentId: string, nama: string, kelasId?: string) => {
+      try {
+        window.sessionStorage.setItem(
+          TRANSKRIP_FOCUS_STUDENT_KEY,
+          JSON.stringify({ id: studentId, nama, kelasId: kelasId || 'ALL' })
+        );
+      } catch {
+        // ignore
+      }
+      if (onNavigate) {
+        onNavigate('transkrip-input');
+      }
+    },
+    [onNavigate]
+  );
+
+  const didConsumeFocusRef = useRef(false);
   useEffect(() => {
-    if (activeTab === 'input' && inputTa && !inputGrid && !loadingInputGrid) {
-      loadInputGrid();
+    if (activeTab !== 'input') {
+      didConsumeFocusRef.current = false;
+      return;
     }
-  }, [activeTab, inputTa, inputGrid, loadingInputGrid, loadInputGrid]);
+    if (didConsumeFocusRef.current) return;
+    didConsumeFocusRef.current = true;
+    try {
+      const raw = window.sessionStorage.getItem(TRANSKRIP_FOCUS_STUDENT_KEY);
+      if (raw) {
+        window.sessionStorage.removeItem(TRANSKRIP_FOCUS_STUDENT_KEY);
+        const parsed = JSON.parse(raw) as { id?: string; nama?: string; kelasId?: string };
+        const nextKelas = parsed.kelasId || 'ALL';
+        setInputKelasId(nextKelas);
+        setInputSearch(parsed.nama || '');
+        setInputFocusStudentId(parsed.id || '');
+        setInputOnlyMismatch(false);
+        setInputPage(1);
+        void loadInputGrid({ kelasId: nextKelas });
+        return;
+      }
+    } catch {
+      // ignore
+    }
+    if (!inputGrid && !loadingInputGrid) {
+      void loadInputGrid();
+    }
+  }, [activeTab, inputGrid, loadingInputGrid, loadInputGrid]);
+
+  const inputMismatchCount = useMemo(
+    () => (inputGrid?.students || []).filter((st) => st.isSemMismatch).length,
+    [inputGrid]
+  );
 
   const inputFilteredStudents = useMemo(() => {
-    const list = inputGrid?.students || [];
+    let list = inputGrid?.students || [];
+    if (inputOnlyMismatch) {
+      list = list.filter((st) => st.isSemMismatch);
+    }
     const q = inputSearch.trim().toLowerCase();
     if (!q) return list;
     return list.filter(
@@ -318,7 +400,7 @@ export function useTranskripController({ user, activeTab, onNotify }: TranskripP
         st.nis.toLowerCase().includes(q) ||
         st.kelasNama.toLowerCase().includes(q)
     );
-  }, [inputGrid, inputSearch]);
+  }, [inputGrid, inputSearch, inputOnlyMismatch]);
 
   const inputTotalPages = Math.max(1, Math.ceil(inputFilteredStudents.length / inputPageSize));
   const inputSafePage = Math.min(inputPage, inputTotalPages);
@@ -327,12 +409,18 @@ export function useTranskripController({ user, activeTab, onNotify }: TranskripP
     [inputFilteredStudents, inputSafePage, inputPageSize]
   );
 
-  const handleInputCellChange = (studentId: string, subjectId: string, val: string) => {
-    const key = `${studentId}__${subjectId}`;
+  const handleInputCellChange = (studentId: string, subjectId: string, slot: number, val: string) => {
+    const key = `${studentId}__${subjectId}__${slot}`;
     setInputDrafts((prev) => ({ ...prev, [key]: val }));
+    const orig = inputOriginalDrafts[key] ?? '';
+    const isChanged = val.trim().replace('.', ',') !== orig.trim().replace('.', ',');
     setInputDirtyKeys((prev) => {
       const next = new Set(prev);
-      next.add(key);
+      if (isChanged) {
+        next.add(key);
+      } else {
+        next.delete(key);
+      }
       return next;
     });
   };
@@ -344,42 +432,44 @@ export function useTranskripController({ user, activeTab, onNotify }: TranskripP
       return;
     }
 
-    const entries: Array<{ student_id: string; transkrip_subject_id: string; nilai: number | null }> = [];
+    const entries: Array<{
+      student_id: string;
+      transkrip_subject_id: string;
+      slot: number;
+      nilai: number | null;
+    }> = [];
     for (const key of Array.from(inputDirtyKeys)) {
-      const [student_id, transkrip_subject_id] = key.split('__');
+      const [student_id, transkrip_subject_id, slotStr] = key.split('__');
+      const slot = Number(slotStr);
       const raw = String(inputDrafts[key] ?? '').trim();
       if (!raw) {
-        entries.push({ student_id, transkrip_subject_id, nilai: null });
+        entries.push({ student_id, transkrip_subject_id, slot, nilai: null });
         continue;
       }
       const num = Number(raw.replace(',', '.'));
       if (!Number.isFinite(num) || num < 0 || num > 100) {
         const stName = inputGrid.students.find((s) => s._id === student_id)?.nama || 'Murid';
         const subName = inputGrid.subjects.find((s) => s._id === transkrip_subject_id)?.nama_mapel || 'Mapel';
-        onNotify(`Nilai tidak valid pada ${stName} (${subName}): "${raw}". Gunakan angka 0–100.`, true);
+        onNotify(`Nilai tidak valid pada ${stName} (${subName} S${slot}): "${raw}". Gunakan angka 0–100.`, true);
         return;
       }
-      entries.push({ student_id, transkrip_subject_id, nilai: Math.round(num * 100) / 100 });
+      entries.push({ student_id, transkrip_subject_id, slot, nilai: Math.round(num * 100) / 100 });
     }
 
     setSavingInputGrid(true);
-    showLoading('Menyimpan nilai transkrip...');
+    showLoading('Menyimpan nilai transkrip 6 semester...');
     try {
-      const res = await apiRequest<{ message: string }>('/api/transkrip/grades-bulk', {
+      const res = await apiRequest<{ message: string }>('/api/transkrip/grades-bulk-6sem', {
         method: 'POST',
         body: JSON.stringify({
-          tahun_ajaran: inputGrid.tahun_ajaran,
-          semester: inputGrid.semester,
-          tingkat: inputGrid.tingkat,
+          base_ta_kelas_9: inputBaseTa.trim() || inputGrid.base_ta_kelas_9,
           entries,
         }),
       });
       await reportSuccess('Berhasil', res.message);
       await loadInputGrid({
         kelasId: inputKelasId,
-        ta: inputGrid.tahun_ajaran,
-        sem: inputGrid.semester,
-        tingkat: inputGrid.tingkat,
+        baseTa: inputBaseTa.trim() || inputGrid.base_ta_kelas_9,
       });
       loadRecap(selectedKelasId);
       loadBatches();
@@ -1007,19 +1097,20 @@ export function useTranskripController({ user, activeTab, onNotify }: TranskripP
     handleSelectLegerFile,
     ijazahDrafts,
     ijazahFileInputRef,
+    inputBaseTa,
     inputDirtyKeys,
     inputDrafts,
     inputFilteredStudents,
+    inputFocusStudentId,
     inputGrid,
     inputKelasId,
+    inputMismatchCount,
+    inputOnlyMismatch,
     inputPage,
     inputPageSize,
     inputPagedStudents,
     inputSafePage,
     inputSearch,
-    inputSemester,
-    inputTa,
-    inputTingkat,
     inputTotalPages,
     inspectResult,
     isAdminOrKurikulum,
@@ -1044,6 +1135,7 @@ export function useTranskripController({ user, activeTab, onNotify }: TranskripP
     onNotify,
     openAddSubject,
     openEditSubject,
+    openInputForStudent,
     openMergeModal,
     pageSize,
     pagedStudents,
@@ -1081,16 +1173,16 @@ export function useTranskripController({ user, activeTab, onNotify }: TranskripP
     setExportingBulk,
     setExportingRecapExcel,
     setIjazahDrafts,
+    setInputBaseTa,
     setInputDirtyKeys,
     setInputDrafts,
+    setInputFocusStudentId,
     setInputGrid,
     setInputKelasId,
+    setInputOnlyMismatch,
     setInputPage,
     setInputPageSize,
     setInputSearch,
-    setInputSemester,
-    setInputTa,
-    setInputTingkat,
     setInspectResult,
     setLoadingInputGrid,
     setLoadingRecap,

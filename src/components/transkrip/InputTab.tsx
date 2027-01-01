@@ -1,325 +1,468 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  AlertTriangle,
-  BookOpen,
-  CheckCircle2,
-  Download,
-  Eye,
-  FileSpreadsheet,
-  FileText,
-  FolderArchive,
-  GitMerge,
-  Layers,
-  Plus,
-  Printer,
-  RefreshCw,
-  Save,
-  Search,
-  Settings,
-  Trash2,
-  Upload,
-  X,
-} from 'lucide-react';
-import {
-  apiRequest,
-  downloadAuthenticatedPdf,
-  downloadAuthenticatedZip,
-  downloadWithAuth,
-  uploadWithAuth,
-} from '../../api';
-import {
-  AuthUser,
-  SemesterType,
-  TranskripInspectResponse,
-  TranskripMetaResponse,
-  TranskripRecapResponse,
-  TranskripRecapStudent,
-  TranskripSemesterBatch,
-  TranskripSubjectRecord,
-  TranskripUploadMode,
-} from '../../types';
-import { askConfirm, hideLoading, reportError, reportSuccess, showLoading } from '../../utils/notify';
+import React from 'react';
+import { AlertTriangle, Filter, RefreshCw, Save, Search, X } from 'lucide-react';
 import { TablePagination } from '../TablePagination';
-
 import type { TranskripController } from './useTranskripController';
+
+const FROZEN_NO_W = 44;
+const FROZEN_NAME_W = 216;
+const FROZEN_KELAS_W = 68;
+const FROZEN_NAME_LEFT = FROZEN_NO_W;
+const FROZEN_KELAS_LEFT = FROZEN_NO_W + FROZEN_NAME_W;
+
+const SLOT_HEADERS_FALLBACK = [
+  { slot: 1, index: 0, tingkat: 7, semester: 'Ganjil' as const, label: 'S1', fullLabel: 'Kls 7 Ganjil', defaultTa: '' },
+  { slot: 2, index: 1, tingkat: 7, semester: 'Genap' as const, label: 'S2', fullLabel: 'Kls 7 Genap', defaultTa: '' },
+  { slot: 3, index: 2, tingkat: 8, semester: 'Ganjil' as const, label: 'S3', fullLabel: 'Kls 8 Ganjil', defaultTa: '' },
+  { slot: 4, index: 3, tingkat: 8, semester: 'Genap' as const, label: 'S4', fullLabel: 'Kls 8 Genap', defaultTa: '' },
+  { slot: 5, index: 4, tingkat: 9, semester: 'Ganjil' as const, label: 'S5', fullLabel: 'Kls 9 Ganjil', defaultTa: '' },
+  { slot: 6, index: 5, tingkat: 9, semester: 'Genap' as const, label: 'S6', fullLabel: 'Kls 9 Genap', defaultTa: '' },
+];
 
 export const InputTab: React.FC<{ c: TranskripController }> = ({ c }) => {
   const {
     activeTab,
     canEditData,
-    currentPage,
     handleInputCellChange,
     handleSaveInputGrades,
+    inputBaseTa,
     inputDirtyKeys,
     inputDrafts,
     inputFilteredStudents,
+    inputFocusStudentId,
     inputGrid,
     inputKelasId,
+    inputMismatchCount,
+    inputOnlyMismatch,
     inputPageSize,
     inputPagedStudents,
     inputSafePage,
     inputSearch,
-    inputSemester,
-    inputTa,
-    inputTingkat,
     kelas9List,
     loadInputGrid,
     loadingInputGrid,
-    pageSize,
     savingInputGrid,
+    setInputBaseTa,
+    setInputFocusStudentId,
     setInputKelasId,
+    setInputOnlyMismatch,
     setInputPage,
     setInputPageSize,
     setInputSearch,
-    setInputSemester,
-    setInputTa,
-    setInputTingkat,
-    subjects,
   } = c;
 
+  if (activeTab !== 'input') return null;
+
+  const slots = inputGrid?.slots?.length === 6 ? inputGrid.slots : SLOT_HEADERS_FALLBACK;
+  const subjects = inputGrid?.subjects || [];
+
+  const handleCellKeyDown = (
+    e: React.KeyboardEvent<HTMLInputElement>,
+    rowIdx: number,
+    subjIdx: number,
+    slotIdx: number
+  ) => {
+    let targetRow = rowIdx;
+    let targetSubj = subjIdx;
+    let targetSlot = slotIdx;
+
+    if (e.key === 'Enter' || e.key === 'ArrowDown') {
+      e.preventDefault();
+      targetRow = rowIdx + 1;
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      targetRow = rowIdx - 1;
+    } else if (e.key === 'ArrowRight' && e.currentTarget.selectionEnd === e.currentTarget.value.length) {
+      e.preventDefault();
+      if (slotIdx < 5) {
+        targetSlot = slotIdx + 1;
+      } else if (subjIdx < subjects.length - 1) {
+        targetSubj = subjIdx + 1;
+        targetSlot = 0;
+      }
+    } else if (e.key === 'ArrowLeft' && e.currentTarget.selectionStart === 0) {
+      e.preventDefault();
+      if (slotIdx > 0) {
+        targetSlot = slotIdx - 1;
+      } else if (subjIdx > 0) {
+        targetSubj = subjIdx - 1;
+        targetSlot = 5;
+      }
+    } else {
+      return;
+    }
+
+    const nextEl = document.querySelector<HTMLInputElement>(
+      `input[data-grid-pos="${targetRow}-${targetSubj}-${targetSlot}"]`
+    );
+    if (nextEl) {
+      nextEl.focus();
+      nextEl.select();
+    }
+  };
+
   return (
-    <>
-      {activeTab === 'input' && (
-        <div className="space-y-4">
-          <div className="bg-white border border-emerald-200 rounded-xl p-5 shadow-xs space-y-4">
-            <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
-              <div>
-                <h3 className="text-sm font-bold text-slate-900">Form Input Nilai Transkrip Manual</h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Pilih tahun ajaran, semester, dan tingkat kelas lalu isi atau koreksi nilai langsung (skala 0–100). Kosongkan sel untuk menghapus nilai.
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                {inputDirtyKeys.size > 0 && (
-                  <span className="px-2.5 py-1 text-xs font-semibold rounded-lg bg-amber-100 border border-amber-300 text-amber-900">
-                    {inputDirtyKeys.size} perubahan belum disimpan
-                  </span>
-                )}
+    <div className="space-y-4">
+      <div className="bg-white border border-emerald-200 rounded-xl p-5 shadow-xs space-y-4">
+        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-bold text-slate-900">Input Nilai Transkrip (Grid 6 Semester)</h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Setiap mata pelajaran memiliki 6 kolom semester (S1–S6: Kelas 7 Ganjil s.d. Kelas 9 Genap). Kolom No, Nama, dan Kelas terkunci (freeze); geser kanan untuk mengisi mata pelajaran lain.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {inputDirtyKeys.size > 0 && (
+              <span className="px-2.5 py-1 text-xs font-semibold rounded-lg bg-amber-100 border border-amber-300 text-amber-900">
+                {inputDirtyKeys.size} sel diubah
+              </span>
+            )}
+            <button
+              type="button"
+              disabled={savingInputGrid || inputDirtyKeys.size === 0 || !canEditData}
+              onClick={handleSaveInputGrades}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-[#0c4a36] text-white hover:bg-[#083828] disabled:opacity-50"
+            >
+              <Save className="w-3.5 h-3.5" />
+              {savingInputGrid ? 'Menyimpan...' : 'Simpan Semua Nilai'}
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
+          <label className="text-xs font-semibold text-slate-700">
+            Kelas 9
+            <select
+              value={inputKelasId}
+              onChange={(e) => {
+                const next = e.target.value;
+                setInputKelasId(next);
+                setInputFocusStudentId('');
+                void loadInputGrid({ kelasId: next });
+              }}
+              className="mt-1 w-full px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+            >
+              <option value="ALL">Semua Kelas 9</option>
+              {kelas9List.map((k) => (
+                <option key={k._id} value={k._id}>
+                  {k.nama_kelas}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="text-xs font-semibold text-slate-700">
+            TA Acuan Kelas 9
+            <input
+              type="text"
+              value={inputBaseTa}
+              onChange={(e) => setInputBaseTa(e.target.value)}
+              placeholder="2025/2026"
+              className="mt-1 w-full px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white font-mono-tabular"
+            />
+          </label>
+
+          <label className="text-xs font-semibold text-slate-700">
+            Cari Murid
+            <div className="relative mt-1">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={inputSearch}
+                onChange={(e) => {
+                  setInputSearch(e.target.value);
+                  setInputFocusStudentId('');
+                  setInputPage(1);
+                }}
+                placeholder="Nama / NISN..."
+                className="w-full pl-8 pr-7 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+              />
+              {inputSearch && (
                 <button
                   type="button"
-                  disabled={savingInputGrid || inputDirtyKeys.size === 0 || !canEditData}
-                  onClick={handleSaveInputGrades}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-[#0c4a36] text-white hover:bg-[#083828] disabled:opacity-50"
+                  onClick={() => {
+                    setInputSearch('');
+                    setInputFocusStudentId('');
+                    setInputPage(1);
+                  }}
+                  aria-label="Hapus pencarian"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
                 >
-                  <Save className="w-3.5 h-3.5" />
-                  {savingInputGrid ? 'Menyimpan...' : 'Simpan Semua Nilai'}
+                  <X className="w-3.5 h-3.5" />
                 </button>
-              </div>
+              )}
             </div>
+          </label>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end">
-              <label className="text-xs font-semibold text-slate-700">
-                Kelas 9
-                <select
-                  value={inputKelasId}
-                  onChange={(e) => setInputKelasId(e.target.value)}
-                  className="mt-1 w-full px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
-                >
-                  <option value="ALL">Semua Kelas 9</option>
-                  {kelas9List.map((k) => (
-                    <option key={k._id} value={k._id}>
-                      {k.nama_kelas}
-                    </option>
-                  ))}
-                </select>
-              </label>
+          <button
+            type="button"
+            disabled={inputMismatchCount === 0 && !inputOnlyMismatch}
+            onClick={() => {
+              setInputOnlyMismatch((prev) => !prev);
+              setInputPage(1);
+            }}
+            className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border transition-colors disabled:opacity-50 ${
+              inputOnlyMismatch
+                ? 'bg-amber-600 text-white border-amber-700 hover:bg-amber-700'
+                : 'bg-amber-50 text-amber-900 border-amber-300 hover:bg-amber-100'
+            }`}
+          >
+            <Filter className="w-3.5 h-3.5" />
+            {inputOnlyMismatch
+              ? 'Tampilkan Semua'
+              : `Hanya Smt Berbeda (${inputMismatchCount})`}
+          </button>
 
-              <label className="text-xs font-semibold text-slate-700">
-                Tahun Ajaran
-                <input
-                  type="text"
-                  value={inputTa}
-                  onChange={(e) => setInputTa(e.target.value)}
-                  placeholder="2025/2026"
-                  className="mt-1 w-full px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
-                />
-              </label>
+          <button
+            type="button"
+            disabled={loadingInputGrid}
+            onClick={() => void loadInputGrid()}
+            className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border border-emerald-300 bg-emerald-50 text-[#0c4a36] hover:bg-emerald-100 disabled:opacity-50"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loadingInputGrid ? 'animate-spin' : ''}`} />
+            Muat Data
+          </button>
+        </div>
 
-              <label className="text-xs font-semibold text-slate-700">
-                Semester
-                <select
-                  value={inputSemester}
-                  onChange={(e) => setInputSemester(e.target.value === 'Genap' ? 'Genap' : 'Ganjil')}
-                  className="mt-1 w-full px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
-                >
-                  <option value="Ganjil">Ganjil</option>
-                  <option value="Genap">Genap</option>
-                </select>
-              </label>
+        <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-600">
+          {slots.map((sl) => (
+            <span
+              key={sl.slot}
+              className={`px-2 py-0.5 rounded border ${
+                sl.tingkat === 7
+                  ? 'bg-sky-50 border-sky-200 text-sky-900'
+                  : sl.tingkat === 8
+                  ? 'bg-indigo-50 border-indigo-200 text-indigo-900'
+                  : 'bg-emerald-50 border-emerald-200 text-emerald-900'
+              }`}
+            >
+              <strong>{sl.label}</strong>: {sl.fullLabel}
+              {sl.defaultTa ? ` (${sl.defaultTa})` : ''}
+            </span>
+          ))}
+        </div>
+      </div>
 
-              <label className="text-xs font-semibold text-slate-700">
-                Tingkat Saat Nilai Diambil
-                <select
-                  value={inputTingkat}
-                  onChange={(e) => setInputTingkat(Number(e.target.value))}
-                  className="mt-1 w-full px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
-                >
-                  <option value={7}>Kelas 7</option>
-                  <option value={8}>Kelas 8</option>
-                  <option value={9}>Kelas 9</option>
-                </select>
-              </label>
-
-              <label className="text-xs font-semibold text-slate-700">
-                Cari Murid
-                <div className="relative mt-1">
-                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    value={inputSearch}
-                    onChange={(e) => {
-                      setInputSearch(e.target.value);
-                      setInputPage(1);
-                    }}
-                    placeholder="Nama / NISN..."
-                    className="w-full pl-8 pr-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
-                  />
-                </div>
-              </label>
-
-              <button
-                type="button"
-                disabled={loadingInputGrid}
-                onClick={() => loadInputGrid()}
-                className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border border-emerald-300 bg-emerald-50 text-[#0c4a36] hover:bg-emerald-100 disabled:opacity-50"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${loadingInputGrid ? 'animate-spin' : ''}`} />
-                Muat Data
-              </button>
+      <div className="bg-white border border-emerald-200 rounded-xl overflow-hidden shadow-xs">
+        {inputGrid && (
+          <div className="px-5 py-2.5 border-b border-emerald-100 bg-emerald-50/50 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-700">
+            <div>
+              Menampilkan <strong>{inputFilteredStudents.length} murid</strong> × <strong>{subjects.length} mapel</strong> × <strong>6 semester</strong> ({subjects.length * 6} kolom nilai).
+              {inputFocusStudentId && (
+                <span className="ml-2 inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-100 border border-amber-300 text-amber-900 font-semibold text-[11px]">
+                  Fokus dari Rincian Rekap
+                </span>
+              )}
+            </div>
+            <div className="flex items-center gap-3 text-[11px] text-slate-500">
+              <span><span className="inline-block w-2.5 h-2.5 rounded-sm bg-amber-100 border border-amber-400 mr-1 align-middle" />Belum disimpan</span>
+              <span><span className="inline-block w-2.5 h-2.5 rounded-sm bg-white border border-emerald-300 mr-1 align-middle" />Sudah tersimpan</span>
+              <span>Kosongkan sel untuk menghapus nilai</span>
             </div>
           </div>
+        )}
 
-          <div className="bg-white border border-emerald-200 rounded-xl overflow-hidden shadow-xs">
-            {inputGrid && (
-              <div className="px-5 py-3 border-b border-emerald-100 bg-emerald-50/50 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-700">
-                <div>
-                  Menampilkan form nilai untuk <strong>TA {inputGrid.tahun_ajaran} {inputGrid.semester}</strong> · Tingkat <strong>Kelas {inputGrid.tingkat}</strong> ({inputGrid.students.length} murid, {inputGrid.subjects.length} mapel)
-                </div>
-                <div className="text-[11px] text-slate-500">
-                  Sel berwarna kuning menandakan perubahan yang belum disimpan.
-                </div>
-              </div>
-            )}
+        <div className="overflow-auto max-h-[68vh]">
+          <table className="w-max min-w-full text-xs border-separate border-spacing-0">
+            <thead>
+              {/* Row 1: Frozen Columns + Grouped Subject Headers */}
+              <tr>
+                <th
+                  rowSpan={2}
+                  style={{ width: FROZEN_NO_W, minWidth: FROZEN_NO_W, maxWidth: FROZEN_NO_W, left: 0 }}
+                  className="sticky top-0 z-30 px-1.5 py-2 bg-[#0c4a36] text-white border-b border-r border-emerald-800 text-center font-semibold"
+                >
+                  No
+                </th>
+                <th
+                  rowSpan={2}
+                  style={{ width: FROZEN_NAME_W, minWidth: FROZEN_NAME_W, maxWidth: FROZEN_NAME_W, left: FROZEN_NAME_LEFT }}
+                  className="sticky top-0 z-30 px-2.5 py-2 bg-[#0c4a36] text-white border-b border-r border-emerald-800 text-left font-semibold"
+                >
+                  Nama Murid
+                </th>
+                <th
+                  rowSpan={2}
+                  style={{ width: FROZEN_KELAS_W, minWidth: FROZEN_KELAS_W, maxWidth: FROZEN_KELAS_W, left: FROZEN_KELAS_LEFT }}
+                  className="sticky top-0 z-30 px-1.5 py-2 bg-[#0c4a36] text-white border-b border-r-2 border-emerald-950 text-center font-semibold shadow-[4px_0_8px_-2px_rgba(0,0,0,0.22)]"
+                >
+                  Kelas
+                </th>
+                {subjects.map((subj) => (
+                  <th
+                    key={subj._id}
+                    colSpan={6}
+                    title={`${subj.nama_mapel} (${subj.kategori === 'mulok' ? 'Muatan Lokal' : 'Nasional'})`}
+                    className={`sticky top-0 z-20 px-2 py-2 text-white border-b border-r-2 border-white/40 text-center font-semibold whitespace-nowrap ${
+                      subj.kategori === 'mulok' ? 'bg-emerald-700' : 'bg-blue-900'
+                    }`}
+                  >
+                    <div className="truncate max-w-[290px] mx-auto text-[11px]">{subj.nama_mapel}</div>
+                  </th>
+                ))}
+              </tr>
+              {/* Row 2: Semester S1..S6 Sub-headers */}
+              <tr>
+                {subjects.map((subj) =>
+                  slots.map((sl, sIdx) => (
+                    <th
+                      key={`${subj._id}__${sl.slot}`}
+                      title={`${subj.nama_mapel} — ${sl.fullLabel}${sl.defaultTa ? ` · TA ${sl.defaultTa}` : ''}`}
+                      className={`sticky top-[34px] z-20 px-1 py-1.5 w-[50px] min-w-[50px] text-[10px] font-bold text-center border-b border-slate-300 ${
+                        sIdx === 5 ? 'border-r-2 border-slate-400' : 'border-r border-slate-300'
+                      } ${
+                        subj.kategori === 'mulok'
+                          ? sl.semester === 'Ganjil'
+                            ? 'bg-emerald-100 text-emerald-950'
+                            : 'bg-emerald-200/80 text-emerald-950'
+                          : sl.semester === 'Ganjil'
+                          ? 'bg-blue-100 text-blue-950'
+                          : 'bg-blue-200/80 text-blue-950'
+                      }`}
+                    >
+                      {sl.label}
+                    </th>
+                  ))
+                )}
+              </tr>
+            </thead>
+            <tbody>
+              {loadingInputGrid && (
+                <tr>
+                  <td
+                    colSpan={3 + subjects.length * 6}
+                    className="px-4 py-12 text-center text-slate-500 bg-white"
+                  >
+                    Memuat data nilai 6 semester...
+                  </td>
+                </tr>
+              )}
+              {!loadingInputGrid &&
+                inputPagedStudents.map((st, rowIdx) => {
+                  const rowNumber = (inputSafePage - 1) * inputPageSize + rowIdx + 1;
+                  const isFocused = inputFocusStudentId === st._id;
+                  const rowBgOpaque = isFocused
+                    ? 'bg-amber-100'
+                    : st.isSemMismatch
+                    ? 'bg-amber-50'
+                    : rowIdx % 2 === 1
+                    ? 'bg-slate-50'
+                    : 'bg-white';
 
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs border-collapse">
-                <thead className="bg-[#0c4a36] text-white">
-                  <tr>
-                    <th className="px-2 py-2 border border-emerald-800 text-center w-10 sticky left-0 bg-[#0c4a36] z-10">No</th>
-                    <th className="px-2.5 py-2 border border-emerald-800 text-left min-w-[190px] sticky left-10 bg-[#0c4a36] z-10">Nama Murid</th>
-                    <th className="px-2 py-2 border border-emerald-800 text-center w-14">Kls</th>
-                    {(inputGrid?.subjects || []).map((subj) => (
-                      <th
-                        key={subj._id}
-                        className={`px-1.5 py-2 border border-emerald-800 text-center align-bottom min-w-[68px] ${
-                          subj.kategori === 'mulok' ? 'bg-emerald-700' : 'bg-blue-900'
-                        }`}
-                        title={subj.nama_mapel}
-                      >
-                        <div className="[writing-mode:vertical-rl] rotate-180 mx-auto max-h-32 text-[10px] leading-tight font-semibold whitespace-nowrap overflow-hidden text-ellipsis">
-                          {subj.nama_mapel}
-                        </div>
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200">
-                  {loadingInputGrid && (
-                    <tr>
+                  return (
+                    <tr key={st._id} className="group">
                       <td
-                        colSpan={3 + (inputGrid?.subjects.length || 1)}
-                        className="px-4 py-10 text-center text-slate-500"
+                        style={{ width: FROZEN_NO_W, minWidth: FROZEN_NO_W, maxWidth: FROZEN_NO_W, left: 0 }}
+                        className={`sticky z-10 px-1.5 py-1.5 text-center font-mono-tabular border-b border-r border-slate-200 ${rowBgOpaque} ${
+                          st.isSemMismatch ? 'border-l-4 border-l-amber-500' : ''
+                        }`}
                       >
-                        Memuat data nilai murid...
+                        {rowNumber}
                       </td>
-                    </tr>
-                  )}
-                  {!loadingInputGrid && inputPagedStudents.map((st, idx) => {
-                    const rowNumber = (inputSafePage - 1) * inputPageSize + idx + 1;
-                    return (
-                      <tr key={st._id} className="hover:bg-emerald-50/30">
-                        <td className="px-2 py-1.5 text-center font-mono-tabular border-r border-slate-200 bg-white sticky left-0 z-10">
-                          {rowNumber}
-                        </td>
-                        <td className="px-2.5 py-1.5 border-r border-slate-200 bg-white sticky left-10 z-10">
-                          <div className="font-semibold text-slate-900 leading-tight">{st.nama}</div>
-                          <div className="text-[10px] text-slate-500 font-mono-tabular">{st.nisn || st.nis || '-'}</div>
-                        </td>
-                        <td className="px-2 py-1.5 text-center border-r border-slate-200 whitespace-nowrap">
-                          {st.kelasNama}
-                        </td>
-                        {(inputGrid?.subjects || []).map((subj) => {
-                          const key = `${st._id}__${subj._id}`;
+                      <td
+                        style={{ width: FROZEN_NAME_W, minWidth: FROZEN_NAME_W, maxWidth: FROZEN_NAME_W, left: FROZEN_NAME_LEFT }}
+                        className={`sticky z-10 px-2.5 py-1.5 border-b border-r border-slate-200 ${rowBgOpaque}`}
+                      >
+                        <div className="font-semibold text-slate-900 leading-tight truncate" title={st.nama}>
+                          {st.nama}
+                        </div>
+                        <div className="flex items-center gap-1.5 text-[10px] text-slate-500 font-mono-tabular mt-0.5">
+                          <span>{st.nisn || st.nis || '-'}</span>
+                          {st.isSemMismatch && (
+                            <span
+                              title={`Jumlah semester terisi (${st.filledSemesterCount}) berbeda dari teman satu tingkatnya (umumnya ${inputGrid?.expectedSemesterCount || 0} semester).`}
+                              className="inline-flex items-center gap-0.5 px-1 py-0.2 rounded bg-amber-200 text-amber-950 font-sans font-semibold"
+                            >
+                              <AlertTriangle className="w-2.5 h-2.5" />
+                              {st.filledSemesterCount}/{inputGrid?.expectedSemesterCount || 0} smt
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                      <td
+                        style={{ width: FROZEN_KELAS_W, minWidth: FROZEN_KELAS_W, maxWidth: FROZEN_KELAS_W, left: FROZEN_KELAS_LEFT }}
+                        className={`sticky z-10 px-1.5 py-1.5 text-center font-medium text-slate-700 border-b border-r-2 border-slate-300 shadow-[4px_0_8px_-2px_rgba(15,23,42,0.12)] whitespace-nowrap ${rowBgOpaque}`}
+                      >
+                        {st.kelasNama}
+                      </td>
+                      {subjects.map((subj, subjIdx) => {
+                        const slotArr = inputGrid?.values[st._id]?.[subj._id] || [];
+                        return slots.map((sl, slotIdx) => {
+                          const key = `${st._id}__${subj._id}__${sl.slot}`;
                           const isDirty = inputDirtyKeys.has(key);
-                          const savedMeta = inputGrid?.values[st._id]?.[subj._id];
-                          const srcLabel =
+                          const savedMeta = slotArr[sl.index] || null;
+                          const srcText =
                             savedMeta?.source === 'excel'
-                              ? 'Sumber: Upload Excel'
+                              ? 'Upload Excel'
                               : savedMeta?.source === 'internal_mulok'
-                              ? 'Sumber: Mulok Internal'
+                              ? 'Mulok Internal'
                               : savedMeta?.source === 'manual'
-                              ? 'Sumber: Input Manual'
-                              : 'Belum diisi';
+                              ? 'Input Manual'
+                              : '';
+                          const title = savedMeta
+                            ? `${subj.nama_mapel} · ${sl.fullLabel} (${savedMeta.tahun_ajaran}) — Sumber: ${srcText}`
+                            : `${subj.nama_mapel} · ${sl.fullLabel}${sl.defaultTa ? ` (${sl.defaultTa})` : ''} — Belum diisi`;
+
                           return (
                             <td
-                              key={subj._id}
-                              className={`p-1 border-r border-slate-100 text-center ${
-                                isDirty ? 'bg-amber-50' : ''
-                              }`}
+                              key={key}
+                              className={`p-0.5 border-b border-slate-200 text-center ${
+                                slotIdx === 5 ? 'border-r-2 border-slate-300' : 'border-r border-slate-100'
+                              } ${isDirty ? 'bg-amber-100/70' : rowBgOpaque}`}
                             >
                               <input
                                 type="text"
                                 inputMode="decimal"
+                                data-grid-pos={`${rowIdx}-${subjIdx}-${slotIdx}`}
                                 value={inputDrafts[key] ?? ''}
-                                onChange={(e) => handleInputCellChange(st._id, subj._id, e.target.value)}
-                                title={srcLabel}
+                                onChange={(e) => handleInputCellChange(st._id, subj._id, sl.slot, e.target.value)}
+                                onKeyDown={(e) => handleCellKeyDown(e, rowIdx, subjIdx, slotIdx)}
+                                title={title}
                                 placeholder="-"
                                 disabled={!canEditData}
-                                className={`w-14 px-1.5 py-1 text-center text-xs font-mono-tabular rounded border focus:outline-none focus:ring-2 focus:ring-emerald-500 ${
+                                className={`w-[44px] h-[28px] px-1 text-center text-[11px] font-mono-tabular rounded border focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:z-10 relative ${
                                   isDirty
-                                    ? 'border-amber-400 bg-amber-50 font-semibold text-amber-950'
+                                    ? 'border-amber-500 bg-amber-50 font-bold text-amber-950'
                                     : savedMeta
-                                    ? 'border-emerald-200 bg-white text-slate-900'
-                                    : 'border-slate-200 bg-slate-50/70 text-slate-700'
+                                    ? 'border-emerald-200 bg-white text-slate-900 font-medium'
+                                    : 'border-slate-200/90 bg-slate-50/70 text-slate-700'
                                 }`}
                               />
                             </td>
                           );
-                        })}
-                      </tr>
-                    );
-                  })}
-                  {!loadingInputGrid && (!inputGrid || inputFilteredStudents.length === 0) && (
-                    <tr>
-                      <td
-                        colSpan={3 + (inputGrid?.subjects.length || 1)}
-                        className="px-4 py-10 text-center text-slate-500"
-                      >
-                        {inputGrid
-                          ? 'Tidak ada murid kelas 9 yang cocok dengan filter.'
-                          : 'Klik tombol "Muat Data" untuk membuka form input nilai.'}
-                      </td>
+                        });
+                      })}
                     </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-
-            {inputGrid && inputFilteredStudents.length > 0 && (
-              <TablePagination
-                currentPage={inputSafePage}
-                totalItems={inputFilteredStudents.length}
-                pageSize={inputPageSize}
-                onPageChange={setInputPage}
-                onPageSizeChange={(sz) => {
-                  setInputPageSize(sz);
-                  setInputPage(1);
-                }}
-              />
-            )}
-          </div>
+                  );
+                })}
+              {!loadingInputGrid && (!inputGrid || inputFilteredStudents.length === 0) && (
+                <tr>
+                  <td
+                    colSpan={3 + Math.max(1, subjects.length) * 6}
+                    className="px-4 py-12 text-center text-slate-500 bg-white"
+                  >
+                    {inputGrid
+                      ? 'Tidak ada murid kelas 9 yang cocok dengan filter.'
+                      : 'Klik tombol "Muat Data" untuk membuka grid nilai 6 semester.'}
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
         </div>
-      )}
-    </>
+
+        {inputGrid && inputFilteredStudents.length > 0 && (
+          <TablePagination
+            currentPage={inputSafePage}
+            totalItems={inputFilteredStudents.length}
+            pageSize={inputPageSize}
+            onPageChange={setInputPage}
+            onPageSizeChange={(sz) => {
+              setInputPageSize(sz);
+              setInputPage(1);
+            }}
+          />
+        )}
+      </div>
+    </div>
   );
 };
