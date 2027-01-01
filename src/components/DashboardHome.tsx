@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowRight, Award, BookOpen, Calendar, FileText, GraduationCap, History, Users } from 'lucide-react';
 import { apiRequest } from '../api';
 import { AuthUser, LoginLogEntry, PeriodRecord } from '../types';
-import { formatNamaGelar, roleLabel } from '../utils/terbilang';
+import { formatNamaGelar, formatUserRolesLabel, hasRoleClient, roleLabel } from '../utils/terbilang';
 
 interface TeacherStatRow {
   assignmentId: string;
@@ -108,21 +108,23 @@ export const DashboardHome: React.FC<DashboardHomeProps> = ({ user, onNavigate }
 
   const isStsActive = data?.activePeriod?.type === 'STS';
   const isAsasActive = data?.activePeriod?.type === 'ASAS';
-  const isKurikulum = user.role === 'kurikulum' || user.role === 'admin';
+  const isKurikulum = hasRoleClient(user, 'kurikulum', 'admin');
+  const isKoordinatorEkskul = hasRoleClient(user, 'koordinator_ekskul', 'admin');
+  const isPembinaEkskul =
+    hasRoleClient(user, 'pembina_ekskul') || (user.supervisedEkskulIds?.length || 0) > 0;
   const hasMulokTeaching =
     (data?.myAssignments || []).some((a) => a.mapel_id?.is_mulok || a.mapel_id?.kelompok === 'Mulok') ||
     Boolean(user.hasMulokAssignment);
 
   const activeInputPage = isAsasActive ? 'nilai-mulok' : 'nilai-sts';
   const activeInputLabel = isAsasActive ? 'Input Nilai Mulok' : 'Input Nilai STS';
-  const isHomeroomWali = user.role === 'wali_kelas' || user.homeroomClassIds.length > 0;
+  const isHomeroomWali = hasRoleClient(user, 'wali_kelas') || user.homeroomClassIds.length > 0;
   const allowWaliInputMulok = data?.school?.allow_wali_kelas_input_mulok !== false;
   const allowWaliInputSts = data?.school?.allow_wali_kelas_input_sts !== false;
-  const showInputCta =
-    user.role !== 'koordinator_ekskul' &&
-    (isAsasActive
-      ? isKurikulum || hasMulokTeaching || (isHomeroomWali && allowWaliInputMulok)
-      : user.role !== 'wali_kelas' || allowWaliInputSts || hasMulokTeaching);
+  const hasAnyTeaching = (data?.myAssignments || []).length > 0;
+  const showInputCta = isAsasActive
+    ? isKurikulum || hasMulokTeaching || (isHomeroomWali && allowWaliInputMulok)
+    : isKurikulum || hasAnyTeaching || !isHomeroomWali || allowWaliInputSts;
 
   const periodText = data?.activePeriod
     ? `Tahun Ajaran ${data.activePeriod.tahun_ajaran} · Semester ${data.activePeriod.semester} · Rapor ${data.activePeriod.type}`
@@ -336,7 +338,7 @@ export const DashboardHome: React.FC<DashboardHomeProps> = ({ user, onNavigate }
       {/* Welcome & School Banner (SPMB Ibnu Aqil Emerald & Amber Accent) */}
       <div className="bg-gradient-to-r from-emerald-50 via-teal-50/70 to-amber-50/50 border border-emerald-200 rounded-xl p-6 flex flex-col md:flex-row md:items-center md:justify-between gap-4 shadow-2xs">
         <div>
-          <div className="text-xs font-semibold text-[#0c4a36]">{roleLabel(user.role)}</div>
+          <div className="text-xs font-semibold text-[#0c4a36]">{formatUserRolesLabel(user)}</div>
           <h2 className="text-xl font-bold text-slate-900 mt-1">
             Selamat datang, {formatNamaGelar(user.nama_lengkap, user.gelar)}
           </h2>
@@ -346,7 +348,7 @@ export const DashboardHome: React.FC<DashboardHomeProps> = ({ user, onNavigate }
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-          {user.role === 'koordinator_ekskul' && isAsasActive && (
+          {isAsasActive && isKoordinatorEkskul && (
             <button
               type="button"
               onClick={() => onNavigate('ekskul-dashboard')}
@@ -354,6 +356,16 @@ export const DashboardHome: React.FC<DashboardHomeProps> = ({ user, onNavigate }
             >
               <Award className="w-4 h-4" />
               Kelola Ekstrakurikuler
+            </button>
+          )}
+          {isAsasActive && !isKoordinatorEkskul && isPembinaEkskul && (
+            <button
+              type="button"
+              onClick={() => onNavigate('ekskul-nilai')}
+              className="inline-flex items-center gap-2 px-4 py-2 bg-[#d97706] hover:bg-amber-700 text-white text-sm font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0"
+            >
+              <Award className="w-4 h-4" />
+              Peserta &amp; Nilai Ekskul
             </button>
           )}
           {showInputCta && (
@@ -366,7 +378,7 @@ export const DashboardHome: React.FC<DashboardHomeProps> = ({ user, onNavigate }
               <ArrowRight className="w-4 h-4" />
             </button>
           )}
-          {(user.role === 'wali_kelas' || user.homeroomClassIds.length > 0 || user.role === 'kurikulum' || user.role === 'admin') && (
+          {(isHomeroomWali || isKurikulum) && (
             <button
               type="button"
               onClick={() => onNavigate('cetak-pdf')}

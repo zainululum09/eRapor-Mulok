@@ -128,15 +128,18 @@ export const DataGuruSection: React.FC<{ onNotify: (m: string, e?: boolean) => v
     setSavingModal(true);
     try {
       if (editingId) {
+        const existingUser = users.find((u) => u._id === editingId);
+        const canUpdateRole = !existingUser || existingUser.role === 'guru' || existingUser.role === 'wali_kelas';
+        const body: Record<string, unknown> = {
+          nama_lengkap: namaGuru.trim(),
+          gelar: gelarGuru.trim(),
+          nip: nipGuru.trim(),
+          nuptk: nuptkGuru.trim(),
+        };
+        if (canUpdateRole) body.role = roleGuru;
         await apiRequest(`/api/users/${editingId}`, {
           method: 'PUT',
-          body: JSON.stringify({
-            nama_lengkap: namaGuru.trim(),
-            gelar: gelarGuru.trim(),
-            nip: nipGuru.trim(),
-            nuptk: nuptkGuru.trim(),
-            role: roleGuru,
-          }),
+          body: JSON.stringify(body),
         });
         onNotify('Data guru berhasil diperbarui.');
       } else {

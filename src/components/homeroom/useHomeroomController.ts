@@ -27,7 +27,7 @@ import {
   SubjectRecord,
 } from '../../types';
 import { TablePagination } from '../TablePagination';
-import { filterActiveSubMapelForTingkatClient, roundUpScoreClient } from '../../utils/terbilang';
+import { filterActiveSubMapelForTingkatClient, hasRoleClient, roundUpScoreClient } from '../../utils/terbilang';
 import {
   type ComputedLegerRow,
   type EkskulSlot,
@@ -98,7 +98,7 @@ export function useHomeroomController({ mode, user, onNotify }: HomeroomPageProp
   }, []);
 
   const allowedClasses = useMemo(() => {
-    if (user.role === 'admin' || user.role === 'kurikulum') return classes;
+    if (hasRoleClient(user, 'admin', 'kurikulum')) return classes;
     return classes.filter((c) => user.homeroomClassIds.includes(c._id));
   }, [classes, user]);
 
@@ -179,7 +179,7 @@ export function useHomeroomController({ mode, user, onNotify }: HomeroomPageProp
   }, [mode]);
 
   const canEditEkskul =
-    ekskulInputBy === 'walikelas' || user.role === 'admin' || user.role === 'kurikulum';
+    ekskulInputBy === 'walikelas' || hasRoleClient(user, 'admin', 'kurikulum');
 
   // Filter mapel untuk Leger sesuai penugasan kelas + nilai yang terisi + jenis periode (ASAS -> Mulok saja)
   const legerSubjects = useMemo(() => {

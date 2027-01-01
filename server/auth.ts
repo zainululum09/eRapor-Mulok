@@ -1,6 +1,6 @@
 import jwt from 'jsonwebtoken';
 import type { Request, Response, NextFunction } from 'express';
-import { User, ClassModel, TeacherSubject, UserRole } from './models.js';
+import { User, ClassModel, EkskulList, TeacherSubject, UserRole, ASSIGNABLE_ADDITIONAL_ROLES } from './models.js';
 import { appConfig } from './config.js';
 
 export const AUTH_COOKIE_NAME = 'erapor_session';
@@ -95,19 +95,49 @@ export interface AuthPayload {
   nama_lengkap: string;
 }
 
+export interface AuthenticatedUser {
+  id: string;
+  username: string;
+  role: UserRole;
+  additionalRoles: UserRole[];
+  nama_lengkap: string;
+  gelar: string;
+  nip: string;
+  nuptk: string;
+  ttd_path: string;
+  homeroomClassIds: string[];
+  supervisedEkskulIds: string[];
+  supervisedEkskulNames: string[];
+  hasMulokAssignment: boolean;
+}
+
 export interface AuthenticatedRequest extends Request {
-  user?: {
-    id: string;
-    username: string;
-    role: UserRole;
-    nama_lengkap: string;
-    gelar: string;
-    nip: string;
-    nuptk: string;
-    ttd_path: string;
-    homeroomClassIds: string[];
-    hasMulokAssignment: boolean;
-  };
+  user?: AuthenticatedUser;
+}
+
+export function sanitizeAdditionalRoles(raw: unknown, primaryRole: UserRole): UserRole[] {
+  if (!Array.isArray(raw)) return [];
+  const allowed = new Set<string>(ASSIGNABLE_ADDITIONAL_ROLES);
+  const out: UserRole[] = [];
+  for (const item of raw) {
+    const val = String(item || '').trim() as UserRole;
+    if (!allowed.has(val)) continue;
+    if (val === primaryRole) continue;
+    if (!out.includes(val)) out.push(val);
+  }
+  return out;
+}
+
+export function hasAnyRole(user: AuthenticatedUser | undefined | null, ...roles: UserRole[]): boolean {
+  if (!user) return false;
+  const effective = new Set<UserRole>([user.role, ...(user.additionalRoles || [])]);
+  if (user.homeroomClassIds && user.homeroomClassIds.length > 0) {
+    effective.add('wali_kelas');
+  }
+  if (user.supervisedEkskulIds && user.supervisedEkskulIds.length > 0) {
+    effective.add('pembina_ekskul');
+  }
+  return roles.some((r) => effective.has(r));
 }
 
 export function signAuthToken(payload: AuthPayload): string {
@@ -150,9 +180,10 @@ export async function requireAuth(req: AuthenticatedRequest, res: Response, next
       return;
     }
 
-    const [homeroomClasses, teacherAssigns] = await Promise.all([
+    const [homeroomClasses, teacherAssigns, supervisedEkskuls] = await Promise.all([
       ClassModel.find({ wali_kelas_id: user._id, is_active: true }).select('_id'),
       TeacherSubject.find({ guru_id: user._id }).populate('mapel_id', 'is_mulok kelompok'),
+      EkskulList.find({ pembina_id: user._id, is_active: true }).select('_id nama_ekskul'),
     ]);
 
     const hasMulokAssignment = teacherAssigns.some((a) => {
@@ -164,12 +195,15 @@ export async function requireAuth(req: AuthenticatedRequest, res: Response, next
       id: String(user._id),
       username: user.username,
       role: user.role,
+      additionalRoles: sanitizeAdditionalRoles(user.additional_roles, user.role),
       nama_lengkap: user.nama_lengkap,
       gelar: user.gelar || '',
       nip: user.nip || '',
       nuptk: user.nuptk || '',
       ttd_path: user.ttd_path || '',
       homeroomClassIds: homeroomClasses.map((c) => String(c._id)),
+      supervisedEkskulIds: supervisedEkskuls.map((e) => String(e._id)),
+      supervisedEkskulNames: supervisedEkskuls.map((e) => e.nama_ekskul),
       hasMulokAssignment,
     };
     next();
@@ -187,8 +221,7 @@ export function requireRoles(...allowedRoles: UserRole[]) {
       res.status(401).json({ error: 'Autentikasi diperlukan.' });
       return;
     }
-    const isHomeroomGuru = req.user.role === 'guru' && req.user.homeroomClassIds.length > 0;
-    if (allowedRoles.includes(req.user.role) || (allowedRoles.includes('wali_kelas') && isHomeroomGuru)) {
+    if (hasAnyRole(req.user, ...allowedRoles)) {
       next();
       return;
     }

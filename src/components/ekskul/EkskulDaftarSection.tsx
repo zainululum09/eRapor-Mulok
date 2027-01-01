@@ -319,6 +319,9 @@ export const EkskulDaftarSection: React.FC<{ onNotify: (m: string, e?: boolean) 
                     </option>
                   ))}
                 </select>
+                <p className="text-[11px] text-slate-500 mt-1">
+                  Akun yang dipilih otomatis mendapat akses <strong>Pembina Ekskul</strong> untuk mendata murid peserta &amp; menginput nilai ekskul ini (bisa membina lebih dari 1 ekskul).
+                </p>
               </div>
               <div>
                 <label className="block text-xs font-medium text-slate-600 mb-1">

@@ -12,6 +12,7 @@ import {
 import { apiRequest, downloadWithAuth, uploadWithAuth } from '../api';
 import { AuthUser, SemesterType } from '../types';
 import { hideLoading, reportError, reportSuccess, showLoading } from '../utils/notify';
+import { hasRoleClient } from '../utils/terbilang';
 import { TablePagination } from './TablePagination';
 
 interface HomeroomClassOption {
@@ -126,7 +127,7 @@ export const HomeroomSemesterLegerPage: React.FC<HomeroomSemesterLegerPageProps>
     unmatchedStudentSamples?: string[];
   } | null>(null);
 
-  const isGlobalViewer = user.role === 'admin' || user.role === 'kurikulum';
+  const isGlobalViewer = hasRoleClient(user, 'admin', 'kurikulum');
   const isAsasActive = activePeriod?.type === 'ASAS';
 
   const loadClasses = useCallback(async () => {

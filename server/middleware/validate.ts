@@ -44,7 +44,14 @@ export const changePasswordSchema = z.object({
   newPassword: z.string().min(6, 'Kata sandi baru minimal 6 karakter.').max(200, 'Kata sandi terlalu panjang.'),
 });
 
-export const userRoleSchema = z.enum(['admin', 'kurikulum', 'wali_kelas', 'guru', 'koordinator_ekskul']);
+export const userRoleSchema = z.enum([
+  'admin',
+  'kurikulum',
+  'wali_kelas',
+  'guru',
+  'koordinator_ekskul',
+  'pembina_ekskul',
+]);
 
 export const createPeriodSchema = z
   .object({

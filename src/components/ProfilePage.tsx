@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { KeyRound, Upload } from 'lucide-react';
 import { apiRequest } from '../api';
 import { AuthUser } from '../types';
-import { formatNamaGelar, roleLabel } from '../utils/terbilang';
+import { formatNamaGelar, formatUserRolesLabel } from '../utils/terbilang';
 
 interface ProfilePageProps {
   user: AuthUser;
@@ -62,10 +62,18 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ user, onUserUpdate, on
             <span className="text-slate-500">Username</span>
             <span className="font-mono-tabular text-slate-900">{user.username}</span>
           </div>
-          <div className="flex justify-between py-2 border-b border-slate-100">
-            <span className="text-slate-500">Peran</span>
-            <span className="text-slate-900">{roleLabel(user.role)}</span>
+          <div className="flex justify-between gap-4 py-2 border-b border-slate-100">
+            <span className="text-slate-500 shrink-0">Peran &amp; Tugas Tambahan</span>
+            <span className="text-slate-900 text-right">{formatUserRolesLabel(user)}</span>
           </div>
+          {(user.supervisedEkskulNames?.length || 0) > 0 && (
+            <div className="flex justify-between gap-4 py-2 border-b border-slate-100">
+              <span className="text-slate-500 shrink-0">Ekskul Binaan</span>
+              <span className="text-emerald-700 font-medium text-right">
+                {user.supervisedEkskulNames!.join(', ')}
+              </span>
+            </div>
+          )}
           <div className="flex justify-between py-2 border-b border-slate-100">
             <span className="text-slate-500">NIP</span>
             <span className="font-mono-tabular text-slate-900">{user.nip || '-'}</span>

@@ -1,7 +1,7 @@
 import mongoose from 'mongoose';
 import type { Router, Request, Response } from 'express';
 import { appConfig } from '../config.js';
-import { AuthenticatedRequest, requireAuth } from '../auth.js';
+import { AuthenticatedRequest, hasAnyRole, requireAuth } from '../auth.js';
 import {
   GEMINI_TEXT_MODEL,
   extractInteractionText,
@@ -97,7 +97,7 @@ export function registerGradesHomeroomRoutes(router: Router): void {
         return;
       }
 
-      if (req.user!.role === 'guru' || req.user!.role === 'wali_kelas') {
+      if (!hasAnyRole(req.user, 'admin', 'kurikulum')) {
         const assigned = await TeacherSubject.findOne({
           guru_id: req.user!.id,
           mapel_id: subject_id,
@@ -157,14 +157,9 @@ export function registerGradesHomeroomRoutes(router: Router): void {
         ? settings?.allow_wali_kelas_input_mulok !== false
         : settings?.allow_wali_kelas_input_sts !== false;
 
-      let canEditWeights = req.user!.role === 'admin' || req.user!.role === 'kurikulum';
-      if (req.user!.role === 'guru' || req.user!.role === 'wali_kelas') {
-        if (req.user!.role === 'wali_kelas' && !waliAllowed) {
-          res.status(403).json({
-            error: `Kurikulum sedang menonaktifkan izin input nilai ${isMulok ? 'Mulok' : 'STS'} untuk akun Wali Kelas.`,
-          });
-          return;
-        }
+      const isGlobalAdmin = hasAnyRole(req.user, 'admin', 'kurikulum');
+      let canEditWeights = isGlobalAdmin;
+      if (!isGlobalAdmin) {
         const isHomeroomClass = req.user!.homeroomClassIds.includes(String(kelas_id));
         const assigned = await TeacherSubject.findOne({
           guru_id: req.user!.id,
@@ -173,7 +168,11 @@ export function registerGradesHomeroomRoutes(router: Router): void {
         });
         canEditWeights = Boolean(assigned);
         if (!assigned && !(isHomeroomClass && waliAllowed)) {
-          res.status(403).json({ error: 'Anda hanya dapat menginput nilai untuk mapel yang ditugaskan atau kelas perwalian Anda (jika diizinkan Kurikulum).' });
+          res.status(403).json({
+            error: isHomeroomClass && !waliAllowed
+              ? `Kurikulum sedang menonaktifkan izin input nilai ${isMulok ? 'Mulok' : 'STS'} untuk akun Wali Kelas pada mapel yang tidak Anda ampu.`
+              : 'Anda hanya dapat menginput nilai untuk mapel yang ditugaskan atau kelas perwalian Anda (jika diizinkan Kurikulum).',
+          });
           return;
         }
       }
@@ -887,11 +886,7 @@ Aturan WAJIB:
       return;
     }
     const settings = await Setting.findOne();
-    if (
-      settings?.ekskul_input_by === 'pembina' &&
-      req.user!.role !== 'admin' &&
-      req.user!.role !== 'kurikulum'
-    ) {
+    if (settings?.ekskul_input_by === 'pembina' && !hasAnyRole(req.user, 'admin', 'kurikulum')) {
       res.status(403).json({
         error: 'Input nilai ekstrakurikuler saat ini diatur untuk Pembina / Koordinator Ekskul.',
       });
@@ -921,11 +916,7 @@ Aturan WAJIB:
       return;
     }
     const settings = await Setting.findOne();
-    if (
-      settings?.ekskul_input_by === 'pembina' &&
-      req.user!.role !== 'admin' &&
-      req.user!.role !== 'kurikulum'
-    ) {
+    if (settings?.ekskul_input_by === 'pembina' && !hasAnyRole(req.user, 'admin', 'kurikulum')) {
       res.status(403).json({
         error: 'Input nilai ekstrakurikuler saat ini diatur untuk Pembina / Koordinator Ekskul.',
       });
@@ -947,11 +938,7 @@ Aturan WAJIB:
         return;
       }
       const settings = await Setting.findOne();
-      if (
-        settings?.ekskul_input_by === 'pembina' &&
-        req.user!.role !== 'admin' &&
-        req.user!.role !== 'kurikulum'
-      ) {
+      if (settings?.ekskul_input_by === 'pembina' && !hasAnyRole(req.user, 'admin', 'kurikulum')) {
         res.status(403).json({
           error: 'Input nilai ekstrakurikuler saat ini diatur untuk Pembina / Koordinator Ekskul.',
         });
@@ -1038,7 +1025,7 @@ Aturan WAJIB:
         : settings?.allow_wali_kelas_input_sts !== false;
 
       let targetClasses = await ClassModel.find({ is_active: true }).sort({ tingkat: 1, nama_kelas: 1 });
-      if (req.user!.role === 'guru' || req.user!.role === 'wali_kelas') {
+      if (!hasAnyRole(req.user, 'admin', 'kurikulum')) {
         const myAssigns = await TeacherSubject.find({
           guru_id: req.user!.id,
           mapel_id: subject_id,
@@ -1152,16 +1139,9 @@ Aturan WAJIB:
           ? settings?.allow_wali_kelas_input_mulok !== false
           : settings?.allow_wali_kelas_input_sts !== false;
 
-        if (req.user!.role === 'wali_kelas' && !waliAllowed) {
-          res.status(403).json({
-            error: `Kurikulum sedang menonaktifkan izin import nilai ${isMulok ? 'Mulok' : 'STS'} untuk akun Wali Kelas.`,
-          });
-          return;
-        }
-
         const allClasses = await ClassModel.find({ is_active: true });
         let allowedClassIds: Set<string> | null = null;
-        if (req.user!.role === 'guru' || req.user!.role === 'wali_kelas') {
+        if (!hasAnyRole(req.user, 'admin', 'kurikulum')) {
           const myAssigns = await TeacherSubject.find({ guru_id: req.user!.id, mapel_id: subject_id });
           allowedClassIds = new Set(myAssigns.map((a) => String(a.kelas_id)));
           if (waliAllowed) {
@@ -1170,7 +1150,11 @@ Aturan WAJIB:
             }
           }
           if (allowedClassIds.size === 0) {
-            res.status(403).json({ error: 'Anda tidak terdaftar sebagai pengampu mata pelajaran ini.' });
+            res.status(403).json({
+              error: !waliAllowed && req.user!.homeroomClassIds.length > 0
+                ? `Kurikulum sedang menonaktifkan izin import nilai ${isMulok ? 'Mulok' : 'STS'} untuk akun Wali Kelas pada mapel yang tidak Anda ampu.`
+                : 'Anda tidak terdaftar sebagai pengampu mata pelajaran ini.',
+            });
             return;
           }
         }

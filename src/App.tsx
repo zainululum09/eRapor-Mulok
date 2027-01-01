@@ -36,7 +36,7 @@ import {
 } from 'lucide-react';
 import { apiRequest, setUnauthorizedHandler } from './api';
 import { AuthUser, PeriodRecord } from './types';
-import { formatNamaGelar, roleLabel } from './utils/terbilang';
+import { formatNamaGelar, formatUserRolesLabel, hasRoleClient } from './utils/terbilang';
 import { LoginView } from './components/LoginView';
 import { DashboardHome } from './components/DashboardHome';
 import { GradeInputPage } from './components/GradeInputPage';
@@ -272,9 +272,12 @@ export default function App() {
   // Alihkan otomatis bila pengguna berada di menu yang tidak aktif pada periode berjalan
   useEffect(() => {
     if (!user || !activePeriod) return;
-    const isKurikulum = user.role === 'kurikulum' || user.role === 'admin';
+    const isKurikulum = hasRoleClient(user, 'kurikulum', 'admin');
+    const isKoordinatorEkskul = hasRoleClient(user, 'koordinator_ekskul', 'admin');
+    const isPembinaEkskul =
+      hasRoleClient(user, 'pembina_ekskul') || (user.supervisedEkskulIds?.length || 0) > 0;
     const hasMulokTeaching = Boolean(user.hasMulokAssignment);
-    const isHomeroomWali = user.role === 'wali_kelas' || user.homeroomClassIds.length > 0;
+    const isHomeroomWali = hasRoleClient(user, 'wali_kelas') || user.homeroomClassIds.length > 0;
     const canSeeMulok = isKurikulum || hasMulokTeaching || (isHomeroomWali && allowWaliMulok);
     if (
       isStsActive &&
@@ -291,6 +294,14 @@ export default function App() {
       setActivePage('transkrip-cetak');
     } else if (activePage === 'ekskul-pembina') {
       setActivePage('ekskul-daftar');
+    } else if (
+      isAsasActive &&
+      ['ekskul-dashboard', 'ekskul-daftar', 'ekskul-deskripsi'].includes(activePage) &&
+      !isKoordinatorEkskul
+    ) {
+      setActivePage(isPembinaEkskul ? 'ekskul-nilai' : 'beranda');
+    } else if (isAsasActive && activePage === 'ekskul-nilai' && !isKoordinatorEkskul && !isPembinaEkskul) {
+      setActivePage('beranda');
     } else if (isAsasActive && activePage === 'nilai-sts') {
       setActivePage('beranda');
     } else if (isAsasActive && activePage === 'nilai-mulok' && !canSeeMulok) {
@@ -311,15 +322,19 @@ export default function App() {
 
   const navItems: NavItem[] = useMemo(() => {
     if (!user) return [];
-    const isAdmin = user.role === 'admin';
-    const isKurikulum = user.role === 'kurikulum' || isAdmin;
-    const isKoordinatorEkskul = (user.role === 'koordinator_ekskul' || isAdmin) && isAsasActive;
-    const isTeacher = user.role !== 'koordinator_ekskul';
+    const isAdmin = hasRoleClient(user, 'admin');
+    const isKurikulum = hasRoleClient(user, 'kurikulum', 'admin');
+    const isKoordinatorEkskul = hasRoleClient(user, 'koordinator_ekskul', 'admin') && isAsasActive;
+    const isPembinaEkskul =
+      (hasRoleClient(user, 'pembina_ekskul') || (user.supervisedEkskulIds?.length || 0) > 0) && isAsasActive;
+    // Semua peran selain guru pengampu bertindak sebagai tugas tambahan: tetap dapat input nilai akademik
+    const isTeacher = true;
     const hasMulokTeaching = Boolean(user.hasMulokAssignment);
-    const isHomeroomWali = user.role === 'wali_kelas' || user.homeroomClassIds.length > 0;
+    const isHomeroomWali = hasRoleClient(user, 'wali_kelas') || user.homeroomClassIds.length > 0;
     const isWali = isHomeroomWali || isKurikulum;
     const canSeeMulok = isKurikulum || hasMulokTeaching || (isHomeroomWali && allowWaliMulok);
-    const canSeeSts = isTeacher && (user.role !== 'wali_kelas' || allowWaliSts || user.homeroomClassIds.length > 0);
+    const canSeeSts =
+      isTeacher && (!isHomeroomWali || isKurikulum || allowWaliSts || user.homeroomClassIds.length > 0);
 
     const canSeeTranskrip = isAsasActive && isKurikulum;
 
@@ -369,7 +384,13 @@ export default function App() {
       { id: 'ekskul-dashboard', label: 'Dashboard Ekskul', section: 'Ekstrakurikuler', icon: BarChart3, visible: isKoordinatorEkskul },
       { id: 'ekskul-daftar', label: 'Daftar Ekskul', section: 'Ekstrakurikuler', icon: Award, visible: isKoordinatorEkskul },
       { id: 'ekskul-deskripsi', label: 'Deskripsi Nilai Ekskul', section: 'Ekstrakurikuler', icon: Sparkles, visible: isKoordinatorEkskul },
-      { id: 'ekskul-nilai', label: 'Input Nilai Ekskul', section: 'Ekstrakurikuler', icon: ListChecks, visible: isKoordinatorEkskul },
+      {
+        id: 'ekskul-nilai',
+        label: 'Peserta & Nilai Ekskul',
+        section: 'Ekstrakurikuler',
+        icon: ListChecks,
+        visible: isKoordinatorEkskul || isPembinaEkskul,
+      },
 
       // Data Induk & Akademik
       { id: 'kelas', label: 'Data Kelas', section: 'Data Induk & Akademik', icon: Users, visible: isKurikulum },
@@ -462,7 +483,7 @@ export default function App() {
       case 'transkrip-upload':
       case 'transkrip-ijazah':
       case 'transkrip-mapping': {
-        if (user.role !== 'admin' && user.role !== 'kurikulum') {
+        if (!hasRoleClient(user, 'admin', 'kurikulum')) {
           return <DashboardHome user={user} onNavigate={setActivePage} />;
         }
         const tabMap: Record<string, TranskripTabId> = {
@@ -490,6 +511,7 @@ export default function App() {
       case 'ekskul-nilai':
         return (
           <EkskulPages
+            user={user}
             section={
               pageId as
                 | 'ekskul-dashboard'
@@ -694,7 +716,9 @@ export default function App() {
           <div className="text-[13.5px] font-semibold text-white truncate">
             {formatNamaGelar(user.nama_lengkap, user.gelar)}
           </div>
-          <div className="text-xs text-amber-300 font-medium truncate mt-0.5">{roleLabel(user.role)}</div>
+          <div className="text-xs text-amber-300 font-medium truncate mt-0.5" title={formatUserRolesLabel(user)}>
+            {formatUserRolesLabel(user)}
+          </div>
         </div>
         <a
           href={`/api/public/panduan/${user.role}`}

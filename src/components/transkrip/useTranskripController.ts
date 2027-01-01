@@ -39,6 +39,7 @@ import {
   TranskripUploadMode,
 } from '../../types';
 import { askConfirm, hideLoading, reportError, reportSuccess, showLoading } from '../../utils/notify';
+import { hasRoleClient } from '../../utils/terbilang';
 import { TablePagination } from '../TablePagination';
 import {
   TRANSKRIP_FOCUS_STUDENT_KEY,
@@ -85,7 +86,7 @@ export interface TranskripInput6SemGrid {
 }
 
 export function useTranskripController({ user, activeTab, onNotify, onNavigate }: TranskripPageProps) {
-  const isAdminOrKurikulum = user.role === 'admin' || user.role === 'kurikulum';
+  const isAdminOrKurikulum = hasRoleClient(user, 'admin', 'kurikulum');
   const canEditData = isAdminOrKurikulum;
   const isCetakView = activeTab === 'cetak' || activeTab === 'cetak-detail';
   const printLayout: 'summary' | 'detail' = activeTab === 'cetak-detail' ? 'detail' : 'summary';

@@ -21,6 +21,7 @@ import {
   capaianKurikulumMerdekaClient,
   clampAndRoundUpGradeClient,
   filterActiveSubMapelForTingkatClient,
+  hasRoleClient,
   hitungPredikatClient,
 } from '../utils/terbilang';
 import { TablePagination } from './TablePagination';
@@ -120,7 +121,7 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
   const selectedPeriodId = activePeriod?._id || '';
 
   useEffect(() => {
-    const isRestrictedTeacher = user.role === 'guru' || user.role === 'wali_kelas';
+    const isRestrictedTeacher = !hasRoleClient(user, 'admin', 'kurikulum');
     Promise.all([
       apiRequest<PeriodRecord[]>('/api/periods'),
       apiRequest<ClassRecord[]>('/api/classes'),
@@ -151,13 +152,14 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
         onNotify(err instanceof Error ? err.message : 'Gagal memuat data penilaian.', true);
       }
     });
-  }, [mode, user.role]);
+  }, [mode, user]);
 
-  const isHomeroomWali = user.role === 'wali_kelas' || user.homeroomClassIds.length > 0;
+  const isGlobalManager = hasRoleClient(user, 'admin', 'kurikulum');
+  const isHomeroomWali = hasRoleClient(user, 'wali_kelas') || user.homeroomClassIds.length > 0;
   const waliModeAllowed = mode === 'MULOK' ? allowWaliMulok : allowWaliSts;
 
   const availableClasses = useMemo(() => {
-    if (user.role === 'admin' || user.role === 'kurikulum') return classes;
+    if (isGlobalManager) return classes;
     const relevantAssigns =
       mode === 'MULOK'
         ? assignments.filter((a) => a.mapel_id?.is_mulok || a.mapel_id?.kelompok === 'Mulok')
@@ -169,7 +171,7 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
       }
     }
     return classes.filter((c) => assignedClassIds.has(c._id));
-  }, [classes, assignments, user.role, user.homeroomClassIds, isHomeroomWali, waliModeAllowed, mode]);
+  }, [classes, assignments, isGlobalManager, user.homeroomClassIds, isHomeroomWali, waliModeAllowed, mode]);
 
   useEffect(() => {
     if (availableClasses.length > 0 && !availableClasses.some((c) => c._id === selectedClassId)) {
@@ -184,7 +186,7 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
     if (mode === 'MULOK') {
       base = subjects.filter((s) => s.is_mulok || s.kelompok === 'Mulok');
     }
-    if (user.role === 'admin' || user.role === 'kurikulum') return base;
+    if (isGlobalManager) return base;
     if (isHomeroomWali && waliModeAllowed && user.homeroomClassIds.includes(selectedClassId)) {
       return base;
     }
@@ -192,7 +194,7 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
       assignments.filter((a) => a.kelas_id?._id === selectedClassId).map((a) => a.mapel_id?._id)
     );
     return base.filter((s) => allowedIds.has(s._id));
-  }, [subjects, mode, user.role, user.homeroomClassIds, isHomeroomWali, waliModeAllowed, assignments, selectedClassId]);
+  }, [subjects, mode, isGlobalManager, user.homeroomClassIds, isHomeroomWali, waliModeAllowed, assignments, selectedClassId]);
 
   useEffect(() => {
     if (availableSubjects.length > 0 && !availableSubjects.some((s) => s._id === selectedSubjectId)) {
@@ -305,13 +307,13 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
   );
 
   const canEditWeights = useMemo(() => {
-    if (user.role === 'admin' || user.role === 'kurikulum') return true;
+    if (isGlobalManager) return true;
     return assignments.some(
       (a) =>
         String(a.kelas_id?._id) === String(selectedClassId) &&
         String(a.mapel_id?._id) === String(selectedSubjectId)
     );
-  }, [user.role, assignments, selectedClassId, selectedSubjectId]);
+  }, [isGlobalManager, assignments, selectedClassId, selectedSubjectId]);
 
   const hasWeightedSts = mode === 'STS' && activeSubMapel.length > 0;
 
@@ -330,7 +332,10 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
   const effectiveFormat = activeSubObj?.format_nilai || activeSubject?.format_nilai || 'angka';
   const effectiveKkm = activeSubObj?.kkm ?? activeSubject?.kkm ?? 75;
   const isWaliBlocked =
-    user.role === 'wali_kelas' && (mode === 'MULOK' ? !allowWaliMulok : !allowWaliSts);
+    !isGlobalManager &&
+    isHomeroomWali &&
+    !canEditWeights &&
+    (mode === 'MULOK' ? !allowWaliMulok : !allowWaliSts);
 
   const updateCell = (studentId: string, field: keyof EditableCell, value: string) => {
     setSavedFlag(false);

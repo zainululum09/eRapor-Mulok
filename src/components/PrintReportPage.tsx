@@ -4,6 +4,7 @@ import { apiRequest, downloadAuthenticatedPdf, isUnauthorizedError } from '../ap
 import { AuthUser, ClassRecord, PeriodRecord, SchoolSetting, StudentRecord } from '../types';
 import { TablePagination } from './TablePagination';
 import { reportError, reportSuccess } from '../utils/notify';
+import { hasRoleClient } from '../utils/terbilang';
 
 interface PrintReportPageProps {
   user: AuthUser;
@@ -111,7 +112,7 @@ export const PrintReportPage: React.FC<PrintReportPageProps> = ({ user, onNotify
   }, []);
 
   const allowedClasses = useMemo(() => {
-    if (user.role === 'admin' || user.role === 'kurikulum') return classes;
+    if (hasRoleClient(user, 'admin', 'kurikulum')) return classes;
     return classes.filter((c) => user.homeroomClassIds.includes(c._id));
   }, [classes, user]);
 

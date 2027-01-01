@@ -1,15 +1,38 @@
 import mongoose, { Schema, Document, Types } from 'mongoose';
 
-export type UserRole = 'admin' | 'kurikulum' | 'guru' | 'wali_kelas' | 'koordinator_ekskul';
+export type UserRole =
+  | 'admin'
+  | 'kurikulum'
+  | 'guru'
+  | 'wali_kelas'
+  | 'koordinator_ekskul'
+  | 'pembina_ekskul';
 export type SemesterType = 'Ganjil' | 'Genap';
 export type ReportType = 'STS' | 'ASAS';
 export type GradeFormat = 'angka' | 'huruf' | 'level';
 export type SubjectGroup = 'A' | 'B' | 'C' | 'Mulok' | '';
 
+export const ALL_USER_ROLES: UserRole[] = [
+  'admin',
+  'kurikulum',
+  'guru',
+  'wali_kelas',
+  'koordinator_ekskul',
+  'pembina_ekskul',
+];
+
+export const ASSIGNABLE_ADDITIONAL_ROLES: UserRole[] = [
+  'wali_kelas',
+  'pembina_ekskul',
+  'koordinator_ekskul',
+  'kurikulum',
+];
+
 export interface IUser extends Document {
   username: string;
   password: string;
   role: UserRole;
+  additional_roles?: UserRole[];
   nama_lengkap: string;
   nip?: string;
   nuptk?: string;
@@ -27,9 +50,14 @@ const UserSchema = new Schema<IUser>(
     password: { type: String, required: true },
     role: {
       type: String,
-      enum: ['admin', 'kurikulum', 'guru', 'wali_kelas', 'koordinator_ekskul'],
+      enum: ['admin', 'kurikulum', 'guru', 'wali_kelas', 'koordinator_ekskul', 'pembina_ekskul'],
       required: true,
       default: 'guru',
+    },
+    additional_roles: {
+      type: [String],
+      enum: ['kurikulum', 'wali_kelas', 'koordinator_ekskul', 'pembina_ekskul'],
+      default: [],
     },
     nama_lengkap: { type: String, required: true, trim: true },
     nip: { type: String, default: '', trim: true },
@@ -489,7 +517,7 @@ const LoginLogSchema = new Schema<ILoginLog>(
     gelar: { type: String, default: '', trim: true },
     role: {
       type: String,
-      enum: ['admin', 'kurikulum', 'guru', 'wali_kelas', 'koordinator_ekskul'],
+      enum: ['admin', 'kurikulum', 'guru', 'wali_kelas', 'koordinator_ekskul', 'pembina_ekskul'],
       required: true,
     },
     logged_in_at: { type: Date, default: Date.now, index: true },

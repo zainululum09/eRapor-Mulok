@@ -10,7 +10,7 @@ import {
   TranskripSubject,
 } from "../models.js";
 import type { Response } from "express";
-import type { AuthenticatedRequest } from "../auth.js";
+import { type AuthenticatedRequest, hasAnyRole } from "../auth.js";
 import { filterActiveSubMapelForTingkat } from "../utils.js";
 
 export function sanitizePlainValue(val: unknown): unknown {
@@ -29,7 +29,7 @@ export function sanitizePlainValue(val: unknown): unknown {
 
 export function canManageHomeroomClass(user: AuthenticatedRequest["user"], kelasId: string): boolean {
   if (!user) return false;
-  if (user.role === "admin" || user.role === "kurikulum") return true;
+  if (hasAnyRole(user, "admin", "kurikulum")) return true;
   return user.homeroomClassIds.includes(String(kelasId));
 }
 

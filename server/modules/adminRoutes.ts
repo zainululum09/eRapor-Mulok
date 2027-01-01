@@ -2,7 +2,7 @@ import bcrypt from 'bcryptjs';
 import mongoose from 'mongoose';
 import type { Router, Request, Response } from 'express';
 import { appConfig } from '../config.js';
-import { AuthenticatedRequest, requireAuth, requireRoles } from '../auth.js';
+import { AuthenticatedRequest, hasAnyRole, requireAuth, requireRoles, sanitizeAdditionalRoles } from '../auth.js';
 import {
   Attendance,
   ClassModel,
@@ -22,6 +22,8 @@ import {
   SubSubjectWeight,
   TeacherSubject,
   User,
+  ALL_USER_ROLES,
+  type UserRole,
 } from '../models.js';
 import {
   DapodikModuleId,
@@ -283,7 +285,7 @@ export function registerAdminRoutes(router: Router): void {
           }
         }
 
-        if (['admin', 'kurikulum', 'wali_kelas'].includes(req.user!.role)) {
+        if (hasAnyRole(req.user, 'admin', 'kurikulum', 'wali_kelas')) {
           const transkripMarginFields = [
             'transkrip_margin_top',
             'transkrip_margin_right',
@@ -301,7 +303,7 @@ export function registerAdminRoutes(router: Router): void {
         }
 
         if (
-          (req.user!.role === 'admin' || req.user!.role === 'koordinator_ekskul') &&
+          hasAnyRole(req.user, 'admin', 'koordinator_ekskul') &&
           body.ekskul_input_by &&
           ['walikelas', 'pembina'].includes(body.ekskul_input_by)
         ) {
@@ -395,10 +397,20 @@ export function registerAdminRoutes(router: Router): void {
         return;
       }
 
-      const requestedRole = req.body?.role || 'guru';
-      if (req.user!.role === 'kurikulum' && !['guru', 'wali_kelas'].includes(requestedRole)) {
-        res.status(403).json({ error: 'Kurikulum hanya dapat menambahkan akun Guru atau Wali Kelas.' });
+      const rawRequestedRole = String(req.body?.role || 'guru').trim() as UserRole;
+      const requestedRole: UserRole = ALL_USER_ROLES.includes(rawRequestedRole) ? rawRequestedRole : 'guru';
+      const isCallerAdmin = hasAnyRole(req.user, 'admin');
+      if (!isCallerAdmin && !['guru', 'wali_kelas', 'pembina_ekskul'].includes(requestedRole)) {
+        res.status(403).json({
+          error: 'Kurikulum hanya dapat menambahkan akun Guru, Wali Kelas, atau Pembina Ekskul.',
+        });
         return;
+      }
+
+      const rawAdditional = req.body?.additional_roles ?? req.body?.additionalRoles;
+      let cleanAdditional = sanitizeAdditionalRoles(rawAdditional, requestedRole);
+      if (!isCallerAdmin) {
+        cleanAdditional = cleanAdditional.filter((r) => ['wali_kelas', 'pembina_ekskul'].includes(r));
       }
 
       let username =
@@ -422,6 +434,7 @@ export function registerAdminRoutes(router: Router): void {
         username,
         password: hash,
         role: requestedRole,
+        additional_roles: cleanAdditional,
         nama_lengkap: namaLengkap.toUpperCase(),
         nip: typeof req.body?.nip === 'string' ? req.body.nip.trim() : '',
         nuptk: typeof req.body?.nuptk === 'string' ? req.body.nuptk.trim() : '',
@@ -453,7 +466,13 @@ export function registerAdminRoutes(router: Router): void {
       if (typeof req.body?.nuptk === 'string') user.nuptk = req.body.nuptk.trim();
       if (typeof req.body?.gelar === 'string') user.gelar = req.body.gelar.trim();
 
-      if (req.user!.role === 'admin') {
+      const isCallerAdmin = req.user!.role === 'admin';
+      if (!isCallerAdmin && user.role === 'admin') {
+        res.status(403).json({ error: 'Hanya Admin yang dapat mengubah akun Administrator.' });
+        return;
+      }
+
+      if (isCallerAdmin) {
         if (typeof req.body?.username === 'string' && req.body.username.trim()) {
           const cleanUsername = generateUsername(req.body.username.trim());
           if (!cleanUsername) {
@@ -477,15 +496,21 @@ export function registerAdminRoutes(router: Router): void {
           }
           user.password = await bcrypt.hash(cleanPass, 10);
         }
-        if (
-          req.body?.role &&
-          ['admin', 'kurikulum', 'guru', 'wali_kelas', 'koordinator_ekskul'].includes(req.body.role)
-        ) {
+        if (req.body?.role && ALL_USER_ROLES.includes(req.body.role)) {
           if (String(user._id) === String(req.user!.id) && req.body.role !== 'admin') {
             res.status(400).json({ error: 'Tidak dapat mengubah peran akun Admin yang sedang Anda gunakan.' });
             return;
           }
           user.role = req.body.role;
+        }
+        if (req.body?.additional_roles !== undefined || req.body?.additionalRoles !== undefined) {
+          user.additional_roles = sanitizeAdditionalRoles(
+            req.body?.additional_roles ?? req.body?.additionalRoles,
+            user.role
+          );
+        } else {
+          // Bersihkan jika role utama berubah sehingga tidak duplikat di additional_roles
+          user.additional_roles = sanitizeAdditionalRoles(user.additional_roles, user.role);
         }
         if (typeof req.body?.is_active === 'boolean') {
           if (String(user._id) === String(req.user!.id) && !req.body.is_active) {
@@ -493,6 +518,18 @@ export function registerAdminRoutes(router: Router): void {
             return;
           }
           user.is_active = req.body.is_active;
+        }
+      } else {
+        // Kurikulum dapat mengatur tugas tambahan terbatas (wali_kelas / pembina_ekskul)
+        if (req.body?.additional_roles !== undefined || req.body?.additionalRoles !== undefined) {
+          const existingProtected = (user.additional_roles || []).filter(
+            (r: string) => !['wali_kelas', 'pembina_ekskul'].includes(r)
+          );
+          const requestedSafe = sanitizeAdditionalRoles(
+            req.body?.additional_roles ?? req.body?.additionalRoles,
+            user.role
+          ).filter((r) => ['wali_kelas', 'pembina_ekskul'].includes(r));
+          user.additional_roles = sanitizeAdditionalRoles([...existingProtected, ...requestedSafe], user.role);
         }
       }
 

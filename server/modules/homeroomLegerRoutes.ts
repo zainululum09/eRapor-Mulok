@@ -9,7 +9,7 @@ import {
   TranskripSemesterGrade,
   TranskripSubject,
 } from "../models.js";
-import { type AuthenticatedRequest, requireAuth } from "../auth.js";
+import { type AuthenticatedRequest, hasAnyRole, requireAuth } from "../auth.js";
 import {
   buildTranskripRecapDetailExcel,
   buildTranskripRecapMatrixExcel,
@@ -29,7 +29,7 @@ export function registerHomeroomLegerRoutes(router: Router): void {
     try {
       await ensureDefaultTranskripSubjects();
       const user = req.user!;
-      const isGlobal = user.role === 'admin' || user.role === 'kurikulum';
+      const isGlobal = hasAnyRole(user, 'admin', 'kurikulum');
       const classQuery = isGlobal
         ? { is_active: true }
         : { is_active: true, _id: { $in: user.homeroomClassIds } };

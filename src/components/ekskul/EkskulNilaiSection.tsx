@@ -2,26 +2,29 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Download, Edit3, Plus, Save, Sparkles, Trash2, Upload, X } from 'lucide-react';
 import { apiRequest, downloadWithAuth, isUnauthorizedError, uploadWithAuth } from '../../api';
 import {
+  AuthUser,
   ClassRecord,
-  EkskulGradeDescRecord,
   EkskulMaster,
   ExtracurricularRecord,
   PeriodRecord,
   SchoolSetting,
   StudentRecord,
-  UserRecord,
 } from '../../types';
-import { ekskulPredicateLabelClient, formatNamaGelar } from '../../utils/terbilang';
+import { ekskulPredicateLabelClient, hasRoleClient } from '../../utils/terbilang';
 import { TablePagination } from '../TablePagination';
 
-/* 5. INPUT NILAI EKSKUL OLEH PEMBINA / KOORDINATOR (PERIODE AKTIF READ-ONLY) */
+/* 5. INPUT PESERTA & NILAI EKSKUL OLEH PEMBINA / KOORDINATOR (PERIODE AKTIF READ-ONLY) */
 interface EkskulGradeRow {
   ikut: boolean;
   nilai: 'A' | 'B' | 'C' | 'D';
   keterangan: string;
 }
 
-export const EkskulNilaiSection: React.FC<{ onNotify: (m: string, e?: boolean) => void }> = ({ onNotify }) => {
+export const EkskulNilaiSection: React.FC<{ user: AuthUser; onNotify: (m: string, e?: boolean) => void }> = ({
+  user,
+  onNotify,
+}) => {
+  const isCoordinator = hasRoleClient(user, 'admin', 'kurikulum', 'koordinator_ekskul');
   const [activePeriod, setActivePeriod] = useState<PeriodRecord | null>(null);
   const [ekskulList, setEkskulList] = useState<EkskulMaster[]>([]);
   const [classes, setClasses] = useState<ClassRecord[]>([]);
@@ -42,9 +45,10 @@ export const EkskulNilaiSection: React.FC<{ onNotify: (m: string, e?: boolean) =
   const selectedPeriodId = activePeriod?._id || '';
 
   useEffect(() => {
+    const ekskulEndpoint = isCoordinator ? '/api/ekskul-list' : '/api/ekskul-list?mine=true';
     Promise.all([
       apiRequest<PeriodRecord[]>('/api/periods'),
-      apiRequest<EkskulMaster[]>('/api/ekskul-list'),
+      apiRequest<EkskulMaster[]>(ekskulEndpoint),
       apiRequest<ClassRecord[]>('/api/classes'),
       apiRequest<SchoolSetting>('/api/settings'),
     ]).then(([pList, eList, cList, s]) => {
@@ -60,7 +64,7 @@ export const EkskulNilaiSection: React.FC<{ onNotify: (m: string, e?: boolean) =
         onNotify(err instanceof Error ? err.message : 'Gagal memuat data nilai ekstrakurikuler.', true);
       }
     });
-  }, []);
+  }, [isCoordinator]);
 
   const selectedEkskul = useMemo(
     () => ekskulList.find((e) => e._id === selectedEkskulId) || null,
@@ -199,7 +203,23 @@ export const EkskulNilaiSection: React.FC<{ onNotify: (m: string, e?: boolean) =
     <div className="space-y-5">
       {inputMode === 'walikelas' && (
         <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 text-xs text-amber-800">
-          Saat ini mode penilai aktif diatur ke <strong>Wali Kelas</strong>. Anda tetap dapat menyiapkan nilai peserta ekskul di sini, atau ubah penilai menjadi <strong>Pembina / Koordinator Ekskul</strong> melalui menu Dashboard Ekskul.
+          {isCoordinator ? (
+            <>
+              Saat ini mode penilai aktif diatur ke <strong>Wali Kelas</strong>. Anda tetap dapat menyiapkan data peserta &amp; nilai ekskul di sini, atau ubah penilai menjadi <strong>Pembina / Koordinator Ekskul</strong> melalui menu Dashboard Ekskul.
+            </>
+          ) : (
+            <>
+              Saat ini mode penilai aktif diatur ke <strong>Wali Kelas</strong>. Anda tetap dapat mendata murid peserta dan nilai untuk ekstrakurikuler yang Anda bina di sini. Hubungi Koordinator Ekskul bila mode penilai perlu diubah.
+            </>
+          )}
+        </div>
+      )}
+
+      {ekskulList.length === 0 && !loading && (
+        <div className="bg-white border border-slate-200 rounded-xl p-6 text-sm text-slate-600">
+          {isCoordinator
+            ? 'Belum ada ekstrakurikuler aktif. Tambahkan ekstrakurikuler terlebih dahulu melalui menu Daftar Ekskul.'
+            : 'Akun Anda belum ditugaskan sebagai pembina pada ekstrakurikuler manapun. Hubungi Koordinator Ekskul untuk penetapan ekskul binaan Anda.'}
         </div>
       )}
 

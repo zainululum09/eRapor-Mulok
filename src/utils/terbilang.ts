@@ -1,4 +1,4 @@
-import { CapaianRange, GradeFormat } from '../types';
+import { AuthUser, CapaianRange, GradeFormat, UserRole } from '../types';
 
 export const DEFAULT_CAPAIAN_RANGES_CLIENT: CapaianRange[] = [
   { label: 'Sangat Berkembang', min: 86, max: 100 },
@@ -111,6 +111,13 @@ export function formatNamaGelar(nama?: string, gelar?: string): string {
   return g ? `${n}, ${g}` : n;
 }
 
+export const ASSIGNABLE_ADDITIONAL_ROLES_CLIENT: UserRole[] = [
+  'wali_kelas',
+  'pembina_ekskul',
+  'koordinator_ekskul',
+  'kurikulum',
+];
+
 export function roleLabel(role: string): string {
   switch (role) {
     case 'admin':
@@ -123,9 +130,36 @@ export function roleLabel(role: string): string {
       return 'Guru Pengampu';
     case 'koordinator_ekskul':
       return 'Koordinator Ekskul';
+    case 'pembina_ekskul':
+      return 'Pembina Ekskul';
     default:
       return role;
   }
+}
+
+export function getEffectiveRolesClient(user: AuthUser | null | undefined): UserRole[] {
+  if (!user) return [];
+  const roles = new Set<UserRole>([user.role, ...(user.additionalRoles || [])]);
+  if (user.homeroomClassIds && user.homeroomClassIds.length > 0) roles.add('wali_kelas');
+  if (user.supervisedEkskulIds && user.supervisedEkskulIds.length > 0) roles.add('pembina_ekskul');
+  return Array.from(roles);
+}
+
+export function hasRoleClient(user: AuthUser | null | undefined, ...allowed: UserRole[]): boolean {
+  if (!user) return false;
+  const effective = getEffectiveRolesClient(user);
+  return allowed.some((r) => effective.includes(r));
+}
+
+export function formatUserRolesLabel(user: AuthUser | null | undefined): string {
+  if (!user) return '-';
+  const extras = new Set<UserRole>(user.additionalRoles || []);
+  if (user.homeroomClassIds && user.homeroomClassIds.length > 0) extras.add('wali_kelas');
+  if (user.supervisedEkskulIds && user.supervisedEkskulIds.length > 0) extras.add('pembina_ekskul');
+  extras.delete(user.role);
+  const extraArr = Array.from(extras);
+  if (extraArr.length === 0) return roleLabel(user.role);
+  return `${roleLabel(user.role)} · ${extraArr.map(roleLabel).join(', ')}`;
 }
 
 export function capaianKurikulumMerdekaClient(

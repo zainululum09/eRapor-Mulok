@@ -39,7 +39,7 @@ import {
   UserRecord,
   UserRole,
 } from '../../types';
-import { roleLabel } from '../../utils/terbilang';
+import { ASSIGNABLE_ADDITIONAL_ROLES_CLIENT, roleLabel } from '../../utils/terbilang';
 import { TablePagination } from '../TablePagination';
 
 /* 3. DATA GURU & AKUN */
@@ -65,6 +65,7 @@ export const AdminAkunSection: React.FC<{ onNotify: (m: string, e?: boolean) => 
     nuptk: string;
     username: string;
     role: UserRole;
+    additional_roles: UserRole[];
     is_active: boolean;
     password: string;
   } | null>(null);
@@ -97,7 +98,8 @@ export const AdminAkunSection: React.FC<{ onNotify: (m: string, e?: boolean) => 
         u.username.toLowerCase().includes(q) ||
         (u.nip || '').includes(q) ||
         (u.nuptk || '').includes(q) ||
-        roleLabel(u.role).toLowerCase().includes(q)
+        roleLabel(u.role).toLowerCase().includes(q) ||
+        (u.additional_roles || []).some((r) => roleLabel(r).toLowerCase().includes(q))
     );
   }, [users, search]);
 
@@ -216,6 +218,7 @@ export const AdminAkunSection: React.FC<{ onNotify: (m: string, e?: boolean) => 
       nuptk: '',
       username: '',
       role: 'guru',
+      additional_roles: [],
       is_active: true,
       password: '',
     });
@@ -233,6 +236,9 @@ export const AdminAkunSection: React.FC<{ onNotify: (m: string, e?: boolean) => 
       nuptk: u.nuptk || '',
       username: u.username || '',
       role: u.role,
+      additional_roles: Array.isArray(u.additional_roles)
+        ? u.additional_roles.filter((r) => r !== u.role && ASSIGNABLE_ADDITIONAL_ROLES_CLIENT.includes(r))
+        : [],
       is_active: u.is_active,
       password: '',
     });
@@ -254,6 +260,7 @@ export const AdminAkunSection: React.FC<{ onNotify: (m: string, e?: boolean) => 
         nuptk: editingUser.nuptk.trim(),
         username: editingUser.username.trim(),
         role: editingUser.role,
+        additional_roles: editingUser.additional_roles.filter((r) => r !== editingUser.role),
         is_active: editingUser.is_active,
       };
       if (editingUser.password.trim()) {
@@ -438,6 +445,7 @@ export const AdminAkunSection: React.FC<{ onNotify: (m: string, e?: boolean) => 
                   />
                 </th>
                 <th className="px-4 py-3">Nama Lengkap</th>
+                <th className="px-4 py-3">Peran &amp; Tugas Tambahan</th>
                 <th className="px-4 py-3">Username</th>
                 <th className="px-4 py-3 w-28">Status</th>
               </tr>
@@ -445,13 +453,14 @@ export const AdminAkunSection: React.FC<{ onNotify: (m: string, e?: boolean) => 
             <tbody className="divide-y divide-slate-200/80">
               {pagedUsers.length === 0 ? (
                 <tr>
-                  <td colSpan={4} className="px-4 py-8 text-center text-slate-500">
+                  <td colSpan={5} className="px-4 py-8 text-center text-slate-500">
                     Tidak ada akun pengguna yang sesuai.
                   </td>
                 </tr>
               ) : (
                 pagedUsers.map((u) => {
                   const checked = selectedIds.includes(u._id);
+                  const extras = (u.additional_roles || []).filter((r) => r !== u.role);
                   return (
                     <tr
                       key={u._id}
@@ -477,6 +486,14 @@ export const AdminAkunSection: React.FC<{ onNotify: (m: string, e?: boolean) => 
                           {u.is_dapodik ? 'Sumber: Dapodik' : 'Akun Manual'}
                           {u.nip ? ` · NIP ${u.nip}` : u.nuptk ? ` · NUPTK ${u.nuptk}` : ''}
                         </div>
+                      </td>
+                      <td className="px-4 py-2.5 text-xs">
+                        <div className="font-semibold text-slate-800">{roleLabel(u.role)}</div>
+                        {extras.length > 0 && (
+                          <div className="text-emerald-700 mt-0.5">
+                            + {extras.map(roleLabel).join(', ')}
+                          </div>
+                        )}
                       </td>
                       <td className="px-4 py-2.5 font-mono-tabular text-xs text-slate-700">{u.username}</td>
                       <td className="px-4 py-2.5 text-xs font-medium">
@@ -564,18 +581,61 @@ export const AdminAkunSection: React.FC<{ onNotify: (m: string, e?: boolean) => 
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">Peran</label>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">Peran Utama</label>
                   <select
                     value={editingUser.role}
-                    onChange={(e) => setEditingUser({ ...editingUser, role: e.target.value as UserRole })}
+                    onChange={(e) => {
+                      const nextRole = e.target.value as UserRole;
+                      setEditingUser({
+                        ...editingUser,
+                        role: nextRole,
+                        additional_roles: editingUser.additional_roles.filter((r) => r !== nextRole),
+                      });
+                    }}
                     className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
                   >
                     <option value="guru">{roleLabel('guru')}</option>
                     <option value="wali_kelas">{roleLabel('wali_kelas')}</option>
+                    <option value="pembina_ekskul">{roleLabel('pembina_ekskul')}</option>
                     <option value="koordinator_ekskul">{roleLabel('koordinator_ekskul')}</option>
                     <option value="kurikulum">{roleLabel('kurikulum')}</option>
                     <option value="admin">{roleLabel('admin')}</option>
                   </select>
+                </div>
+              </div>
+
+              <div className="rounded-lg border border-emerald-200/80 bg-emerald-50/40 p-3.5 space-y-2">
+                <div>
+                  <div className="text-xs font-semibold text-slate-800">Tugas Tambahan (Akses Ganda)</div>
+                  <p className="text-[11px] text-slate-600 mt-0.5">
+                    Semua peran selain <strong>Guru Pengampu</strong> berlaku sebagai tugas tambahan: pengguna tetap dapat menginput nilai akademik sesuai mapel yang diampu serta menjalankan tugas tambahannya.
+                  </p>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                  {ASSIGNABLE_ADDITIONAL_ROLES_CLIENT.filter((r) => r !== editingUser.role).map((extraRole) => {
+                    const checked = editingUser.additional_roles.includes(extraRole);
+                    return (
+                      <label
+                        key={extraRole}
+                        className="inline-flex items-center gap-2 text-xs text-slate-800 cursor-pointer select-none"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(e) => {
+                            setEditingUser({
+                              ...editingUser,
+                              additional_roles: e.target.checked
+                                ? [...editingUser.additional_roles, extraRole]
+                                : editingUser.additional_roles.filter((r) => r !== extraRole),
+                            });
+                          }}
+                          className="rounded border-slate-300 text-[#0c4a36]"
+                        />
+                        <span>{roleLabel(extraRole)}</span>
+                      </label>
+                    );
+                  })}
                 </div>
               </div>
 

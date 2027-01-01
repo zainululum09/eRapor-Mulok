@@ -1,4 +1,10 @@
-export type UserRole = 'admin' | 'kurikulum' | 'guru' | 'wali_kelas' | 'koordinator_ekskul';
+export type UserRole =
+  | 'admin'
+  | 'kurikulum'
+  | 'guru'
+  | 'wali_kelas'
+  | 'koordinator_ekskul'
+  | 'pembina_ekskul';
 export type SemesterType = 'Ganjil' | 'Genap';
 export type ReportType = 'STS' | 'ASAS';
 export type GradeFormat = 'angka' | 'huruf' | 'level';
@@ -8,12 +14,15 @@ export interface AuthUser {
   id: string;
   username: string;
   role: UserRole;
+  additionalRoles?: UserRole[];
   nama_lengkap: string;
   nip?: string;
   nuptk?: string;
   gelar?: string;
   ttd_path?: string;
   homeroomClassIds: string[];
+  supervisedEkskulIds?: string[];
+  supervisedEkskulNames?: string[];
   hasMulokAssignment?: boolean;
 }
 
@@ -21,6 +30,7 @@ export interface UserRecord {
   _id: string;
   username: string;
   role: UserRole;
+  additional_roles?: UserRole[];
   nama_lengkap: string;
   nip?: string;
   nuptk?: string;

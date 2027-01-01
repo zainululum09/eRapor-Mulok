@@ -1,5 +1,6 @@
+import mongoose from 'mongoose';
 import type { Router, Request, Response } from 'express';
-import { AuthenticatedRequest, requireAuth, requireRoles } from '../auth.js';
+import { AuthenticatedRequest, hasAnyRole, requireAuth, requireRoles } from '../auth.js';
 import {
   GEMINI_TEXT_MODEL,
   extractInteractionText,
@@ -29,10 +30,24 @@ import { canManageHomeroomClass } from './helpers.js';
 import { createEkskulSchema, validateBody } from '../middleware/validate.js';
 import { uploadExcel, validateExcelUpload } from './uploads.js';
 
+async function isUserPembinaOfEkskul(userId: string, namaEkskul: string): Promise<boolean> {
+  if (!userId || !namaEkskul.trim()) return false;
+  const found = await EkskulList.findOne({
+    nama_ekskul: namaEkskul.trim(),
+    pembina_id: userId,
+    is_active: true,
+  }).select('_id');
+  return Boolean(found);
+}
+
 export function registerEkskulRoutes(router: Router): void {
   // --- EKSKUL & KOORDINATOR EKSKUL ---
-  router.get('/ekskul-list', requireAuth, async (_req: Request, res: Response) => {
-    const list = await EkskulList.find({ is_active: true })
+  router.get('/ekskul-list', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const filter: Record<string, unknown> = { is_active: true };
+    if (req.query.mine === 'true') {
+      filter.pembina_id = req.user!.id;
+    }
+    const list = await EkskulList.find(filter)
       .populate('pembina_id', 'nama_lengkap gelar username')
       .sort({ nama_ekskul: 1 });
     res.json(list);
@@ -97,7 +112,11 @@ export function registerEkskulRoutes(router: Router): void {
     }
   );
 
-  router.get('/ekskul/dashboard', requireAuth, async (_req: Request, res: Response) => {
+  router.get(
+    '/ekskul/dashboard',
+    requireAuth,
+    requireRoles('koordinator_ekskul', 'admin', 'kurikulum'),
+    async (_req: Request, res: Response) => {
     const [activePeriod, settings, ekskulList, totalStudents] = await Promise.all([
       Period.findOne({ is_active: true }),
       Setting.findOne(),
@@ -287,14 +306,29 @@ Aturan WAJIB:
     }
   );
 
-  router.get('/ekskul/grades', requireAuth, async (req: Request, res: Response) => {
-    const period_id = String(req.query.period_id || '');
-    const nama_ekskul = String(req.query.nama_ekskul || '');
-    const kelas_id = String(req.query.kelas_id || '');
+  router.get('/ekskul/grades', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const period_id = String(req.query.period_id || '').trim();
+    const nama_ekskul = String(req.query.nama_ekskul || '').trim();
+    const kelas_id = String(req.query.kelas_id || '').trim();
     if (!period_id || !nama_ekskul) {
       res.status(400).json({ error: 'Parameter period_id dan nama_ekskul wajib diisi.' });
       return;
     }
+    if (!mongoose.isValidObjectId(period_id) || (kelas_id && !mongoose.isValidObjectId(kelas_id))) {
+      res.status(400).json({ error: 'ID periode atau kelas tidak valid.' });
+      return;
+    }
+
+    const isCoordinator = hasAnyRole(req.user, 'admin', 'kurikulum', 'koordinator_ekskul');
+    const isPembina = !isCoordinator && (await isUserPembinaOfEkskul(req.user!.id, nama_ekskul));
+    const isHomeroom = Boolean(kelas_id) && canManageHomeroomClass(req.user, kelas_id);
+    if (!isCoordinator && !isPembina && !isHomeroom) {
+      res.status(403).json({
+        error: 'Anda hanya dapat melihat daftar peserta & nilai ekstrakurikuler yang Anda bina.',
+      });
+      return;
+    }
+
     const studentFilter: Record<string, unknown> = { is_active: true };
     if (kelas_id) studentFilter.kelas_id = kelas_id;
 
@@ -310,37 +344,58 @@ Aturan WAJIB:
   router.post(
     '/ekskul/grades/bulk',
     requireAuth,
-    requireRoles('koordinator_ekskul', 'admin', 'kurikulum'),
-    async (req: Request, res: Response) => {
-      const { period_id, nama_ekskul, items } = req.body || {};
-      if (!period_id || !nama_ekskul || !Array.isArray(items)) {
-        res.status(400).json({ error: 'Data penilaian ekskul tidak lengkap.' });
-        return;
-      }
-      let saved = 0;
-      for (const item of items) {
-        if (!item?.student_id) continue;
-        if (!item.ikut) {
-          await Extracurricular.deleteMany({ student_id: item.student_id, period_id, nama_ekskul });
-          continue;
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        const period_id = String(req.body?.period_id || '').trim();
+        const nama_ekskul = String(req.body?.nama_ekskul || '').trim();
+        const items = req.body?.items;
+        if (!period_id || !nama_ekskul || !Array.isArray(items)) {
+          res.status(400).json({ error: 'Data penilaian ekskul tidak lengkap.' });
+          return;
         }
-        const rawKet = typeof item.keterangan === 'string' ? item.keterangan.trim() : '';
-        const predNilai = typeof item.nilai === 'string' && item.nilai.trim() ? item.nilai.trim().toUpperCase() : 'B';
-        const finalKet = trimTextMax(rawKet || ekskulPredicateLabel(predNilai), 120);
-        await Extracurricular.findOneAndUpdate(
-          { student_id: item.student_id, period_id, nama_ekskul },
-          {
-            student_id: item.student_id,
-            period_id,
-            nama_ekskul,
-            nilai: predNilai,
-            keterangan: finalKet,
-          },
-          { upsert: true, new: true }
-        );
-        saved++;
+        if (!mongoose.isValidObjectId(period_id)) {
+          res.status(400).json({ error: 'ID periode tidak valid.' });
+          return;
+        }
+
+        const isCoordinator = hasAnyRole(req.user, 'admin', 'kurikulum', 'koordinator_ekskul');
+        const isPembina = !isCoordinator && (await isUserPembinaOfEkskul(req.user!.id, nama_ekskul));
+        if (!isCoordinator && !isPembina) {
+          res.status(403).json({
+            error: 'Anda hanya dapat menginput peserta & nilai untuk ekstrakurikuler yang Anda bina.',
+          });
+          return;
+        }
+
+        let saved = 0;
+        for (const item of items) {
+          const studentId = String(item?.student_id || '').trim();
+          if (!studentId || !mongoose.isValidObjectId(studentId)) continue;
+          if (!item.ikut) {
+            await Extracurricular.deleteMany({ student_id: studentId, period_id, nama_ekskul });
+            continue;
+          }
+          const rawKet = typeof item.keterangan === 'string' ? item.keterangan.trim() : '';
+          const rawNilai = typeof item.nilai === 'string' ? item.nilai.trim().toUpperCase() : 'B';
+          const predNilai = ['A', 'B', 'C', 'D'].includes(rawNilai) ? rawNilai : 'B';
+          const finalKet = trimTextMax(rawKet || ekskulPredicateLabel(predNilai), 120);
+          await Extracurricular.findOneAndUpdate(
+            { student_id: studentId, period_id, nama_ekskul },
+            {
+              student_id: studentId,
+              period_id,
+              nama_ekskul,
+              nilai: predNilai,
+              keterangan: finalKet,
+            },
+            { upsert: true, new: true }
+          );
+          saved++;
+        }
+        res.json({ message: `${saved} data peserta & nilai ekstrakurikuler disimpan.` });
+      } catch (err) {
+        res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal menyimpan nilai ekskul.' });
       }
-      res.json({ message: `${saved} data nilai ekstrakurikuler disimpan.` });
     }
   );
 
@@ -355,9 +410,21 @@ Aturan WAJIB:
         return;
       }
 
-      if (req.user!.role === 'wali_kelas' && (!kelas_id || !canManageHomeroomClass(req.user, kelas_id))) {
-        res.status(403).json({ error: 'Akses ditolak untuk kelas ini.' });
-        return;
+      const isCoordinator = hasAnyRole(req.user, 'admin', 'kurikulum', 'koordinator_ekskul');
+      if (!isCoordinator) {
+        if (nama_ekskul) {
+          const isPembina = await isUserPembinaOfEkskul(req.user!.id, nama_ekskul);
+          const isHomeroom = Boolean(kelas_id) && canManageHomeroomClass(req.user, kelas_id);
+          if (!isPembina && !isHomeroom) {
+            res.status(403).json({
+              error: 'Anda hanya dapat mengunduh template untuk ekstrakurikuler yang Anda bina.',
+            });
+            return;
+          }
+        } else if (!kelas_id || !canManageHomeroomClass(req.user, kelas_id)) {
+          res.status(403).json({ error: 'Akses ditolak untuk kelas ini.' });
+          return;
+        }
       }
 
       if (!nama_ekskul) {
@@ -421,15 +488,18 @@ Aturan WAJIB:
         }
 
         const settings = await Setting.findOne();
-        const isAllowedCoordinator = ['admin', 'kurikulum', 'koordinator_ekskul'].includes(req.user!.role);
+        const isAllowedCoordinator = hasAnyRole(req.user, 'admin', 'kurikulum', 'koordinator_ekskul');
+        const isAllowedPembina = Boolean(nama_ekskul) && (await isUserPembinaOfEkskul(req.user!.id, nama_ekskul));
         const isAllowedHomeroom =
           Boolean(kelas_id) &&
           canManageHomeroomClass(req.user, kelas_id) &&
           (settings?.ekskul_input_by || 'walikelas') === 'walikelas';
 
-        if (!isAllowedCoordinator && !isAllowedHomeroom) {
+        if (!isAllowedCoordinator && !isAllowedPembina && !isAllowedHomeroom) {
           res.status(403).json({
-            error: 'Anda tidak memiliki izin mengimpor nilai ekstrakurikuler pada mode penilai saat ini.',
+            error: nama_ekskul
+              ? 'Anda hanya dapat mengimpor Excel untuk ekstrakurikuler yang Anda bina.'
+              : 'Anda tidak memiliki izin mengimpor nilai ekstrakurikuler pada mode penilai saat ini.',
           });
           return;
         }

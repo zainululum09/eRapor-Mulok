@@ -6,7 +6,14 @@ import { appConfig } from '../config.js';
 import { getDatabaseStatus } from '../db.js';
 import { createLoginRateLimiter } from '../middleware/security.js';
 import { changePasswordSchema, loginSchema, validateBody } from '../middleware/validate.js';
-import { AuthenticatedRequest, clearAuthCookie, requireAuth, setAuthCookie, signAuthToken } from '../auth.js';
+import {
+  AuthenticatedRequest,
+  clearAuthCookie,
+  requireAuth,
+  sanitizeAdditionalRoles,
+  setAuthCookie,
+  signAuthToken,
+} from '../auth.js';
 import {
   Attendance,
   ClassModel,
@@ -61,6 +68,7 @@ export function registerCoreRoutes(router: Router): void {
     wali_kelas: 'Panduan_eRapor_Wali_Kelas.pdf',
     guru: 'Panduan_eRapor_Guru_Pengampu.pdf',
     koordinator_ekskul: 'Panduan_eRapor_Koordinator_Ekskul.pdf',
+    pembina_ekskul: 'Panduan_eRapor_Koordinator_Ekskul.pdf',
   };
 
   router.get('/public/panduan/:role', async (req: Request, res: Response) => {
@@ -126,9 +134,10 @@ export function registerCoreRoutes(router: Router): void {
         return;
       }
 
-      const [homeroomClasses, teacherAssigns] = await Promise.all([
+      const [homeroomClasses, teacherAssigns, supervisedEkskuls] = await Promise.all([
         ClassModel.find({ wali_kelas_id: user._id, is_active: true }).select('_id nama_kelas'),
         TeacherSubject.find({ guru_id: user._id }).populate('mapel_id', 'is_mulok kelompok'),
+        EkskulList.find({ pembina_id: user._id, is_active: true }).select('_id nama_ekskul'),
       ]);
 
       const hasMulokAssignment = teacherAssigns.some((a) => {
@@ -174,12 +183,15 @@ export function registerCoreRoutes(router: Router): void {
           id: String(user._id),
           username: user.username,
           role: user.role,
+          additionalRoles: sanitizeAdditionalRoles(user.additional_roles, user.role),
           nama_lengkap: user.nama_lengkap,
           nip: user.nip || '',
           nuptk: user.nuptk || '',
           gelar: user.gelar || '',
           ttd_path: user.ttd_path || '',
           homeroomClassIds: homeroomClasses.map((c) => String(c._id)),
+          supervisedEkskulIds: supervisedEkskuls.map((e) => String(e._id)),
+          supervisedEkskulNames: supervisedEkskuls.map((e) => e.nama_ekskul),
           hasMulokAssignment,
         },
       });
@@ -253,7 +265,10 @@ export function registerCoreRoutes(router: Router): void {
       Student.countDocuments({ is_active: true }),
       ClassModel.countDocuments({ is_active: true }),
       Subject.countDocuments({ is_active: true }),
-      User.countDocuments({ is_active: true, role: { $in: ['guru', 'wali_kelas', 'kurikulum'] } }),
+      User.countDocuments({
+        is_active: true,
+        role: { $in: ['guru', 'wali_kelas', 'kurikulum', 'koordinator_ekskul', 'pembina_ekskul'] },
+      }),
       Setting.findOne(),
     ]);
 

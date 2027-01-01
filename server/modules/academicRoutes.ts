@@ -1,6 +1,6 @@
 import mongoose from 'mongoose';
 import type { Router, Request, Response } from 'express';
-import { AuthenticatedRequest, requireAuth, requireRoles } from '../auth.js';
+import { AuthenticatedRequest, hasAnyRole, requireAuth, requireRoles } from '../auth.js';
 import {
   createClassSchema,
   createPeriodSchema,
@@ -379,7 +379,7 @@ export function registerAcademicRoutes(router: Router): void {
   // --- TEACHER SUBJECT ASSIGNMENTS (PEMBELAJARAN) ---
   router.get('/teacher-subjects', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
     const filter: Record<string, unknown> = {};
-    if (req.query.mine === 'true' || req.user!.role === 'guru' || req.user!.role === 'wali_kelas') {
+    if (req.query.mine === 'true' || !hasAnyRole(req.user, 'admin', 'kurikulum')) {
       filter.guru_id = req.user!.id;
     }
     const list = await TeacherSubject.find(filter)
