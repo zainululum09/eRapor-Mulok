@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Download, Edit3, Plus, Save, Sparkles, Trash2, Upload, X } from 'lucide-react';
-import { apiRequest, downloadWithAuth, uploadWithAuth } from '../../api';
+import { apiRequest, downloadWithAuth, isUnauthorizedError, uploadWithAuth } from '../../api';
 import {
   ClassRecord,
   EkskulGradeDescRecord,
@@ -55,6 +55,10 @@ export const EkskulNilaiSection: React.FC<{ onNotify: (m: string, e?: boolean) =
       setInputMode(s.ekskul_input_by || 'walikelas');
       if (eList.length > 0) setSelectedEkskulId(eList[0]._id);
       if (cList.length > 0) setSelectedClassId(cList[0]._id);
+    }).catch((err) => {
+      if (!isUnauthorizedError(err)) {
+        onNotify(err instanceof Error ? err.message : 'Gagal memuat data nilai ekstrakurikuler.', true);
+      }
     });
   }, []);
 

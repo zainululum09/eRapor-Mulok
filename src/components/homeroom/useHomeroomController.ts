@@ -11,7 +11,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { apiRequest, downloadAuthenticatedPdf, downloadWithAuth, postDownloadWithAuth, uploadWithAuth } from '../../api';
+import { apiRequest, downloadAuthenticatedPdf, downloadWithAuth, isUnauthorizedError, postDownloadWithAuth, uploadWithAuth } from '../../api';
 import {
   AttendanceRecord,
   AuthUser,
@@ -66,6 +66,8 @@ export function useHomeroomController({ mode, user, onNotify }: HomeroomPageProp
   const [exportingLeger, setExportingLeger] = useState<'excel' | 'pdf' | null>(null);
 
   const [noteSuggestions, setNoteSuggestions] = useState<Record<string, string>>({});
+  const [noteStyle, setNoteStyle] = useState<'formal' | 'hangat' | 'santai'>('hangat');
+  const [noteSuggestionStyle, setNoteSuggestionStyle] = useState<'formal' | 'hangat' | 'santai'>('hangat');
   const [loadingBulkAi, setLoadingBulkAi] = useState(false);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -88,6 +90,10 @@ export function useHomeroomController({ mode, user, onNotify }: HomeroomPageProp
       setClasses(cList);
       setEkskulMaster(exList);
       setEkskulInputBy(s.ekskul_input_by || 'walikelas');
+    }).catch((err) => {
+      if (!isUnauthorizedError(err)) {
+        onNotify(err instanceof Error ? err.message : 'Gagal memuat data perwalian.', true);
+      }
     });
   }, []);
 
@@ -574,19 +580,34 @@ export function useHomeroomController({ mode, user, onNotify }: HomeroomPageProp
   const handleBulkSuggestNoteAi = async () => {
     if (!selectedPeriodId || !selectedClassId) return;
     setLoadingBulkAi(true);
+    const styleLabels: Record<'formal' | 'hangat' | 'santai', string> = {
+      formal: 'Formal & Santun',
+      hangat: 'Hangat & Memotivasi',
+      santai: 'Santai & Inspiratif',
+    };
     try {
-      const res = await apiRequest<{ suggestions: Record<string, string> }>('/api/homeroom/ai-note-suggest-bulk', {
+      const res = await apiRequest<{
+        suggestions: Record<string, string>;
+        style?: 'formal' | 'hangat' | 'santai';
+        maxSubjectsRead?: number;
+      }>('/api/homeroom/ai-note-suggest-bulk', {
         method: 'POST',
         body: JSON.stringify({
           period_id: selectedPeriodId,
           kelas_id: selectedClassId,
+          style: noteStyle,
         }),
       });
       const count = Object.keys(res.suggestions || {}).length;
+      const appliedStyle = res.style || noteStyle;
       setNoteSuggestions(res.suggestions || {});
-      onNotify(`Saran Gemini 3.5 berhasil dibuat untuk ${count} murid. Silakan pilih Terima Saran atau Tolak di tiap baris.`);
+      setNoteSuggestionStyle(appliedStyle);
+      const mapelInfo = res.maxSubjectsRead ? ` (membaca hingga ${res.maxSubjectsRead} mapel)` : '';
+      onNotify(
+        `Saran Gemini (${styleLabels[appliedStyle]}) berhasil dibuat untuk ${count} murid${mapelInfo}. Silakan pilih Terima Saran atau Tolak di tiap baris.`
+      );
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Gagal menyusun saran massal Gemini 3.5.', true);
+      onNotify(err instanceof Error ? err.message : 'Gagal menyusun saran massal Gemini.', true);
     } finally {
       setLoadingBulkAi(false);
     }
@@ -735,6 +756,8 @@ export function useHomeroomController({ mode, user, onNotify }: HomeroomPageProp
     mulokWeightPct,
     nasionalWeightPct,
     noteForm,
+    noteStyle,
+    noteSuggestionStyle,
     noteSuggestions,
     onNotify,
     pageSize,
@@ -767,6 +790,7 @@ export function useHomeroomController({ mode, user, onNotify }: HomeroomPageProp
     setLoadingBulkAi,
     setMulokWeightPct,
     setNoteForm,
+    setNoteStyle,
     setNoteSuggestions,
     setPageSize,
     setParsingErapor,

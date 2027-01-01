@@ -55,8 +55,60 @@ export const RekapTab: React.FC<{ c: TranskripController }> = ({ c }) => {
     recapViewMode,
     setDetailStudentId,
     setRecapViewMode,
-    subjects,
   } = c;
+
+  const getGradeLevelKey = (kelasNama: string): string => {
+    const raw = (kelasNama || '').trim().toUpperCase();
+    const numMatch = raw.match(/(?:KELAS\s*)?(\d+)/);
+    if (numMatch) return numMatch[1];
+    if (/\bIX\b|^IX/.test(raw)) return '9';
+    if (/\bVIII\b|^VIII/.test(raw)) return '8';
+    if (/\bVII\b|^VII/.test(raw)) return '7';
+    return raw || 'DEFAULT';
+  };
+
+  // Hitung jumlah semester terbanyak/umum (modus) per tingkat untuk menandai murid yang jumlah semesternya berbeda
+  const { expectedSemesterByLevel, mismatchedStudentIds } = useMemo(() => {
+    const allStudents = recap?.students || [];
+    const countsByLevel = new Map<string, Map<number, number>>();
+    for (const st of allStudents) {
+      const levelKey = getGradeLevelKey(st.kelasNama);
+      const count = Number(st.filledSemesterCount || 0);
+      if (!countsByLevel.has(levelKey)) countsByLevel.set(levelKey, new Map());
+      const freq = countsByLevel.get(levelKey)!;
+      freq.set(count, (freq.get(count) || 0) + 1);
+    }
+
+    const expected = new Map<string, number>();
+    for (const [levelKey, freq] of countsByLevel.entries()) {
+      let bestCount = 0;
+      let bestFreq = -1;
+      for (const [semCount, f] of freq.entries()) {
+        // Jika frekuensi seri, pilih jumlah semester yang lebih tinggi sebagai acuan
+        if (f > bestFreq || (f === bestFreq && semCount > bestCount)) {
+          bestFreq = f;
+          bestCount = semCount;
+        }
+      }
+      expected.set(levelKey, bestCount);
+    }
+
+    const mismatched = new Set<string>();
+    for (const st of allStudents) {
+      const levelKey = getGradeLevelKey(st.kelasNama);
+      const target = expected.get(levelKey);
+      if (target !== undefined && target > 0 && Number(st.filledSemesterCount || 0) !== target) {
+        mismatched.add(st._id);
+      }
+    }
+
+    return { expectedSemesterByLevel: expected, mismatchedStudentIds: mismatched };
+  }, [recap?.students]);
+
+  const visibleMismatchCount = useMemo(
+    () => filteredStudents.filter((st) => mismatchedStudentIds.has(st._id)).length,
+    [filteredStudents, mismatchedStudentIds]
+  );
 
   return (
     <>
@@ -117,76 +169,138 @@ export const RekapTab: React.FC<{ c: TranskripController }> = ({ c }) => {
           </div>
 
           {recapViewMode === 'matrix' ? (
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs border-collapse">
-                <thead className="bg-[#0c4a36] text-white">
-                  <tr>
-                    <th className="px-2 py-2 border border-emerald-800 text-center w-10">No</th>
-                    <th className="px-2.5 py-2 border border-emerald-800 text-left min-w-[200px]">Nama Murid</th>
-                    <th className="px-2 py-2 border border-emerald-800 text-center">Kls</th>
-                    <th className="px-2 py-2 border border-emerald-800 text-center">Sem</th>
-                    {(recap?.subjects || []).map((subj) => (
-                      <th
-                        key={subj._id}
-                        className={`px-1.5 py-2 border border-emerald-800 text-center align-bottom ${
-                          subj.kategori === 'mulok' ? 'bg-emerald-700' : 'bg-blue-900'
-                        }`}
-                        title={subj.nama_mapel}
-                      >
-                        <div className="[writing-mode:vertical-rl] rotate-180 mx-auto max-h-36 text-[10px] leading-tight font-semibold whitespace-nowrap overflow-hidden text-ellipsis">
-                          {subj.nama_mapel}
-                        </div>
-                      </th>
-                    ))}
-                    <th className="px-2.5 py-2 border border-emerald-800 bg-amber-700 text-center">Rata-rata</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200">
-                  {filteredStudents.map((st, idx) => (
-                    <tr key={st._id} className="hover:bg-emerald-50/40">
-                      <td className="px-2 py-2 text-center font-mono-tabular border-r border-slate-200">{idx + 1}</td>
-                      <td className="px-2.5 py-2 font-semibold text-slate-900 border-r border-slate-200">
-                        <button
-                          type="button"
-                          className="text-left hover:text-[#0c4a36] hover:underline"
-                          onClick={() => {
-                            setDetailStudentId(st._id);
-                            setRecapViewMode('detail');
-                          }}
-                        >
-                          {st.nama}
-                        </button>
-                      </td>
-                      <td className="px-2 py-2 text-center border-r border-slate-200">{st.kelasNama}</td>
-                      <td className="px-2 py-2 text-center font-mono-tabular border-r border-slate-200">
-                        {st.filledSemesterCount}
-                      </td>
-                      {(recap?.subjects || []).map((subj) => (
-                        <td
-                          key={subj._id}
-                          className="px-1.5 py-2 text-center font-mono-tabular border-r border-slate-100"
-                        >
-                          {fmtId(st.subjectAverages[subj._id])}
-                        </td>
-                      ))}
-                      <td className="px-2.5 py-2 text-center font-bold font-mono-tabular bg-amber-50 text-amber-900">
-                        {fmtId(st.overallAverage)}
-                      </td>
-                    </tr>
-                  ))}
-                  {filteredStudents.length === 0 && (
+            <>
+              {visibleMismatchCount > 0 && (
+                <div className="px-5 py-2.5 bg-amber-50 border-b border-amber-200 flex items-center gap-2 text-xs text-amber-900">
+                  <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                  <span>
+                    Ditemukan <strong>{visibleMismatchCount} murid</strong> dengan jumlah semester terisi yang berbeda
+                    dari teman 1 tingkatnya (baris ditandai warna kuning).
+                  </span>
+                </div>
+              )}
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs border-collapse">
+                  <thead className="bg-[#0c4a36] text-white">
                     <tr>
-                      <td
-                        colSpan={5 + (recap?.subjects.length || 0)}
-                        className="px-4 py-8 text-center text-slate-500"
-                      >
-                        Belum ada data murid kelas 9 untuk ditampilkan.
-                      </td>
+                      <th className="px-2 py-2 border border-emerald-800 text-center w-10">No</th>
+                      <th className="px-2.5 py-2 border border-emerald-800 text-left min-w-[230px]">Nama Murid</th>
+                      <th className="px-2 py-2 border border-emerald-800 text-center">Kls</th>
+                      <th className="px-2 py-2 border border-emerald-800 text-center">Sem</th>
+                      {(recap?.subjects || []).map((subj) => (
+                        <th
+                          key={subj._id}
+                          className={`px-1.5 py-2 border border-emerald-800 text-center align-bottom ${
+                            subj.kategori === 'mulok' ? 'bg-emerald-700' : 'bg-blue-900'
+                          }`}
+                          title={subj.nama_mapel}
+                        >
+                          <div className="[writing-mode:vertical-rl] rotate-180 mx-auto max-h-36 text-[10px] leading-tight font-semibold whitespace-nowrap overflow-hidden text-ellipsis">
+                            {subj.nama_mapel}
+                          </div>
+                        </th>
+                      ))}
+                      <th className="px-2.5 py-2 border border-emerald-800 bg-amber-700 text-center">Rata-rata</th>
+                      <th className="px-2.5 py-2 border border-emerald-800 bg-[#083828] text-center whitespace-nowrap">
+                        Rincian
+                      </th>
                     </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200">
+                    {filteredStudents.map((st, idx) => {
+                      const isSemMismatch = mismatchedStudentIds.has(st._id);
+                      const expectedSem = expectedSemesterByLevel.get(getGradeLevelKey(st.kelasNama)) ?? 0;
+                      const mismatchTitle = `Jumlah semester terisi (${st.filledSemesterCount}) berbeda dengan teman 1 tingkat (umumnya ${expectedSem} semester).`;
+                      return (
+                        <tr
+                          key={st._id}
+                          className={
+                            isSemMismatch
+                              ? 'bg-amber-50/75 hover:bg-amber-100/70'
+                              : 'hover:bg-emerald-50/40'
+                          }
+                        >
+                          <td
+                            className={`px-2 py-2 text-center font-mono-tabular border-r border-slate-200 ${
+                              isSemMismatch ? 'border-l-4 border-l-amber-500' : ''
+                            }`}
+                          >
+                            {idx + 1}
+                          </td>
+                          <td className="px-2.5 py-2 font-semibold text-slate-900 border-r border-slate-200">
+                            <div className="flex flex-col items-start gap-1">
+                              <button
+                                type="button"
+                                className="text-left hover:text-[#0c4a36] hover:underline"
+                                onClick={() => {
+                                  setDetailStudentId(st._id);
+                                  setRecapViewMode('detail');
+                                }}
+                              >
+                                {st.nama}
+                              </button>
+                              {isSemMismatch && (
+                                <span
+                                  title={mismatchTitle}
+                                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-200/80 text-amber-950 text-[10px] font-semibold"
+                                >
+                                  <AlertTriangle className="w-3 h-3 shrink-0" />
+                                  Smt berbeda ({st.filledSemesterCount}/{expectedSem})
+                                </span>
+                              )}
+                            </div>
+                          </td>
+                          <td className="px-2 py-2 text-center border-r border-slate-200">{st.kelasNama}</td>
+                          <td
+                            title={isSemMismatch ? mismatchTitle : undefined}
+                            className={`px-2 py-2 text-center font-mono-tabular border-r border-slate-200 ${
+                              isSemMismatch ? 'font-bold text-amber-900 bg-amber-200/50' : ''
+                            }`}
+                          >
+                            {st.filledSemesterCount}
+                          </td>
+                          {(recap?.subjects || []).map((subj) => (
+                            <td
+                              key={subj._id}
+                              className="px-1.5 py-2 text-center font-mono-tabular border-r border-slate-100"
+                            >
+                              {fmtId(st.subjectAverages[subj._id])}
+                            </td>
+                          ))}
+                          <td className="px-2.5 py-2 text-center font-bold font-mono-tabular bg-amber-50 text-amber-900 border-r border-slate-200">
+                            {fmtId(st.overallAverage)}
+                          </td>
+                          <td className="px-2 py-2 text-center whitespace-nowrap">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setDetailStudentId(st._id);
+                                setRecapViewMode('detail');
+                              }}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-emerald-50 hover:bg-[#0c4a36] text-[#0c4a36] hover:text-white border border-emerald-300 text-[11px] font-semibold transition-colors"
+                              title={`Lihat rincian nilai per semester ${st.nama}`}
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                              Rincian
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                    {filteredStudents.length === 0 && (
+                      <tr>
+                        <td
+                          colSpan={6 + (recap?.subjects.length || 0)}
+                          className="px-4 py-8 text-center text-slate-500"
+                        >
+                          Belum ada data murid kelas 9 untuk ditampilkan.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </>
           ) : (
             <div className="p-5 space-y-4">
               <div className="flex flex-wrap items-center gap-3">

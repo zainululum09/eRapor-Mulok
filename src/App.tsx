@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import {
   Award,
   BarChart3,
@@ -21,6 +22,7 @@ import {
   LogOut,
   Menu,
   MessageSquareText,
+  Printer,
   Settings,
   Shield,
   SlidersHorizontal,
@@ -30,7 +32,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { apiRequest } from './api';
+import { apiRequest, setUnauthorizedHandler } from './api';
 import { AuthUser, PeriodRecord } from './types';
 import { formatNamaGelar, roleLabel } from './utils/terbilang';
 import { LoginView } from './components/LoginView';
@@ -50,13 +52,9 @@ import { toastNotify } from './utils/notify';
 const DEFAULT_SCHOOL_LOGO = '/assets/aistudio/Logo_SMP_19759808.png';
 const ACTIVE_PAGE_STORAGE_KEY = 'erapor_active_page';
 
-function readPageFromHash(): string | null {
-  try {
-    const raw = window.location.hash.replace(/^#\/?/, '').split('?')[0].trim();
-    return /^[a-z0-9-]+$/i.test(raw) ? raw : null;
-  } catch {
-    return null;
-  }
+function readPageFromPathname(pathname: string): string | null {
+  const raw = pathname.replace(/^\/+/, '').split('/')[0].trim();
+  return /^[a-z0-9-]+$/i.test(raw) ? raw : null;
 }
 
 interface NavItem {
@@ -78,26 +76,16 @@ const SECTION_ICONS: Record<string, React.FC<{ className?: string }>> = {
 };
 
 export default function App() {
+  const location = useLocation();
+  const navigate = useNavigate();
+
   const [user, setUser] = useState<AuthUser | null>(null);
   const [authRestoring, setAuthRestoring] = useState<boolean>(true);
-  const [activePage, setActivePage] = useState<string>(() => {
-    const fromHash = readPageFromHash();
-    if (fromHash) return fromHash;
-    try {
-      return window.localStorage.getItem(ACTIVE_PAGE_STORAGE_KEY) || 'beranda';
-    } catch {
-      return 'beranda';
-    }
-  });
-  const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({
-    'Penilaian': true,
-    'Pengelolaan Kelas': true,
-    'Transkrip Nilai': false,
-    'Ekstrakurikuler': true,
-    'Data Induk & Akademik': false,
-    'Pengaturan Sistem': false,
-    Akun: false,
-  });
+  const [routeLoading, setRouteLoading] = useState<boolean>(false);
+  const routeTimerRef = useRef<number | null>(null);
+  const activePage = readPageFromPathname(location.pathname) || 'beranda';
+
+  const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [schoolHeader, setSchoolHeader] = useState<{
     nama_sekolah: string;
@@ -133,6 +121,55 @@ export default function App() {
       .catch(() => {});
   }, []);
 
+  const triggerRouteOverlay = useCallback(() => {
+    setRouteLoading(true);
+    if (routeTimerRef.current !== null) {
+      window.clearTimeout(routeTimerRef.current);
+    }
+    routeTimerRef.current = window.setTimeout(() => {
+      setRouteLoading(false);
+      routeTimerRef.current = null;
+    }, 300);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (routeTimerRef.current !== null) {
+        window.clearTimeout(routeTimerRef.current);
+      }
+    };
+  }, []);
+
+  const setActivePage = useCallback(
+    (pageId: string) => {
+      const normalized = pageId.replace(/^\/+/, '').trim() || 'beranda';
+      if (normalized !== activePage) {
+        triggerRouteOverlay();
+      }
+      navigate(`/${normalized}`);
+    },
+    [activePage, navigate, triggerRouteOverlay]
+  );
+
+  const lastUnauthorizedAtRef = useRef<number>(0);
+  useEffect(() => {
+    setUnauthorizedHandler((msg) => {
+      const now = Date.now();
+      setUser(null);
+      try {
+        window.localStorage.removeItem(ACTIVE_PAGE_STORAGE_KEY);
+      } catch {
+        // ignore
+      }
+      navigate('/beranda', { replace: true });
+      if (now - lastUnauthorizedAtRef.current > 2500) {
+        lastUnauthorizedAtRef.current = now;
+        toastNotify(msg || 'Sesi login Anda telah berakhir. Silakan masuk kembali.', true);
+      }
+    });
+    return () => setUnauthorizedHandler(null);
+  }, [navigate]);
+
   // Pulihkan sesi login dari cookie HttpOnly saat halaman di-reload
   useEffect(() => {
     let cancelled = false;
@@ -141,10 +178,12 @@ export default function App() {
         if (cancelled) return;
         setUser(res.user);
         try {
-          const fromHash = readPageFromHash();
+          const fromPath = readPageFromPathname(location.pathname);
           const savedPage = window.localStorage.getItem(ACTIVE_PAGE_STORAGE_KEY);
-          const targetPage = fromHash || savedPage;
-          if (targetPage) setActivePage(targetPage);
+          const targetPage = fromPath || savedPage || 'beranda';
+          if (location.pathname !== `/${targetPage}`) {
+            navigate(`/${targetPage}`, { replace: true });
+          }
         } catch {
           // ignore
         }
@@ -170,6 +209,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -181,27 +221,23 @@ export default function App() {
     if (!user) return;
     try {
       window.localStorage.setItem(ACTIVE_PAGE_STORAGE_KEY, activePage);
-      const targetHash = `#/${activePage}`;
-      if (window.location.hash !== targetHash) {
-        window.history.pushState(null, '', targetHash);
-      }
     } catch {
       // ignore
     }
   }, [user, activePage]);
 
+  // Tampilkan overlay spin loading singkat saat rute berpindah lewat browser back/forward
+  const prevPathRef = useRef<string>(location.pathname);
   useEffect(() => {
-    const onNavChange = () => {
-      const next = readPageFromHash();
-      if (next) setActivePage(next);
-    };
-    window.addEventListener('hashchange', onNavChange);
-    window.addEventListener('popstate', onNavChange);
-    return () => {
-      window.removeEventListener('hashchange', onNavChange);
-      window.removeEventListener('popstate', onNavChange);
-    };
-  }, []);
+    if (!user) {
+      prevPathRef.current = location.pathname;
+      return;
+    }
+    if (prevPathRef.current !== location.pathname) {
+      prevPathRef.current = location.pathname;
+      triggerRouteOverlay();
+    }
+  }, [user, location.pathname, triggerRouteOverlay]);
 
   const isStsActive = activePeriod?.type === 'STS';
   const isAsasActive = activePeriod?.type === 'ASAS';
@@ -243,7 +279,7 @@ export default function App() {
   const handleLogout = () => {
     void apiRequest('/api/auth/logout', { method: 'POST' }).catch(() => {});
     setUser(null);
-    setActivePage('beranda');
+    navigate('/beranda', { replace: true });
     try {
       window.localStorage.removeItem(ACTIVE_PAGE_STORAGE_KEY);
     } catch {
@@ -289,7 +325,13 @@ export default function App() {
       },
       { id: 'catatan-wali', label: 'Catatan Wali Kelas', section: 'Pengelolaan Kelas', icon: MessageSquareText, visible: isWali },
       { id: 'rekap-nilai', label: 'Rekap Nilai Kelas', section: 'Pengelolaan Kelas', icon: FileSpreadsheet, visible: isWali },
-      { id: 'leger-semester', label: 'Leger & Rekap Semester', section: 'Pengelolaan Kelas', icon: Upload, visible: isWali },
+      {
+        id: 'leger-semester',
+        label: isAsasActive ? 'Leger & Rekap Semester' : 'Rekap Nilai Semester',
+        section: 'Pengelolaan Kelas',
+        icon: isAsasActive ? Upload : FileSpreadsheet,
+        visible: isWali,
+      },
       { id: 'cetak-pdf', label: 'Cetak Rapor', section: 'Pengelolaan Kelas', icon: FileText, visible: isWali },
 
       // Transkrip Nilai (khusus Admin & Kurikulum saat periode ASAS aktif)
@@ -316,6 +358,7 @@ export default function App() {
       { id: 'mapping', label: 'Data Mapping Rapor', section: 'Data Induk & Akademik', icon: Layers, visible: isKurikulum },
       { id: 'predikat-kolom', label: 'Predikat & Kolom Rapor', section: 'Data Induk & Akademik', icon: SlidersHorizontal, visible: isKurikulum },
       { id: 'tanggal', label: 'Tanggal Rapor', section: 'Data Induk & Akademik', icon: Calendar, visible: isKurikulum },
+      { id: 'pengaturan-cetak', label: 'Pengaturan Cetak', section: 'Data Induk & Akademik', icon: Printer, visible: isKurikulum },
 
       // Pengaturan Sistem
       { id: 'admin-sekolah', label: 'Data Sekolah', section: 'Pengaturan Sistem', icon: Building2, visible: isAdmin },
@@ -330,18 +373,22 @@ export default function App() {
 
   const currentNav = navItems.find((n) => n.id === activePage) || navItems[0];
 
-  // Otomatis buka group parent jika sub-menu aktif berada di dalamnya
+  // Otomatis hanya buka accordion induk dari halaman aktif; tutup semua grup lainnya
   useEffect(() => {
-    if (!currentNav || currentNav.section === 'Utama') return;
-    setExpandedGroups((prev) => (prev[currentNav.section] ? prev : { ...prev, [currentNav.section]: true }));
-  }, [currentNav?.section]);
+    if (!currentNav) return;
+    if (currentNav.section === 'Utama') {
+      setExpandedGroups({});
+      return;
+    }
+    setExpandedGroups({ [currentNav.section]: true });
+  }, [activePage, currentNav?.section]);
 
   if (authRestoring) {
     return (
-      <div className="min-h-screen bg-[#f3f7f5] flex items-center justify-center p-6">
-        <div className="bg-white border border-emerald-200 rounded-2xl px-8 py-7 shadow-sm flex flex-col items-center gap-3">
-          <div className="w-10 h-10 rounded-full border-4 border-emerald-100 border-t-[#0c4a36] animate-spin" />
-          <div className="text-sm font-semibold text-[#0c4a36]">Memulihkan sesi pengguna...</div>
+      <div className="fixed inset-0 z-[100] bg-slate-900/35 backdrop-blur-[2px] flex items-center justify-center p-6 route-overlay-fade">
+        <div className="bg-white border border-emerald-200 rounded-2xl px-8 py-7 shadow-xl flex flex-col items-center gap-3.5">
+          <div className="w-11 h-11 rounded-full border-4 border-emerald-100 border-t-[#0c4a36] animate-spin" />
+          <div className="text-sm font-semibold text-[#0c4a36]">Memuat aplikasi &amp; memulihkan sesi...</div>
         </div>
       </div>
     );
@@ -352,7 +399,8 @@ export default function App() {
       <LoginView
         onLoginSuccess={(u) => {
           setUser(u);
-          setActivePage('beranda');
+          triggerRouteOverlay();
+          navigate('/beranda', { replace: true });
         }}
       />
     );
@@ -361,11 +409,11 @@ export default function App() {
   const sections = Array.from(new Set(navItems.map((i) => i.section)));
 
   const toggleGroup = (sec: string) => {
-    setExpandedGroups((prev) => ({ ...prev, [sec]: !prev[sec] }));
+    setExpandedGroups((prev) => (prev[sec] ? {} : { [sec]: true }));
   };
 
-  const renderPage = () => {
-    switch (activePage) {
+  const renderPageElement = (pageId: string) => {
+    switch (pageId) {
       case 'beranda':
         return <DashboardHome user={user} onNavigate={setActivePage} />;
       case 'nilai-sts':
@@ -405,7 +453,7 @@ export default function App() {
           'transkrip-ijazah': 'ijazah',
           'transkrip-mapping': 'mapping',
         };
-        return <TranskripPage user={user} activeTab={tabMap[activePage] || 'cetak'} onNotify={notify} />;
+        return <TranskripPage user={user} activeTab={tabMap[pageId] || 'cetak'} onNotify={notify} />;
       }
       case 'ekskul-dashboard':
       case 'ekskul-daftar':
@@ -414,7 +462,7 @@ export default function App() {
         return (
           <EkskulPages
             section={
-              activePage as
+              pageId as
                 | 'ekskul-dashboard'
                 | 'ekskul-daftar'
                 | 'ekskul-deskripsi'
@@ -431,9 +479,10 @@ export default function App() {
       case 'mapping':
       case 'predikat-kolom':
       case 'tanggal':
+      case 'pengaturan-cetak':
         return (
           <CurriculumPages
-            section={activePage as CurriculumSection}
+            section={pageId as CurriculumSection}
             onNotify={notify}
             onPeriodActivated={refreshGlobalHeader}
           />
@@ -445,7 +494,7 @@ export default function App() {
       case 'admin-backup':
         return (
           <AdminPages
-            section={activePage as 'admin-dapodik' | 'admin-sekolah' | 'admin-akun' | 'admin-aset' | 'admin-backup'}
+            section={pageId as 'admin-dapodik' | 'admin-sekolah' | 'admin-akun' | 'admin-aset' | 'admin-backup'}
             onNotify={notify}
             onSettingsUpdated={refreshGlobalHeader}
             isProduction={Boolean(schoolHeader.isProduction)}
@@ -458,6 +507,45 @@ export default function App() {
     }
   };
 
+  const ROUTE_IDS = [
+    'beranda',
+    'nilai-sts',
+    'nilai-mulok',
+    'kehadiran',
+    'ekskul-wali',
+    'catatan-wali',
+    'rekap-nilai',
+    'leger-semester',
+    'cetak-pdf',
+    'transkrip-nilai',
+    'transkrip-cetak',
+    'transkrip-cetak-detail',
+    'transkrip-rekap',
+    'transkrip-input',
+    'transkrip-upload',
+    'transkrip-ijazah',
+    'transkrip-mapping',
+    'ekskul-dashboard',
+    'ekskul-daftar',
+    'ekskul-deskripsi',
+    'ekskul-nilai',
+    'guru',
+    'siswa',
+    'kelas',
+    'pembelajaran',
+    'mapel',
+    'mapping',
+    'predikat-kolom',
+    'tanggal',
+    'pengaturan-cetak',
+    'admin-dapodik',
+    'admin-sekolah',
+    'admin-akun',
+    'admin-aset',
+    'admin-backup',
+    'profil',
+  ];
+
   const logoSrc = schoolHeader.logo_path ? `/uploads/${schoolHeader.logo_path}` : DEFAULT_SCHOOL_LOGO;
 
   const SidebarContent = (
@@ -467,11 +555,11 @@ export default function App() {
           src={logoSrc}
           alt="Logo Sekolah"
           referrerPolicy="no-referrer"
-          className="w-10 h-10 rounded-lg bg-white object-contain p-1 shadow-sm shrink-0"
+          className="w-11 h-11 rounded-lg bg-white object-contain p-1 shadow-sm shrink-0"
         />
         <div className="min-w-0">
-          <div className="text-sm font-bold truncate text-white">{appTitle}</div>
-          <div className="text-xs text-amber-300 font-medium truncate">{schoolHeader.nama_sekolah}</div>
+          <div className="text-base font-bold truncate text-white">{appTitle}</div>
+          <div className="text-[13px] text-amber-300 font-medium truncate">{schoolHeader.nama_sekolah}</div>
         </div>
       </div>
 
@@ -480,7 +568,7 @@ export default function App() {
           const groupItems = navItems.filter((i) => i.section === sec);
           if (sec === 'Utama') {
             return (
-              <div key={sec} className="space-y-1 pb-2 mb-2 border-b border-emerald-800/60">
+              <div key={sec} className="space-y-1 pb-2.5 mb-2.5 border-b border-emerald-800/60">
                 {groupItems.map((item) => {
                   const Icon = item.icon;
                   const active = activePage === item.id;
@@ -492,13 +580,13 @@ export default function App() {
                         setActivePage(item.id);
                         setMobileMenuOpen(false);
                       }}
-                      className={`w-full flex items-center gap-2.5 px-3 py-2.5 text-sm rounded-lg transition-colors text-left whitespace-nowrap ${
+                      className={`w-full flex items-center gap-3 px-3.5 py-2.5 text-[15px] rounded-lg transition-colors text-left whitespace-nowrap ${
                         active
                           ? 'bg-gradient-to-r from-[#059669] to-[#10b981] text-white font-semibold shadow-sm'
-                          : 'text-emerald-100/90 hover:bg-emerald-800/50 hover:text-white'
+                          : 'text-emerald-100/95 hover:bg-emerald-800/50 hover:text-white'
                       }`}
                     >
-                      <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-white' : 'text-amber-300'}`} />
+                      <Icon className={`w-5 h-5 shrink-0 ${active ? 'text-white' : 'text-amber-300'}`} />
                       <span className="truncate">{item.label}</span>
                     </button>
                   );
@@ -517,18 +605,18 @@ export default function App() {
                 type="button"
                 onClick={() => toggleGroup(sec)}
                 aria-expanded={isExpanded}
-                className={`w-full flex items-center justify-between gap-2 px-3 py-2 text-xs font-semibold tracking-wide rounded-lg transition-colors ${
+                className={`w-full flex items-center justify-between gap-2.5 px-3.5 py-2.5 text-[14px] font-semibold tracking-wide rounded-lg transition-colors ${
                   hasActiveChild
-                    ? 'bg-emerald-800/70 text-amber-300'
-                    : 'text-emerald-200/90 hover:bg-emerald-800/45 hover:text-white'
+                    ? 'bg-emerald-800/75 text-amber-300'
+                    : 'text-emerald-100/95 hover:bg-emerald-800/45 hover:text-white'
                 }`}
               >
-                <span className="flex items-center gap-2 min-w-0">
-                  <SectionIcon className={`w-3.5 h-3.5 shrink-0 ${hasActiveChild ? 'text-amber-300' : 'text-emerald-300'}`} />
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <SectionIcon className={`w-[18px] h-[18px] shrink-0 ${hasActiveChild ? 'text-amber-300' : 'text-emerald-300'}`} />
                   <span className="truncate">{sec}</span>
                 </span>
                 <ChevronDown
-                  className={`w-3.5 h-3.5 shrink-0 opacity-80 transition-transform duration-300 ease-in-out ${
+                  className={`w-4 h-4 shrink-0 opacity-85 transition-transform duration-300 ease-in-out ${
                     isExpanded ? 'rotate-0' : '-rotate-90'
                   }`}
                 />
@@ -540,7 +628,7 @@ export default function App() {
                 }`}
               >
                 <div className="overflow-hidden">
-                  <div className="mt-1 ml-3 pl-2.5 border-l border-emerald-700/70 space-y-0.5 pb-0.5">
+                  <div className="mt-1 ml-3.5 pl-2.5 border-l border-emerald-700/70 space-y-1 pb-1">
                     {groupItems.map((item) => {
                       const Icon = item.icon;
                       const active = activePage === item.id;
@@ -553,13 +641,13 @@ export default function App() {
                             setActivePage(item.id);
                             setMobileMenuOpen(false);
                           }}
-                          className={`w-full flex items-center gap-2.5 px-3 py-2 text-[13px] rounded-lg transition-colors text-left whitespace-nowrap ${
+                          className={`w-full flex items-center gap-2.5 px-3 py-2.5 text-[14px] rounded-lg transition-colors text-left whitespace-nowrap ${
                             active
                               ? 'bg-gradient-to-r from-[#059669] to-[#10b981] text-white font-semibold shadow-sm'
-                              : 'text-emerald-100/85 hover:bg-emerald-800/50 hover:text-white'
+                              : 'text-emerald-100/90 hover:bg-emerald-800/50 hover:text-white'
                           }`}
                         >
-                          <Icon className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-white' : 'text-emerald-300/90'}`} />
+                          <Icon className={`w-[17px] h-[17px] shrink-0 ${active ? 'text-white' : 'text-emerald-300/90'}`} />
                           <span className="truncate">{item.label}</span>
                         </button>
                       );
@@ -574,25 +662,25 @@ export default function App() {
 
       <div className="p-4 border-t border-emerald-800/70 bg-[#052e21]/90 space-y-2.5">
         <div>
-          <div className="text-xs font-semibold text-white truncate">
+          <div className="text-[13.5px] font-semibold text-white truncate">
             {formatNamaGelar(user.nama_lengkap, user.gelar)}
           </div>
-          <div className="text-[11px] text-amber-300 font-medium truncate mt-0.5">{roleLabel(user.role)}</div>
+          <div className="text-xs text-amber-300 font-medium truncate mt-0.5">{roleLabel(user.role)}</div>
         </div>
         <a
           href={`/api/public/panduan/${user.role}`}
           download
-          className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 bg-emerald-800/80 hover:bg-emerald-700 border border-emerald-600/60 text-xs font-semibold text-emerald-50 rounded-lg transition-colors whitespace-nowrap"
+          className="w-full inline-flex items-center justify-center gap-2 px-3 py-2.5 bg-emerald-800/80 hover:bg-emerald-700 border border-emerald-600/60 text-[13px] font-semibold text-emerald-50 rounded-lg transition-colors whitespace-nowrap"
         >
-          <Download className="w-3.5 h-3.5 text-amber-300" />
+          <Download className="w-4 h-4 text-amber-300" />
           Unduh Panduan (PDF)
         </a>
         <button
           type="button"
           onClick={handleLogout}
-          className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 bg-[#dc2626] hover:bg-red-700 text-xs font-semibold text-white rounded-lg transition-colors shadow-xs whitespace-nowrap"
+          className="w-full inline-flex items-center justify-center gap-2 px-3 py-2.5 bg-[#dc2626] hover:bg-red-700 text-[13px] font-semibold text-white rounded-lg transition-colors shadow-xs whitespace-nowrap"
         >
-          <LogOut className="w-3.5 h-3.5 text-white" />
+          <LogOut className="w-4 h-4 text-white" />
           Keluar
         </button>
       </div>
@@ -601,14 +689,28 @@ export default function App() {
 
   return (
     <div className="min-h-screen flex bg-[#f3f7f5]">
+      {/* Global Route Transition Loading Overlay */}
+      {routeLoading && (
+        <div
+          className="fixed inset-0 z-[90] bg-slate-900/25 backdrop-blur-[1.5px] flex items-center justify-center pointer-events-auto route-overlay-fade"
+          aria-live="polite"
+          aria-busy="true"
+        >
+          <div className="bg-white/95 border border-emerald-200 rounded-2xl px-7 py-5 shadow-xl flex flex-col items-center gap-3">
+            <div className="w-10 h-10 rounded-full border-4 border-emerald-100 border-t-[#0c4a36] animate-spin" />
+            <div className="text-sm font-semibold text-[#0c4a36]">Memuat halaman...</div>
+          </div>
+        </div>
+      )}
+
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:block w-[268px] shrink-0 sticky top-0 h-screen">{SidebarContent}</aside>
+      <aside className="hidden lg:block w-[284px] shrink-0 sticky top-0 h-screen">{SidebarContent}</aside>
 
       {/* Mobile Drawer */}
       {mobileMenuOpen && (
         <div className="fixed inset-0 z-50 lg:hidden flex">
           <div className="fixed inset-0 bg-slate-900/50" onClick={() => setMobileMenuOpen(false)} />
-          <div className="relative w-72 max-w-[85vw] h-full z-10">{SidebarContent}</div>
+          <div className="relative w-[284px] max-w-[85vw] h-full z-10">{SidebarContent}</div>
         </div>
       )}
 
@@ -643,16 +745,35 @@ export default function App() {
         </header>
 
         <main className="flex-1 p-4 sm:p-6 max-w-[1440px] w-full mx-auto">
-
-          <ErrorBoundary key={activePage}>{renderPage()}</ErrorBoundary>
+          <ErrorBoundary key={activePage}>
+            <Routes>
+              {ROUTE_IDS.map((id) => (
+                <Route key={id} path={`/${id}`} element={renderPageElement(id)} />
+              ))}
+              <Route path="/" element={<Navigate to="/beranda" replace />} />
+              <Route path="*" element={<Navigate to="/beranda" replace />} />
+            </Routes>
+          </ErrorBoundary>
         </main>
 
         <footer className="px-4 sm:px-6 py-4 border-t border-emerald-200/70 bg-white/70 text-center text-xs text-slate-500">
           <span>&copy; {new Date().getFullYear()} {schoolHeader.nama_sekolah}</span>
           <span className="mx-2" aria-hidden="true">·</span>
-          <span>Dikembangkan oleh Pengelola Aplikasi {schoolHeader.nama_sekolah} bersama Google AI Studio</span>
+          <span>
+            Dikembangkan oleh <strong className="font-semibold text-slate-700">Zainul Ulum</strong>{' '}
+            (IG:{' '}
+            <a
+              href="https://instagram.com/ziieekun"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-semibold text-[#0c4a36] hover:underline"
+            >
+              @ziieekun
+            </a>
+            )
+          </span>
           <span className="mx-2" aria-hidden="true">·</span>
-          <span className="font-medium text-slate-600">Powered by Google AI Studio</span>
+          <span>Dibantu AI Coding Assistant</span>
         </footer>
       </div>
     </div>

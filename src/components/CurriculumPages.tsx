@@ -7,6 +7,7 @@ import { MataPelajaranSection } from './curriculum/MataPelajaranSection';
 import { MappingRaporSection } from './curriculum/MappingRaporSection';
 import { TanggalRaporSection } from './curriculum/TanggalRaporSection';
 import { PredikatKolomSection } from './curriculum/PredikatKolomSection';
+import { PengaturanCetakSection } from './curriculum/PengaturanCetakSection';
 
 export type CurriculumSection =
   | 'guru'
@@ -16,7 +17,8 @@ export type CurriculumSection =
   | 'mapel'
   | 'mapping'
   | 'predikat-kolom'
-  | 'tanggal';
+  | 'tanggal'
+  | 'pengaturan-cetak';
 
 interface PageProps {
   section: CurriculumSection;
@@ -42,5 +44,7 @@ export const CurriculumPages: React.FC<PageProps> = ({ section, onNotify, onPeri
       return <PredikatKolomSection onNotify={onNotify} />;
     case 'tanggal':
       return <TanggalRaporSection onNotify={onNotify} onPeriodActivated={onPeriodActivated} />;
+    case 'pengaturan-cetak':
+      return <PengaturanCetakSection onNotify={onNotify} />;
   }
 };

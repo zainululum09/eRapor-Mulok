@@ -65,6 +65,26 @@ function triggerBlobDownload(blob: Blob, filename: string): void {
   }, 10000);
 }
 
+let unauthorizedHandler: ((message: string) => void) | null = null;
+
+export function setUnauthorizedHandler(handler: ((message: string) => void) | null): void {
+  unauthorizedHandler = handler;
+}
+
+export function isUnauthorizedError(err: unknown): boolean {
+  return Boolean(
+    err &&
+      typeof err === 'object' &&
+      'status' in err &&
+      Number((err as { status?: unknown }).status) === 401
+  );
+}
+
+function shouldNotifyUnauthorized(url: string): boolean {
+  const pathOnly = url.split('?')[0];
+  return pathOnly !== '/api/auth/login' && pathOnly !== '/api/auth/me' && pathOnly !== '/api/auth/logout';
+}
+
 export async function apiRequest<T>(url: string, options: RequestInit = {}): Promise<T> {
   const isFormData = options.body instanceof FormData;
   const headers = buildHeaders(options.headers, !isFormData);
@@ -90,6 +110,9 @@ export async function apiRequest<T>(url: string, options: RequestInit = {}): Pro
       (data && typeof data === 'object' && 'error' in data && typeof (data as { error: unknown }).error === 'string'
         ? (data as { error: string }).error
         : null) || `Permintaan gagal (${res.status})`;
+    if (res.status === 401 && shouldNotifyUnauthorized(url) && unauthorizedHandler) {
+      unauthorizedHandler(errMsg);
+    }
     const err = new Error(errMsg) as Error & { status?: number };
     err.status = res.status;
     throw err;

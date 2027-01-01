@@ -178,9 +178,9 @@ export const TanggalRaporSection: React.FC<{
           nuptk_kepsek: nuptkKepsek,
         }),
       });
-      onNotify('Titimangsa cetak & identitas Kepala Sekolah berhasil disimpan.');
+      onNotify('Titimangsa & identitas Kepala Sekolah berhasil disimpan.');
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Gagal menyimpan pengaturan cetak.', true);
+      onNotify(err instanceof Error ? err.message : 'Gagal menyimpan pengaturan titimangsa.', true);
     }
   };
 
@@ -258,13 +258,17 @@ export const TanggalRaporSection: React.FC<{
             </div>
           </div>
         </div>
-        <div className="flex justify-end">
+        <div className="pt-2 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="text-xs text-slate-500">
+            Pengaturan ukuran kertas, margin, tampilan submapel, dan posisi tanda tangan Kepala Sekolah dapat diatur seragam melalui menu{' '}
+            <strong className="text-[#0c4a36]">Pengaturan Cetak</strong>.
+          </div>
           <button
             type="submit"
-            className="inline-flex items-center gap-2 px-4 py-2 bg-[#0c4a36] hover:bg-[#065f46] text-white text-sm font-semibold rounded-lg whitespace-nowrap"
+            className="inline-flex items-center justify-center gap-2 px-4 py-2 bg-[#0c4a36] hover:bg-[#065f46] text-white text-sm font-semibold rounded-lg whitespace-nowrap shrink-0"
           >
             <Save className="w-4 h-4" />
-            Simpan Pengaturan Cetak
+            Simpan Titimangsa &amp; Kepsek
           </button>
         </div>
       </form>

@@ -21,7 +21,7 @@ export const generatedStudentReports = new Map<
 export function registerPdfRoutes(router: Router): void {
   router.post('/pdf/preview', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
     try {
-      const { period_id, kelas_id, student_id, template_type, margins } = req.body || {};
+      const { period_id, kelas_id, student_id, template_type } = req.body || {};
       if (!period_id || !kelas_id || !['STS', 'MULOK'].includes(template_type)) {
         res.status(400).json({ error: 'Parameter pratinjau rapor tidak valid.' });
         return;
@@ -30,14 +30,22 @@ export function registerPdfRoutes(router: Router): void {
         res.status(403).json({ error: 'Anda tidak memiliki izin mencetak rapor untuk kelas ini.' });
         return;
       }
-      const { html, filename } = await buildReportHtml({
-        periodId: period_id,
-        classId: kelas_id,
-        studentId: student_id || undefined,
-        templateType: template_type,
-        margins,
+      const { html, filename, resolvedPaper, resolvedMargins, resolvedShowSubmapel, resolvedKepsekPos } =
+        await buildReportHtml({
+          periodId: period_id,
+          classId: kelas_id,
+          studentId: student_id || undefined,
+          templateType: template_type,
+          forPreview: true,
+        });
+      res.json({
+        html,
+        filename,
+        paper: resolvedPaper,
+        margins: resolvedMargins,
+        showSubmapel: resolvedShowSubmapel,
+        kepsekTtdPosition: resolvedKepsekPos,
       });
-      res.json({ html, filename });
     } catch (err) {
       res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal membuat pratinjau rapor.' });
     }
@@ -75,7 +83,7 @@ export function registerPdfRoutes(router: Router): void {
 
   router.post('/pdf/generate-class-files', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
     try {
-      const { period_id, kelas_id, template_type, margins } = req.body || {};
+      const { period_id, kelas_id, template_type } = req.body || {};
       if (!period_id || !kelas_id || !['STS', 'MULOK'].includes(template_type)) {
         res.status(400).json({ error: 'Parameter generate rapor kelas tidak valid.' });
         return;
@@ -89,7 +97,6 @@ export function registerPdfRoutes(router: Router): void {
         periodId: period_id,
         classId: kelas_id,
         templateType: template_type,
-        margins,
       });
 
       const files: Record<string, { fileId: string; filename: string; createdAt: string }> = {};
@@ -108,7 +115,7 @@ export function registerPdfRoutes(router: Router): void {
 
   router.post('/pdf/generate', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
     try {
-      const { period_id, kelas_id, student_id, template_type, margins } = req.body || {};
+      const { period_id, kelas_id, student_id, template_type } = req.body || {};
       if (!period_id || !kelas_id || !['STS', 'MULOK'].includes(template_type)) {
         res.status(400).json({ error: 'Parameter cetak PDF tidak valid.' });
         return;
@@ -122,7 +129,6 @@ export function registerPdfRoutes(router: Router): void {
         classId: kelas_id,
         studentId: student_id || undefined,
         templateType: template_type,
-        margins,
       });
       if (student_id) {
         const key = `${period_id}:${kelas_id}:${template_type}:${String(student_id)}`;

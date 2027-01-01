@@ -64,6 +64,15 @@ export function registerAdminRoutes(router: Router): void {
       if (typeof obj.pdf_col_capaian_pct !== 'number') {
         obj.pdf_col_capaian_pct = 26;
       }
+      if (typeof obj.pdf_show_submapel !== 'boolean') {
+        obj.pdf_show_submapel = true;
+      }
+      if (!['A4', 'F4', 'Letter', 'Legal'].includes(String(obj.pdf_paper_size))) {
+        obj.pdf_paper_size = 'A4';
+      }
+      if (!['dibawah', 'sejajar'].includes(String(obj.pdf_kepsek_ttd_position))) {
+        obj.pdf_kepsek_ttd_position = 'dibawah';
+      }
       if (process.env.NODE_ENV === 'production') {
         obj.dapodik_use_simulator = false;
       }
@@ -241,20 +250,47 @@ export function registerAdminRoutes(router: Router): void {
           if (typeof body.allow_wali_kelas_input_mulok === 'boolean') {
             settings.allow_wali_kelas_input_mulok = body.allow_wali_kelas_input_mulok;
           }
-        }
 
-        if (['admin', 'kurikulum', 'wali_kelas'].includes(req.user!.role)) {
-          const marginFields = [
+          // Pengaturan cetak seragam hanya dapat diubah oleh Admin & Kurikulum
+          const reportMarginFields = [
             'pdf_margin_top',
             'pdf_margin_right',
             'pdf_margin_bottom',
             'pdf_margin_left',
+          ] as const;
+          for (const mf of reportMarginFields) {
+            if (body[mf] !== undefined) {
+              const num = Number(body[mf]);
+              if (Number.isFinite(num)) {
+                (settings as unknown as Record<string, unknown>)[mf] = Math.max(0, Math.min(40, Math.round(num)));
+              }
+            }
+          }
+          if (typeof body.pdf_show_submapel === 'boolean') {
+            settings.pdf_show_submapel = body.pdf_show_submapel;
+          }
+          if (
+            typeof body.pdf_paper_size === 'string' &&
+            ['A4', 'F4', 'Letter', 'Legal'].includes(body.pdf_paper_size)
+          ) {
+            settings.pdf_paper_size = body.pdf_paper_size as 'A4' | 'F4' | 'Letter' | 'Legal';
+          }
+          if (
+            typeof body.pdf_kepsek_ttd_position === 'string' &&
+            ['dibawah', 'sejajar'].includes(body.pdf_kepsek_ttd_position)
+          ) {
+            settings.pdf_kepsek_ttd_position = body.pdf_kepsek_ttd_position as 'dibawah' | 'sejajar';
+          }
+        }
+
+        if (['admin', 'kurikulum', 'wali_kelas'].includes(req.user!.role)) {
+          const transkripMarginFields = [
             'transkrip_margin_top',
             'transkrip_margin_right',
             'transkrip_margin_bottom',
             'transkrip_margin_left',
           ] as const;
-          for (const mf of marginFields) {
+          for (const mf of transkripMarginFields) {
             if (body[mf] !== undefined) {
               const num = Number(body[mf]);
               if (Number.isFinite(num)) {

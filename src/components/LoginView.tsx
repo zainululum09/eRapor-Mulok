@@ -290,9 +290,21 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
       <footer className="max-w-5xl w-full mx-auto mt-6 text-center text-xs text-slate-500">
         <span>&copy; {new Date().getFullYear()} {schoolInfo.nama_sekolah}</span>
         <span className="mx-2" aria-hidden="true">·</span>
-        <span>Dikembangkan oleh Pengelola Aplikasi {schoolInfo.nama_sekolah} bersama Google AI Studio</span>
+        <span>
+          Dikembangkan oleh <strong className="font-semibold text-slate-700">Zainul Ulum</strong>{' '}
+          (IG:{' '}
+          <a
+            href="https://instagram.com/ziieekun"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-semibold text-[#0c4a36] hover:underline"
+          >
+            @ziieekun
+          </a>
+          )
+        </span>
         <span className="mx-2" aria-hidden="true">·</span>
-        <span className="font-medium text-slate-600">Powered by Google AI Studio</span>
+        <span>Dibantu AI Coding Assistant</span>
       </footer>
     </div>
   );

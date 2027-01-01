@@ -147,12 +147,31 @@ export interface PdfMargins {
   left?: number;
 }
 
+export type PdfPaperSize = 'A4' | 'F4' | 'Letter' | 'Legal';
+export type KepsekTtdPosition = 'dibawah' | 'sejajar';
+
+export const PAPER_SIZE_MAP: Record<PdfPaperSize, { key: PdfPaperSize; widthMm: number; heightMm: number; label: string }> = {
+  A4: { key: 'A4', widthMm: 210, heightMm: 297, label: 'A4 (210 × 297 mm)' },
+  F4: { key: 'F4', widthMm: 215, heightMm: 330, label: 'F4 / Folio (215 × 330 mm)' },
+  Letter: { key: 'Letter', widthMm: 215.9, heightMm: 279.4, label: 'Letter (215,9 × 279,4 mm)' },
+  Legal: { key: 'Legal', widthMm: 215.9, heightMm: 355.6, label: 'Legal (215,9 × 355,6 mm)' },
+};
+
+function resolvePaperSize(raw: unknown): { key: PdfPaperSize; widthMm: number; heightMm: number; label: string } {
+  const key = String(raw || 'A4') as PdfPaperSize;
+  return PAPER_SIZE_MAP[key] || PAPER_SIZE_MAP.A4;
+}
+
 interface ReportRenderOptions {
   periodId: string;
   classId: string;
   studentId?: string;
   templateType: 'STS' | 'MULOK';
   margins?: PdfMargins;
+  showSubmapel?: boolean;
+  paperSize?: PdfPaperSize;
+  kepsekTtdPosition?: KepsekTtdPosition;
+  forPreview?: boolean;
 }
 
 function normalizeMarginValue(val: unknown, fallback = 8): number {
@@ -165,6 +184,9 @@ export async function buildReportHtml(options: ReportRenderOptions): Promise<{
   html: string;
   filename: string;
   resolvedMargins: { top: number; right: number; bottom: number; left: number };
+  resolvedPaper: { key: PdfPaperSize; widthMm: number; heightMm: number; label: string };
+  resolvedShowSubmapel: boolean;
+  resolvedKepsekPos: KepsekTtdPosition;
 }> {
   const [settings, period, kelas] = await Promise.all([
     Setting.findOne(),
@@ -178,6 +200,13 @@ export async function buildReportHtml(options: ReportRenderOptions): Promise<{
     bottom: normalizeMarginValue(options.margins?.bottom ?? settings?.pdf_margin_bottom, 8),
     left: normalizeMarginValue(options.margins?.left ?? settings?.pdf_margin_left, 8),
   };
+  const resolvedPaper = resolvePaperSize(options.paperSize ?? settings?.pdf_paper_size);
+  const resolvedKepsekPos: KepsekTtdPosition =
+    (options.kepsekTtdPosition ?? settings?.pdf_kepsek_ttd_position) === 'sejajar' ? 'sejajar' : 'dibawah';
+  const resolvedShowSubmapel =
+    typeof options.showSubmapel === 'boolean'
+      ? options.showSubmapel
+      : settings?.pdf_show_submapel !== false;
 
   if (!period) throw new Error('Periode rapor tidak ditemukan.');
   if (!kelas) throw new Error('Kelas tidak ditemukan.');
@@ -266,21 +295,54 @@ export async function buildReportHtml(options: ReportRenderOptions): Promise<{
     </table>
   `;
 
-  const renderSignatureBlock = () => `
-    <div class="ttd-wrapper">
+  const renderThreeColumnSignature = (compactMulok: boolean) => `
+    <div class="ttd-wrapper ${compactMulok ? 'ttd-wrapper-mulok' : ''}">
+      <table class="ttd-three-table">
+        <tr>
+          <td class="ttd-col-3">
+            <div>Mengetahui</div>
+            <div>Orang Tua/Wali,</div>
+            <div class="${compactMulok ? 'ttd-space-mulok' : 'ttd-space ttd-space-kepsek'}"></div>
+            <div class="ttd-dots">.......................</div>
+          </td>
+          <td class="ttd-col-3 ttd-col-center">
+            <div>Mengetahui</div>
+            <div>Kepala Sekolah,</div>
+            <div class="${compactMulok ? 'ttd-space-mulok' : 'ttd-space ttd-space-kepsek'}">
+              ${ttdKepsekUri ? `<img src="${ttdKepsekUri}" class="${compactMulok ? 'ttd-img-mulok' : 'ttd-img'}" alt="TTD Kepsek" />` : ''}
+            </div>
+            <div class="ttd-name underline">${escapeHtml(kepsekDisplay)}</div>
+            <div class="ttd-nip">${escapeHtml(kepsekNipLine)}</div>
+          </td>
+          <td class="ttd-col-3">
+            <div>${escapeHtml(tempatCetak)}, ${escapeHtml(titimangsa)}</div>
+            <div>Wali Kelas,</div>
+            <div class="${compactMulok ? 'ttd-space-mulok' : 'ttd-space ttd-space-kepsek'}">
+              ${ttdWaliUri ? `<img src="${ttdWaliUri}" class="${compactMulok ? 'ttd-img-mulok' : 'ttd-img'}" alt="TTD Wali" />` : ''}
+            </div>
+            <div class="ttd-name underline">${escapeHtml(waliDisplay)}</div>
+            <div class="ttd-nip">${escapeHtml(waliNipLine)}</div>
+          </td>
+        </tr>
+      </table>
+    </div>
+  `;
+
+  const renderStackedSignature = (compactMulok: boolean) => `
+    <div class="ttd-wrapper ${compactMulok ? 'ttd-wrapper-mulok' : ''}">
       <table class="ttd-top-table">
         <tr>
           <td class="ttd-left-col">
             <div>Mengetahui</div>
             <div>Orang Tua/Wali,</div>
-            <div class="ttd-space"></div>
+            <div class="${compactMulok ? 'ttd-space-mulok ttd-space-left' : 'ttd-space'}"></div>
             <div class="ttd-dots">...........................</div>
           </td>
           <td class="ttd-right-col">
             <div>${escapeHtml(tempatCetak)}, ${escapeHtml(titimangsa)}</div>
             <div>Wali Kelas,</div>
-            <div class="ttd-space">
-              ${ttdWaliUri ? `<img src="${ttdWaliUri}" class="ttd-img" alt="TTD Wali" />` : ''}
+            <div class="${compactMulok ? 'ttd-space-mulok ttd-space-left' : 'ttd-space'}">
+              ${ttdWaliUri ? `<img src="${ttdWaliUri}" class="${compactMulok ? 'ttd-img-mulok ttd-img-left' : 'ttd-img'}" alt="TTD Wali" />` : ''}
             </div>
             <div class="ttd-name underline">${escapeHtml(waliDisplay)}</div>
             <div class="ttd-nip">${escapeHtml(waliNipLine)}</div>
@@ -290,8 +352,8 @@ export async function buildReportHtml(options: ReportRenderOptions): Promise<{
       <div class="ttd-center-kepsek">
         <div>Mengetahui</div>
         <div>Kepala Sekolah</div>
-        <div class="ttd-space ttd-space-kepsek">
-          ${ttdKepsekUri ? `<img src="${ttdKepsekUri}" class="ttd-img" alt="TTD Kepsek" />` : ''}
+        <div class="${compactMulok ? 'ttd-space-mulok' : 'ttd-space ttd-space-kepsek'}">
+          ${ttdKepsekUri ? `<img src="${ttdKepsekUri}" class="${compactMulok ? 'ttd-img-mulok' : 'ttd-img'}" alt="TTD Kepsek" />` : ''}
         </div>
         <div class="ttd-name underline">${escapeHtml(kepsekDisplay)}</div>
         <div class="ttd-nip">${escapeHtml(kepsekNipLine)}</div>
@@ -299,38 +361,11 @@ export async function buildReportHtml(options: ReportRenderOptions): Promise<{
     </div>
   `;
 
-  const renderMulokSignatureBlock = () => `
-    <div class="ttd-wrapper ttd-wrapper-mulok">
-      <table class="ttd-three-table">
-        <tr>
-          <td class="ttd-col-3">
-            <div>Mengetahui</div>
-            <div>Orang Tua/Wali,</div>
-            <div class="ttd-space-mulok"></div>
-            <div class="ttd-dots">.......................</div>
-          </td>
-          <td class="ttd-col-3 ttd-col-center">
-            <div>Mengetahui</div>
-            <div>Kepala Sekolah,</div>
-            <div class="ttd-space-mulok">
-              ${ttdKepsekUri ? `<img src="${ttdKepsekUri}" class="ttd-img-mulok" alt="TTD Kepsek" />` : ''}
-            </div>
-            <div class="ttd-name underline">${escapeHtml(kepsekDisplay)}</div>
-            <div class="ttd-nip">${escapeHtml(kepsekNipLine)}</div>
-          </td>
-          <td class="ttd-col-3">
-            <div>${escapeHtml(tempatCetak)}, ${escapeHtml(titimangsa)}</div>
-            <div>Wali Kelas,</div>
-            <div class="ttd-space-mulok">
-              ${ttdWaliUri ? `<img src="${ttdWaliUri}" class="ttd-img-mulok" alt="TTD Wali" />` : ''}
-            </div>
-            <div class="ttd-name underline">${escapeHtml(waliDisplay)}</div>
-            <div class="ttd-nip">${escapeHtml(waliNipLine)}</div>
-          </td>
-        </tr>
-      </table>
-    </div>
-  `;
+  const renderSignatureBlock = () =>
+    resolvedKepsekPos === 'sejajar' ? renderThreeColumnSignature(false) : renderStackedSignature(false);
+
+  const renderMulokSignatureBlock = () =>
+    resolvedKepsekPos === 'sejajar' ? renderThreeColumnSignature(true) : renderStackedSignature(true);
 
   const extractPredikatLetter = (pred: string, format: string): string => {
     if (format === 'level' || format === 'huruf') {
@@ -361,6 +396,7 @@ export async function buildReportHtml(options: ReportRenderOptions): Promise<{
   const rawCapaianPct = Math.max(10, Math.min(50, Math.round(Number(settings?.pdf_col_capaian_pct ?? 26))));
   const colCapaianPct = Math.min(rawCapaianPct, 69 - colTerbilangPct);
   const colMapelPct = 100 - 5 - 11 - colTerbilangPct - colCapaianPct;
+  const showSubmapel = resolvedShowSubmapel;
 
   for (const [sIndex, student] of students.entries()) {
     const sGrades = grades.filter((g) => String(g.student_id) === String(student._id));
@@ -446,12 +482,42 @@ export async function buildReportHtml(options: ReportRenderOptions): Promise<{
           gradeRowsHtml += `
             <tr>
               <td class="center">${grp.title ? idx + 1 : ungroupedNum++}</td>
-              <td>${escapeHtml(subj.nama_mapel)}</td>
+              <td><strong>${escapeHtml(subj.nama_mapel)}</strong></td>
               <td class="center num"><strong>${escapeHtml(nilaiText)}</strong></td>
               <td>${escapeHtml(terbilangText)}</td>
               <td class="desc">${escapeHtml(capaianText)}</td>
             </tr>
           `;
+
+          if (showSubmapel && activeSubMapel.length > 0) {
+            activeSubMapel.forEach((sub: ISubSubject, sIdx: number) => {
+              const sg = subGrades.find((item) => String(item.sub_subject_id) === String(sub._id));
+              let subNilai = '-';
+              let subTerbilang = '-';
+              let subCapaian = '-';
+              if (sg) {
+                if (sub.format_nilai === 'angka' && sg.nilai_angka !== null && sg.nilai_angka !== undefined) {
+                  const roundedSub = clampAndRoundUpGrade(Number(sg.nilai_angka));
+                  subNilai = String(roundedSub);
+                  subTerbilang = angkaKeTerbilang(roundedSub);
+                  subCapaian = capaianKurikulumMerdeka(roundedSub, '', 'angka', capaianRanges);
+                } else {
+                  subNilai = sg.nilai_huruf || '-';
+                  subTerbilang = sg.terbilang || sg.nilai_huruf || '-';
+                  subCapaian = capaianKurikulumMerdeka(null, sg.nilai_huruf, sub.format_nilai, capaianRanges);
+                }
+              }
+              gradeRowsHtml += `
+                <tr>
+                  <td></td>
+                  <td style="padding-left: 16px;">${String.fromCharCode(97 + sIdx)}. ${escapeHtml(sub.nama_sub)}</td>
+                  <td class="center num"><strong>${escapeHtml(subNilai)}</strong></td>
+                  <td>${escapeHtml(subTerbilang)}</td>
+                  <td class="desc">${escapeHtml(subCapaian)}</td>
+                </tr>
+              `;
+            });
+          }
         });
       }
 
@@ -528,11 +594,11 @@ export async function buildReportHtml(options: ReportRenderOptions): Promise<{
 
       for (const subj of mulokSubjects) {
         const activeSubMapel = filterActiveSubMapelForTingkat<ISubSubject>(subj.sub_mapel, kelas.tingkat);
-        if (activeSubMapel.length > 0) {
+        if (activeSubMapel.length > 0 && showSubmapel) {
           mulokRowsHtml += `
             <tr class="group-row">
               <td class="center">${rowNum++}</td>
-              <td colspan="4">${escapeHtml(subj.nama_mapel)}</td>
+              <td colspan="4"><strong>${escapeHtml(subj.nama_mapel)}</strong></td>
             </tr>
           `;
           activeSubMapel.forEach((sub: ISubSubject, sIdx: number) => {
@@ -563,6 +629,42 @@ export async function buildReportHtml(options: ReportRenderOptions): Promise<{
               </tr>
             `;
           });
+        } else if (activeSubMapel.length > 0 && !showSubmapel) {
+          const subGrades = sGrades.filter(
+            (item) => String(item.subject_id) === String(subj._id) && item.sub_subject_id
+          );
+          const weightDoc = subWeights.find((w) => String(w.subject_id) === String(subj._id));
+          const weightMap = new Map<string, number>();
+          if (weightDoc && Array.isArray(weightDoc.weights)) {
+            for (const wItem of weightDoc.weights) {
+              weightMap.set(String(wItem.sub_subject_id), Number(wItem.bobot) || 0);
+            }
+          }
+          const defaultWeight = 100 / activeSubMapel.length;
+          let weightedSum = 0;
+          let totalUsedWeight = 0;
+          for (const sub of activeSubMapel) {
+            const sg = subGrades.find((item) => String(item.sub_subject_id) === String(sub._id));
+            if (sg && sg.nilai_angka !== null && sg.nilai_angka !== undefined) {
+              const bobot = weightMap.has(String(sub._id)) ? (weightMap.get(String(sub._id)) as number) : defaultWeight;
+              weightedSum += Number(sg.nilai_angka) * bobot;
+              totalUsedWeight += bobot;
+            }
+          }
+          const roundedNum = totalUsedWeight > 0 ? clampAndRoundUpGrade(weightedSum / totalUsedWeight) : null;
+          const nilaiVal = roundedNum ?? '-';
+          const rawPred = roundedNum !== null ? hitungPredikat(roundedNum, '', subj.kkm, 'angka') : '';
+          const predLetter = roundedNum !== null ? extractPredikatLetter(rawPred, 'angka') : '';
+          const kkmDisplay = subj.kkm ? String(subj.kkm) : '-';
+          mulokRowsHtml += `
+            <tr>
+              <td class="center">${rowNum++}</td>
+              <td><strong>${escapeHtml(subj.nama_mapel)}</strong></td>
+              <td class="center num">${escapeHtml(kkmDisplay)}</td>
+              <td class="center num"><strong>${escapeHtml(String(nilaiVal))}</strong></td>
+              <td class="center"><strong>${escapeHtml(predLetter)}</strong></td>
+            </tr>
+          `;
         } else {
           const g = sGrades.find((item) => String(item.subject_id) === String(subj._id) && !item.sub_subject_id);
           const roundedNum =
@@ -582,7 +684,7 @@ export async function buildReportHtml(options: ReportRenderOptions): Promise<{
           mulokRowsHtml += `
             <tr>
               <td class="center">${rowNum++}</td>
-              <td>${escapeHtml(subj.nama_mapel)}</td>
+              <td><strong>${escapeHtml(subj.nama_mapel)}</strong></td>
               <td class="center num">${escapeHtml(kkmDisplay)}</td>
               <td class="center num"><strong>${escapeHtml(String(nilaiVal))}</strong></td>
               <td class="center"><strong>${escapeHtml(predLetter)}</strong></td>
@@ -668,13 +770,50 @@ export async function buildReportHtml(options: ReportRenderOptions): Promise<{
     }
   }
 
+  const previewCss = options.forPreview
+    ? `
+    @media screen {
+      html, body {
+        background: #cbd5e1;
+        padding: 16px 0 28px;
+      }
+      .page {
+        width: ${resolvedPaper.widthMm}mm;
+        min-height: ${resolvedPaper.heightMm}mm;
+        padding: ${resolvedMargins.top}mm ${resolvedMargins.right}mm ${resolvedMargins.bottom}mm ${resolvedMargins.left}mm;
+        margin: 0 auto 20px;
+        background: #ffffff;
+        box-shadow: 0 6px 24px rgba(15, 23, 42, 0.22);
+        border: 1px solid #94a3b8;
+        border-radius: 2px;
+      }
+      .page:last-of-type {
+        margin-bottom: 0;
+      }
+    }
+    @media print {
+      html, body {
+        background: #ffffff;
+        padding: 0;
+      }
+      .page {
+        width: 100%;
+        min-height: ${Math.max(180, resolvedPaper.heightMm - resolvedMargins.top - resolvedMargins.bottom - 4)}mm;
+        padding: 0;
+        margin: 0;
+        box-shadow: none;
+        border: none;
+      }
+    }`
+    : '';
+
   const fullHtml = `<!DOCTYPE html>
 <html lang="id">
 <head>
   <meta charset="UTF-8" />
   <title>Rapor ${escapeHtml(options.templateType)} - ${escapeHtml(kelas.nama_kelas)}</title>
   <style>
-    @page { size: A4 portrait; margin: ${resolvedMargins.top}mm ${resolvedMargins.right}mm ${resolvedMargins.bottom}mm ${resolvedMargins.left}mm; }
+    @page { size: ${resolvedPaper.widthMm}mm ${resolvedPaper.heightMm}mm; margin: ${resolvedMargins.top}mm ${resolvedMargins.right}mm ${resolvedMargins.bottom}mm ${resolvedMargins.left}mm; }
     * { box-sizing: border-box; }
     body {
       font-family: Tahoma, Geneva, Verdana, sans-serif;
@@ -687,11 +826,12 @@ export async function buildReportHtml(options: ReportRenderOptions): Promise<{
     }
     .page {
       width: 100%;
-      min-height: ${Math.max(180, 297 - resolvedMargins.top - resolvedMargins.bottom - 4)}mm;
+      min-height: ${Math.max(180, resolvedPaper.heightMm - resolvedMargins.top - resolvedMargins.bottom - 4)}mm;
       display: flex;
       flex-direction: column;
       justify-content: space-between;
     }
+    ${previewCss}
     .page-body { flex: 1 0 auto; }
     .page-footer {
       margin-top: 10px;
@@ -783,13 +923,15 @@ export async function buildReportHtml(options: ReportRenderOptions): Promise<{
     .compact-mulok .section-heading { margin: 5px 0 3px; }
     .compact-mulok .data-table td, .compact-mulok .data-table th { padding: 3px 5px; font-size: 9.5pt; }
     .compact-mulok .data-table { margin-bottom: 6px; }
-    .compact-mulok .data-table tr.group-row td { font-weight: 400; }
+    .compact-mulok .data-table tr.group-row td { font-weight: 700; }
     .mulok-ekskul-wrap { break-inside: avoid; page-break-inside: avoid; }
     .ttd-three-table { width: 100%; border-collapse: collapse; margin-top: 4px; table-layout: fixed; }
     .ttd-col-3 { width: 33.33%; vertical-align: top; text-align: center; padding: 0 6px; font-size: 9.5pt; }
     .ttd-col-center { text-align: center; }
     .ttd-space-mulok { height: 2.1cm; min-height: 2.1cm; display: flex; align-items: center; justify-content: center; }
+    .ttd-space-left { justify-content: flex-start; }
     .ttd-img-mulok { height: 2.0cm; max-width: 100%; width: auto; object-fit: contain; display: block; margin: 0 auto; }
+    .ttd-img-left { margin: 0; }
   </style>
 </head>
 <body>
@@ -803,16 +945,24 @@ export async function buildReportHtml(options: ReportRenderOptions): Promise<{
     : `Massal_${slugKelas}`;
   const filename = `Rapor_${options.templateType}_${slugTarget}_${period.semester}_${period.tahun_ajaran.replace('/', '-')}.pdf`;
 
-  return { html: fullHtml, filename, resolvedMargins };
+  return {
+    html: fullHtml,
+    filename,
+    resolvedMargins,
+    resolvedPaper,
+    resolvedShowSubmapel,
+    resolvedKepsekPos,
+  };
 }
 
 export async function paginateMulokDocument(
   page: Page,
-  margins: { top: number; right: number; bottom: number; left: number }
+  margins: { top: number; right: number; bottom: number; left: number },
+  paper: { widthMm: number; heightMm: number } = PAPER_SIZE_MAP.A4
 ): Promise<void> {
   const pxPerMm = 96 / 25.4;
-  const contentWidthPx = Math.max(300, (210 - margins.left - margins.right) * pxPerMm);
-  const pageHeightPx = Math.max(300, (297 - margins.top - margins.bottom) * pxPerMm - 6);
+  const contentWidthPx = Math.max(300, (paper.widthMm - margins.left - margins.right) * pxPerMm);
+  const pageHeightPx = Math.max(300, (paper.heightMm - margins.top - margins.bottom) * pxPerMm - 6);
 
   await page.emulateMediaType('print');
   await page.setViewport({
@@ -1075,7 +1225,7 @@ export async function paginateMulokDocument(
 
 export async function generatePdfFile(options: ReportRenderOptions): Promise<{ fileId: string; filename: string; filePath: string }> {
   ensureDirectories();
-  const { html, filename, resolvedMargins } = await buildReportHtml(options);
+  const { html, filename, resolvedMargins, resolvedPaper } = await buildReportHtml(options);
 
   const executablePath = findChromeExecutable();
   if (!executablePath) {
@@ -1094,13 +1244,14 @@ export async function generatePdfFile(options: ReportRenderOptions): Promise<{ f
     const page = await browser.newPage();
     await page.setContent(html, { waitUntil: 'load' });
     if (options.templateType === 'MULOK') {
-      await paginateMulokDocument(page, resolvedMargins);
+      await paginateMulokDocument(page, resolvedMargins, resolvedPaper);
     }
     const fileId = `rapor_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.pdf`;
     const filePath = path.resolve(TEMP_PDF_DIR, fileId);
     await page.pdf({
       path: filePath,
-      format: 'A4',
+      width: `${resolvedPaper.widthMm}mm`,
+      height: `${resolvedPaper.heightMm}mm`,
       printBackground: true,
       margin: {
         top: `${resolvedMargins.top}mm`,
@@ -1120,6 +1271,9 @@ export async function generateClassPerStudentPdfFiles(options: {
   classId: string;
   templateType: 'STS' | 'MULOK';
   margins?: PdfMargins;
+  showSubmapel?: boolean;
+  paperSize?: PdfPaperSize;
+  kepsekTtdPosition?: KepsekTtdPosition;
 }): Promise<Array<{ studentId: string; fileId: string; filename: string; filePath: string }>> {
   ensureDirectories();
   const students = await Student.find({ kelas_id: options.classId, is_active: true }).sort({ nama: 1 });
@@ -1144,22 +1298,26 @@ export async function generateClassPerStudentPdfFiles(options: {
   try {
     const page = await browser.newPage();
     for (const student of students) {
-      const { html, filename, resolvedMargins } = await buildReportHtml({
+      const { html, filename, resolvedMargins, resolvedPaper } = await buildReportHtml({
         periodId: options.periodId,
         classId: options.classId,
         studentId: String(student._id),
         templateType: options.templateType,
         margins: options.margins,
+        showSubmapel: options.showSubmapel,
+        paperSize: options.paperSize,
+        kepsekTtdPosition: options.kepsekTtdPosition,
       });
       await page.setContent(html, { waitUntil: 'load' });
       if (options.templateType === 'MULOK') {
-        await paginateMulokDocument(page, resolvedMargins);
+        await paginateMulokDocument(page, resolvedMargins, resolvedPaper);
       }
       const fileId = `rapor_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.pdf`;
       const filePath = path.resolve(TEMP_PDF_DIR, fileId);
       await page.pdf({
         path: filePath,
-        format: 'A4',
+        width: `${resolvedPaper.widthMm}mm`,
+        height: `${resolvedPaper.heightMm}mm`,
         printBackground: true,
         margin: {
           top: `${resolvedMargins.top}mm`,

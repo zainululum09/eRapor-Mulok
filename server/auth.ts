@@ -145,6 +145,7 @@ export async function requireAuth(req: AuthenticatedRequest, res: Response, next
 
     const user = await User.findById(decoded.id).select('-password');
     if (!user || !user.is_active) {
+      if (viaCookie) clearAuthCookie(res);
       res.status(401).json({ error: 'Akun tidak aktif atau tidak ditemukan.' });
       return;
     }
@@ -173,6 +174,9 @@ export async function requireAuth(req: AuthenticatedRequest, res: Response, next
     };
     next();
   } catch {
+    if (parseCookies(req.headers.cookie)[AUTH_COOKIE_NAME] && !req.headers.authorization?.startsWith('Bearer ')) {
+      clearAuthCookie(res);
+    }
     res.status(401).json({ error: 'Token sesi tidak valid atau sudah kedaluwarsa.' });
   }
 }

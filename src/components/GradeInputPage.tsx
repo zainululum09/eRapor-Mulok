@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Download, FileSpreadsheet, Percent, Save, Upload } from 'lucide-react';
-import { apiRequest, downloadWithAuth, uploadWithAuth } from '../api';
+import { Check, ChevronDown, Download, FileDown, FileSpreadsheet, Percent, Save, Upload } from 'lucide-react';
+import { apiRequest, downloadWithAuth, isUnauthorizedError, uploadWithAuth } from '../api';
 import {
   AuthUser,
   CapaianRange,
@@ -88,6 +88,8 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
   const [saving, setSaving] = useState(false);
   const [savingWeights, setSavingWeights] = useState(false);
   const [importingExcel, setImportingExcel] = useState(false);
+  const [exportingExcel, setExportingExcel] = useState(false);
+  const [openMenu, setOpenMenu] = useState<'template' | 'export' | null>(null);
   const [savedFlag, setSavedFlag] = useState(false);
   const [capaianRanges, setCapaianRanges] = useState<CapaianRange[]>(DEFAULT_CAPAIAN_RANGES_CLIENT);
   const [hurufOptions, setHurufOptions] = useState<string[]>(DEFAULT_HURUF_OPTIONS_CLIENT);
@@ -95,6 +97,25 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
   const [allowWaliSts, setAllowWaliSts] = useState(true);
   const [allowWaliMulok, setAllowWaliMulok] = useState(true);
   const excelInputRef = useRef<HTMLInputElement | null>(null);
+  const toolbarMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!openMenu) return;
+    const handleOutsideClick = (event: MouseEvent) => {
+      if (toolbarMenuRef.current && !toolbarMenuRef.current.contains(event.target as Node)) {
+        setOpenMenu(null);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpenMenu(null);
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleOutsideClick);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [openMenu]);
 
   const selectedPeriodId = activePeriod?._id || '';
 
@@ -124,6 +145,10 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
       if (schoolSetting) {
         setAllowWaliSts(schoolSetting.allow_wali_kelas_input_sts !== false);
         setAllowWaliMulok(schoolSetting.allow_wali_kelas_input_mulok !== false);
+      }
+    }).catch((err) => {
+      if (!isUnauthorizedError(err)) {
+        onNotify(err instanceof Error ? err.message : 'Gagal memuat data penilaian.', true);
       }
     });
   }, [mode, user.role]);
@@ -523,6 +548,7 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
   };
 
   const handleDownloadTemplate = async (singleClassOnly: boolean) => {
+    setOpenMenu(null);
     if (!selectedPeriodId || !selectedSubjectId) return;
     if (singleClassOnly && !selectedClassId) return;
     try {
@@ -552,6 +578,45 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
       );
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Gagal mengunduh template Excel.', true);
+    }
+  };
+
+  const handleExportExcel = async (singleClassOnly: boolean) => {
+    setOpenMenu(null);
+    if (!selectedPeriodId || !selectedSubjectId) return;
+    if (singleClassOnly && !selectedClassId) return;
+    setExportingExcel(true);
+    showLoading('Menyiapkan file export nilai Excel...');
+    try {
+      const subjName = availableSubjects.find((s) => s._id === selectedSubjectId)?.nama_mapel || 'Mapel';
+      const clsName = availableClasses.find((c) => c._id === selectedClassId)?.nama_kelas || 'Kelas';
+      const safeSubj = subjName.replace(/[^a-zA-Z0-9_-]/g, '_');
+      const safeCls = clsName.replace(/[^a-zA-Z0-9_-]/g, '_');
+
+      const query = new URLSearchParams({
+        period_id: selectedPeriodId,
+        subject_id: selectedSubjectId,
+        mode,
+      });
+      if (singleClassOnly && selectedClassId) {
+        query.set('kelas_id', selectedClassId);
+      }
+
+      const filename = singleClassOnly
+        ? `Export_Nilai_${safeSubj}_${safeCls}.xlsx`
+        : `Export_Nilai_Massal_${safeSubj}.xlsx`;
+
+      await downloadWithAuth(`/api/grades/excel-export?${query.toString()}`, filename);
+      onNotify(
+        singleClassOnly
+          ? `Data nilai kelas ${clsName} berhasil diekspor ke Excel.`
+          : 'Data nilai massal seluruh kelas yang Anda ampu berhasil diekspor ke Excel.'
+      );
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Gagal mengekspor nilai ke Excel.', true);
+    } finally {
+      hideLoading();
+      setExportingExcel(false);
     }
   };
 
@@ -668,27 +733,91 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => handleDownloadTemplate(true)}
-              disabled={!selectedSubjectId || !selectedPeriodId || !selectedClassId}
-              className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 disabled:bg-slate-100 disabled:border-slate-200 disabled:text-slate-400 text-[#0c4a36] text-xs font-semibold rounded-lg transition-colors whitespace-nowrap"
-              title="Unduh template Excel hanya untuk kelas yang sedang ditampilkan saat ini"
-            >
-              <Download className="w-3.5 h-3.5" />
-              Template Kelas Ini
-            </button>
-            <button
-              type="button"
-              onClick={() => handleDownloadTemplate(false)}
-              disabled={!selectedSubjectId || !selectedPeriodId}
-              className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 bg-[#059669] hover:bg-[#047857] disabled:bg-slate-300 text-white text-xs font-semibold rounded-lg transition-colors whitespace-nowrap"
-              title="Unduh 1 file Excel berisi sheet untuk seluruh kelas yang Anda ampu pada mapel ini"
-            >
-              <Download className="w-3.5 h-3.5" />
-              Template Massal
-            </button>
+          <div ref={toolbarMenuRef} className="flex flex-wrap items-center gap-2 shrink-0">
+            {/* Dropdown Unduh Template */}
+            <div className="relative">
+              <button
+                type="button"
+                aria-haspopup="menu"
+                aria-expanded={openMenu === 'template'}
+                onClick={() => setOpenMenu((prev) => (prev === 'template' ? null : 'template'))}
+                disabled={!selectedSubjectId || !selectedPeriodId}
+                className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 disabled:bg-slate-100 disabled:border-slate-200 disabled:text-slate-400 text-[#0c4a36] text-xs font-semibold rounded-lg transition-colors whitespace-nowrap"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Unduh Template
+                <ChevronDown className={`w-3.5 h-3.5 transition-transform ${openMenu === 'template' ? 'rotate-180' : ''}`} />
+              </button>
+              {openMenu === 'template' && (
+                <div
+                  role="menu"
+                  className="absolute right-0 mt-1.5 w-56 bg-white border border-slate-200 rounded-xl shadow-lg py-1.5 z-30"
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={!selectedClassId}
+                    onClick={() => handleDownloadTemplate(true)}
+                    className="w-full text-left px-3.5 py-2 text-xs hover:bg-emerald-50 disabled:opacity-50 flex flex-col gap-0.5 transition-colors"
+                  >
+                    <span className="font-semibold text-slate-900">Template Kelas Ini</span>
+                    <span className="text-[11px] text-slate-500">Hanya kelas yang sedang dibuka</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => handleDownloadTemplate(false)}
+                    className="w-full text-left px-3.5 py-2 text-xs hover:bg-emerald-50 flex flex-col gap-0.5 transition-colors border-t border-slate-100"
+                  >
+                    <span className="font-semibold text-slate-900">Template Massal</span>
+                    <span className="text-[11px] text-slate-500">Semua kelas yang Anda ampu</span>
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* Dropdown Export Excel */}
+            <div className="relative">
+              <button
+                type="button"
+                aria-haspopup="menu"
+                aria-expanded={openMenu === 'export'}
+                onClick={() => setOpenMenu((prev) => (prev === 'export' ? null : 'export'))}
+                disabled={exportingExcel || !selectedSubjectId || !selectedPeriodId}
+                className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 bg-[#059669] hover:bg-[#047857] disabled:bg-slate-300 text-white text-xs font-semibold rounded-lg transition-colors whitespace-nowrap"
+              >
+                <FileDown className="w-3.5 h-3.5" />
+                {exportingExcel ? 'Mengekspor...' : 'Export Excel'}
+                <ChevronDown className={`w-3.5 h-3.5 transition-transform ${openMenu === 'export' ? 'rotate-180' : ''}`} />
+              </button>
+              {openMenu === 'export' && (
+                <div
+                  role="menu"
+                  className="absolute right-0 mt-1.5 w-56 bg-white border border-slate-200 rounded-xl shadow-lg py-1.5 z-30"
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={!selectedClassId}
+                    onClick={() => handleExportExcel(true)}
+                    className="w-full text-left px-3.5 py-2 text-xs hover:bg-emerald-50 disabled:opacity-50 flex flex-col gap-0.5 transition-colors"
+                  >
+                    <span className="font-semibold text-slate-900">Export Kelas Ini</span>
+                    <span className="text-[11px] text-slate-500">Unduh nilai kelas yang sedang dibuka</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => handleExportExcel(false)}
+                    className="w-full text-left px-3.5 py-2 text-xs hover:bg-emerald-50 flex flex-col gap-0.5 transition-colors border-t border-slate-100"
+                  >
+                    <span className="font-semibold text-slate-900">Export Massal</span>
+                    <span className="text-[11px] text-slate-500">Unduh nilai semua kelas yang diampu</span>
+                  </button>
+                </div>
+              )}
+            </div>
+
             <button
               type="button"
               onClick={() => excelInputRef.current?.click()}

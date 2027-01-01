@@ -26,10 +26,12 @@ export async function buildGradesExcelWorkbook(params: {
   studentsByClass: Map<string, IStudent[]>;
   grades: IGrade[];
   mode: 'STS' | 'MULOK';
+  purpose?: 'template' | 'export';
   hurufOptions?: string[];
   levelOptions?: string[];
 }): Promise<Buffer> {
   const { subject, classes, studentsByClass, grades, mode } = params;
+  const isExport = params.purpose === 'export';
   const sanitizeExcelList = (items: string[] | undefined, fallback: string[]): string[] => {
     const cleaned = (Array.isArray(items) ? items : [])
       .map((s) => String(s ?? '').trim().replace(/[,"]/g, ''))
@@ -108,7 +110,26 @@ export async function buildGradesExcelWorkbook(params: {
     ],
   ];
 
-  addInstructionSheet(wb, `PETUNJUK PENGISIAN TEMPLATE NILAI — ${subject.nama_mapel.toUpperCase()}`, guideRows);
+  const guideTitle = isExport
+    ? `RINGKASAN EXPORT NILAI — ${subject.nama_mapel.toUpperCase()}`
+    : `PETUNJUK PENGISIAN TEMPLATE NILAI — ${subject.nama_mapel.toUpperCase()}`;
+
+  const totalStudentsCount = Array.from(studentsByClass.values()).reduce((sum, list) => sum + list.length, 0);
+  const exportRows: Array<[string, string]> = isExport
+    ? [
+        ['Mata Pelajaran', `${subject.nama_mapel} (KKM ${subject.kkm})`],
+        ['Jenis Nilai', mode === 'MULOK' ? 'Nilai Muatan Lokal (Mulok)' : 'Nilai Tengah Semester (STS)'],
+        ['Daftar Kelas pada File Ini', classes.map((c) => c.nama_kelas).join(', ')],
+        ['Total Murid', `${totalStudentsCount} murid`],
+        ['Format Penilaian', formatGuideText],
+        [
+          'Catatan Penggunaan',
+          'File ini berisi nilai yang sudah tersimpan di sistem. Anda dapat mengarsipkannya atau mengedit lalu mengunggah kembali lewat tombol "Import Excel".',
+        ],
+      ]
+    : guideRows;
+
+  addInstructionSheet(wb, guideTitle, exportRows);
 
   for (const cls of classes) {
     const classActiveSubMapel = filterActiveSubMapelForTingkat(subject.sub_mapel, cls.tingkat);

@@ -333,6 +333,9 @@ export interface ISetting extends Document {
   pdf_margin_left: number;
   pdf_col_terbilang_pct: number;
   pdf_col_capaian_pct: number;
+  pdf_show_submapel: boolean;
+  pdf_paper_size: 'A4' | 'F4' | 'Letter' | 'Legal';
+  pdf_kepsek_ttd_position: 'dibawah' | 'sejajar';
   capaian_ranges: ICapaianRange[];
   huruf_options: string[];
   level_options: string[];
@@ -378,6 +381,9 @@ const SettingSchema = new Schema<ISetting>(
     pdf_margin_left: { type: Number, default: 8 },
     pdf_col_terbilang_pct: { type: Number, default: 31 },
     pdf_col_capaian_pct: { type: Number, default: 26 },
+    pdf_show_submapel: { type: Boolean, default: true },
+    pdf_paper_size: { type: String, enum: ['A4', 'F4', 'Letter', 'Legal'], default: 'A4' },
+    pdf_kepsek_ttd_position: { type: String, enum: ['dibawah', 'sejajar'], default: 'dibawah' },
     capaian_ranges: {
       type: [
         new Schema<ICapaianRange>(

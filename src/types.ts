@@ -176,6 +176,9 @@ export interface SchoolSetting {
   pdf_margin_left?: number;
   pdf_col_terbilang_pct?: number;
   pdf_col_capaian_pct?: number;
+  pdf_show_submapel?: boolean;
+  pdf_paper_size?: 'A4' | 'F4' | 'Letter' | 'Legal';
+  pdf_kepsek_ttd_position?: 'dibawah' | 'sejajar';
   capaian_ranges?: CapaianRange[];
   huruf_options?: string[];
   level_options?: string[];
