@@ -98,11 +98,16 @@ export async function apiRequest<T>(url: string, options: RequestInit = {}): Pro
   }
 
   const text = await res.text();
+  const contentType = res.headers.get('content-type') || '';
   let data: unknown = null;
-  try {
-    data = text ? JSON.parse(text) : null;
-  } catch {
-    data = null;
+  let parsedOk = false;
+  if (text) {
+    try {
+      data = JSON.parse(text);
+      parsedOk = true;
+    } catch {
+      data = null;
+    }
   }
 
   if (!res.ok) {
@@ -116,6 +121,12 @@ export async function apiRequest<T>(url: string, options: RequestInit = {}): Pro
     const err = new Error(errMsg) as Error & { status?: number };
     err.status = res.status;
     throw err;
+  }
+
+  if (text && !parsedOk && contentType.toLowerCase().includes('text/html')) {
+    throw new Error(
+      'Server mengembalikan halaman HTML bukan data JSON. Jika menjalankan mode produksi (npm start), jalankan "npm run build" terlebih dahulu lalu restart server.'
+    );
   }
 
   return data as T;

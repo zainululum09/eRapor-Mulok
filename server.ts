@@ -30,6 +30,11 @@ async function startServer() {
 
   // Mount API routes & safe JSON error handler
   app.use('/api', createApiRouter());
+  app.use('/api', (_req, res) => {
+    res.status(404).json({
+      error: 'Endpoint API tidak ditemukan. Jika menjalankan mode produksi, pastikan sudah menjalankan "npm run build" lalu restart server.',
+    });
+  });
   app.use('/api', apiErrorHandler);
 
   // Periodic temp_pdf cleanup (default every 5 mins for files older than temp_cleanup_minutes)

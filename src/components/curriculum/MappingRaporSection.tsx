@@ -31,14 +31,20 @@ export const MappingRaporSection: React.FC<{ onNotify: (m: string, e?: boolean) 
     try {
       const qs = tingkat ? `?tingkat=${encodeURIComponent(String(tingkat))}` : '';
       const res = await apiRequest<MappingApiResponse>(`/api/subjects/mapping${qs}`);
-      setAvailableTingkats(res.availableTingkats?.length ? res.availableTingkats : [7, 8, 9]);
-      setSelectedTingkat(res.tingkat);
+      if (!res || !Array.isArray(res.subjects)) {
+        throw new Error('Data mapping rapor tidak valid. Pastikan server sudah dibangun ulang (npm run build) dan berjalan normal.');
+      }
+      const nextTingkats = Array.isArray(res.availableTingkats) && res.availableTingkats.length > 0
+        ? res.availableTingkats
+        : [7, 8, 9];
+      setAvailableTingkats(nextTingkats);
+      setSelectedTingkat(res.tingkat || nextTingkats[0]);
       setHasCustomMapping(Boolean(res.hasCustomMapping));
       setSubjects([...res.subjects].sort((a, b) => (a.urutan ?? 99) - (b.urutan ?? 99)));
-      const other = (res.availableTingkats || [7, 8, 9]).find((t) => t !== res.tingkat);
+      const other = nextTingkats.find((t) => t !== res.tingkat);
       if (other !== undefined) {
         setCopyFromTingkat((prev) =>
-          prev !== res.tingkat && (res.availableTingkats || []).includes(prev) ? prev : other
+          prev !== res.tingkat && nextTingkats.includes(prev) ? prev : other
         );
       }
     } catch (err) {
