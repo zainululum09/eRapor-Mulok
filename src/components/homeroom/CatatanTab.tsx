@@ -89,15 +89,6 @@ export const CatatanTab: React.FC<{ c: HomeroomController }> = ({ c }) => {
               <Sparkles className="w-4 h-4" />
               {loadingBulkAi ? 'Menyusun Saran Semua Murid...' : 'Saran Gemini (Semua Murid)'}
             </button>
-            <button
-              type="button"
-              onClick={saveNotes}
-              disabled={saving}
-              className="inline-flex items-center gap-2 px-4 py-2 bg-[#0c4a36] hover:bg-[#065f46] text-white text-xs font-semibold rounded-lg whitespace-nowrap shrink-0"
-            >
-              <Save className="w-4 h-4" />
-              {saving ? 'Menyimpan...' : 'Simpan Catatan'}
-            </button>
           </div>
         </div>
 
@@ -184,6 +175,20 @@ export const CatatanTab: React.FC<{ c: HomeroomController }> = ({ c }) => {
         onPageSizeChange={setPageSize}
         itemLabel="murid"
       />
+      <div className="px-5 py-3.5 border-t border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-3">
+        <span className="text-xs text-slate-600">
+          Total <strong className="font-mono-tabular">{students.length}</strong> catatan murid pada rombel ini.
+        </span>
+        <button
+          type="button"
+          onClick={saveNotes}
+          disabled={saving || students.length === 0}
+          className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#0c4a36] hover:bg-[#065f46] disabled:bg-slate-300 text-white text-xs font-semibold rounded-lg whitespace-nowrap"
+        >
+          <Save className="w-4 h-4" />
+          {saving ? 'Menyimpan...' : 'Simpan Catatan'}
+        </button>
+      </div>
     </div>
   );
 };

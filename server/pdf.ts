@@ -11,6 +11,7 @@ import {
   Grade,
   HomeroomNote,
   Period,
+  ReportMapping,
   Setting,
   Student,
   Subject,
@@ -169,6 +170,8 @@ interface ReportRenderOptions {
   templateType: 'STS' | 'MULOK';
   margins?: PdfMargins;
   showSubmapel?: boolean;
+  showSubmapelSts?: boolean;
+  showSubmapelMulok?: boolean;
   paperSize?: PdfPaperSize;
   kepsekTtdPosition?: KepsekTtdPosition;
   forPreview?: boolean;
@@ -186,6 +189,8 @@ export async function buildReportHtml(options: ReportRenderOptions): Promise<{
   resolvedMargins: { top: number; right: number; bottom: number; left: number };
   resolvedPaper: { key: PdfPaperSize; widthMm: number; heightMm: number; label: string };
   resolvedShowSubmapel: boolean;
+  resolvedShowSubmapelSts: boolean;
+  resolvedShowSubmapelMulok: boolean;
   resolvedKepsekPos: KepsekTtdPosition;
 }> {
   const [settings, period, kelas] = await Promise.all([
@@ -203,10 +208,25 @@ export async function buildReportHtml(options: ReportRenderOptions): Promise<{
   const resolvedPaper = resolvePaperSize(options.paperSize ?? settings?.pdf_paper_size);
   const resolvedKepsekPos: KepsekTtdPosition =
     (options.kepsekTtdPosition ?? settings?.pdf_kepsek_ttd_position) === 'sejajar' ? 'sejajar' : 'dibawah';
+  const legacyShowSubmapel = settings?.pdf_show_submapel !== false;
+  const resolvedShowSubmapelSts =
+    typeof options.showSubmapelSts === 'boolean'
+      ? options.showSubmapelSts
+      : typeof options.showSubmapel === 'boolean'
+        ? options.showSubmapel
+        : typeof settings?.pdf_show_submapel_sts === 'boolean'
+          ? settings.pdf_show_submapel_sts
+          : legacyShowSubmapel;
+  const resolvedShowSubmapelMulok =
+    typeof options.showSubmapelMulok === 'boolean'
+      ? options.showSubmapelMulok
+      : typeof options.showSubmapel === 'boolean'
+        ? options.showSubmapel
+        : typeof settings?.pdf_show_submapel_mulok === 'boolean'
+          ? settings.pdf_show_submapel_mulok
+          : legacyShowSubmapel;
   const resolvedShowSubmapel =
-    typeof options.showSubmapel === 'boolean'
-      ? options.showSubmapel
-      : settings?.pdf_show_submapel !== false;
+    options.templateType === 'MULOK' ? resolvedShowSubmapelMulok : resolvedShowSubmapelSts;
 
   if (!period) throw new Error('Periode rapor tidak ditemukan.');
   if (!kelas) throw new Error('Kelas tidak ditemukan.');
@@ -220,7 +240,33 @@ export async function buildReportHtml(options: ReportRenderOptions): Promise<{
     throw new Error('Tidak ada murid aktif pada kelas yang dipilih.');
   }
 
-  const subjects = await Subject.find({ is_active: true }).sort({ urutan: 1, nama_mapel: 1 });
+  const baseSubjects = await Subject.find({ is_active: true }).sort({ urutan: 1, nama_mapel: 1 });
+  const mappingDoc = await ReportMapping.findOne({ tingkat: kelas.tingkat }).lean();
+  const mappingOverride = new Map<string, { urutan: number; kelompok: string }>();
+  if (mappingDoc && Array.isArray(mappingDoc.items)) {
+    for (const it of mappingDoc.items) {
+      mappingOverride.set(String(it.subject_id), {
+        urutan: Number(it.urutan ?? 99),
+        kelompok: typeof it.kelompok === 'string' ? it.kelompok : '',
+      });
+    }
+  }
+  const subjects = [...baseSubjects]
+    .map((s) => {
+      const ov = mappingOverride.get(String(s._id));
+      if (ov) {
+        s.urutan = ov.urutan;
+        s.kelompok = ov.kelompok as typeof s.kelompok;
+        s.is_mulok = ov.kelompok === 'Mulok';
+      }
+      return s;
+    })
+    .sort((a, b) => {
+      const ua = Number(a.urutan ?? 99);
+      const ub = Number(b.urutan ?? 99);
+      if (ua !== ub) return ua - ub;
+      return String(a.nama_mapel || '').localeCompare(String(b.nama_mapel || ''), 'id');
+    });
   const studentIds = students.map((s) => s._id);
 
   const [grades, attendances, ekskuls, notes, subWeights, classAssignments] = await Promise.all([
@@ -951,6 +997,8 @@ export async function buildReportHtml(options: ReportRenderOptions): Promise<{
     resolvedMargins,
     resolvedPaper,
     resolvedShowSubmapel,
+    resolvedShowSubmapelSts,
+    resolvedShowSubmapelMulok,
     resolvedKepsekPos,
   };
 }
@@ -1272,6 +1320,8 @@ export async function generateClassPerStudentPdfFiles(options: {
   templateType: 'STS' | 'MULOK';
   margins?: PdfMargins;
   showSubmapel?: boolean;
+  showSubmapelSts?: boolean;
+  showSubmapelMulok?: boolean;
   paperSize?: PdfPaperSize;
   kepsekTtdPosition?: KepsekTtdPosition;
 }): Promise<Array<{ studentId: string; fileId: string; filename: string; filePath: string }>> {
@@ -1305,6 +1355,8 @@ export async function generateClassPerStudentPdfFiles(options: {
         templateType: options.templateType,
         margins: options.margins,
         showSubmapel: options.showSubmapel,
+        showSubmapelSts: options.showSubmapelSts,
+        showSubmapelMulok: options.showSubmapelMulok,
         paperSize: options.paperSize,
         kepsekTtdPosition: options.kepsekTtdPosition,
       });

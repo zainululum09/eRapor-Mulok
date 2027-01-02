@@ -33,7 +33,7 @@ export class ErrorBoundary extends React.Component<
 
   handleGoHome = () => {
     this.setState({ hasError: false, message: '' });
-    window.location.hash = '#/beranda';
+    window.location.assign('/beranda');
   };
 
   render() {

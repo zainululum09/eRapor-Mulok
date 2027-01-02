@@ -4,6 +4,7 @@ import {
   DEFAULT_TRANSKRIP_SUBJECTS,
   type ISubSubject,
   Period,
+  ReportMapping,
   Student,
   Subject,
   TranskripSemesterGrade,
@@ -634,7 +635,48 @@ async function computeClassSemesterRecapData(kelasId: string, opts: { studentId?
 }
 
 
+async function applyReportMappingForTingkat<
+  T extends { _id: unknown; urutan?: number; kelompok?: string; is_mulok?: boolean; nama_mapel?: string; toObject?: () => Record<string, unknown> }
+>(subjects: T[], tingkat?: number | null): Promise<{ subjects: Array<Record<string, unknown>>; hasCustomMapping: boolean }> {
+  const numTingkat = Number(tingkat);
+  const mappingDoc =
+    Number.isInteger(numTingkat) && numTingkat >= 1 && numTingkat <= 12
+      ? await ReportMapping.findOne({ tingkat: numTingkat }).lean()
+      : null;
+
+  const mapBySubjId = new Map<string, { urutan: number; kelompok: string }>();
+  if (mappingDoc && Array.isArray(mappingDoc.items)) {
+    for (const it of mappingDoc.items) {
+      mapBySubjId.set(String(it.subject_id), {
+        urutan: Number(it.urutan ?? 99),
+        kelompok: typeof it.kelompok === "string" ? it.kelompok : "",
+      });
+    }
+  }
+
+  const mapped = subjects.map((s) => {
+    const plain = typeof s.toObject === "function" ? s.toObject() : { ...(s as unknown as Record<string, unknown>) };
+    const override = mapBySubjId.get(String(s._id));
+    if (override) {
+      plain.urutan = override.urutan;
+      plain.kelompok = override.kelompok;
+      plain.is_mulok = override.kelompok === "Mulok";
+    }
+    return plain;
+  });
+
+  mapped.sort((a, b) => {
+    const ua = Number(a.urutan ?? 99);
+    const ub = Number(b.urutan ?? 99);
+    if (ua !== ub) return ua - ub;
+    return String(a.nama_mapel || "").localeCompare(String(b.nama_mapel || ""), "id");
+  });
+
+  return { subjects: mapped, hasCustomMapping: Boolean(mappingDoc) };
+}
+
 export {
+  applyReportMappingForTingkat,
   deduplicateTranskripSubjects,
   ensureDefaultTranskripSubjects,
   isTranskripSubjectForKelas9,

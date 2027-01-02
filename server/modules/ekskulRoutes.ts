@@ -329,8 +329,24 @@ Aturan WAJIB:
       return;
     }
 
+    const onlyParticipants = String(req.query.only_participants || '') === 'true';
     const studentFilter: Record<string, unknown> = { is_active: true };
     if (kelas_id) studentFilter.kelas_id = kelas_id;
+
+    if (onlyParticipants) {
+      const existingEntries = await Extracurricular.find({ period_id, nama_ekskul });
+      const participantIds = existingEntries.map((e) => e.student_id);
+      if (participantIds.length === 0) {
+        res.json({ students: [], entries: [] });
+        return;
+      }
+      studentFilter._id = { $in: participantIds };
+      const students = await Student.find(studentFilter).populate('kelas_id', 'nama_kelas').sort({ nama: 1 });
+      const idSet = new Set(students.map((s) => String(s._id)));
+      const filteredEntries = existingEntries.filter((e) => idSet.has(String(e.student_id)));
+      res.json({ students, entries: filteredEntries });
+      return;
+    }
 
     const students = await Student.find(studentFilter).populate('kelas_id', 'nama_kelas').sort({ nama: 1 });
     const entries = await Extracurricular.find({
@@ -340,6 +356,92 @@ Aturan WAJIB:
     });
     res.json({ students, entries });
   });
+
+  router.post(
+    '/ekskul/participants/bulk',
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        const period_id = String(req.body?.period_id || '').trim();
+        const nama_ekskul = String(req.body?.nama_ekskul || '').trim();
+        const rawStudentIds = Array.isArray(req.body?.student_ids) ? req.body.student_ids : [];
+        const rawScopeIds = Array.isArray(req.body?.scope_student_ids) ? req.body.scope_student_ids : null;
+
+        if (!period_id || !nama_ekskul) {
+          res.status(400).json({ error: 'Parameter period_id dan nama_ekskul wajib diisi.' });
+          return;
+        }
+        if (!mongoose.isValidObjectId(period_id)) {
+          res.status(400).json({ error: 'ID periode tidak valid.' });
+          return;
+        }
+
+        const isCoordinator = hasAnyRole(req.user, 'admin', 'kurikulum', 'koordinator_ekskul');
+        const isPembina = !isCoordinator && (await isUserPembinaOfEkskul(req.user!.id, nama_ekskul));
+        if (!isCoordinator && !isPembina) {
+          res.status(403).json({
+            error: 'Anda hanya dapat mengatur peserta untuk ekstrakurikuler yang Anda bina.',
+          });
+          return;
+        }
+
+        const selectedSet = new Set<string>(
+          rawStudentIds.map((id: unknown) => String(id || '').trim()).filter((id: string) => mongoose.isValidObjectId(id))
+        );
+        const scopeIds = rawScopeIds
+          ? rawScopeIds
+              .map((id: unknown) => String(id || '').trim())
+              .filter((id: string) => mongoose.isValidObjectId(id))
+          : null;
+
+        // Hapus peserta yang di-uncheck hanya dalam cakupan kelas/filter saat ini
+        const removeFilter: Record<string, unknown> = { period_id, nama_ekskul };
+        if (scopeIds && scopeIds.length > 0) {
+          const toRemove = scopeIds.filter((id: string) => !selectedSet.has(id));
+          if (toRemove.length > 0) {
+            removeFilter.student_id = { $in: toRemove };
+            await Extracurricular.deleteMany(removeFilter);
+          }
+        } else if (scopeIds === null) {
+          const keepArr = Array.from(selectedSet);
+          if (keepArr.length > 0) {
+            removeFilter.student_id = { $nin: keepArr };
+          }
+          await Extracurricular.deleteMany(removeFilter);
+        }
+
+        // Tambahkan peserta baru tanpa menimpa nilai/deskripsi peserta yang sudah ada
+        const selectedArr = Array.from(selectedSet);
+        const existingDocs =
+          selectedArr.length > 0
+            ? await Extracurricular.find({ period_id, nama_ekskul, student_id: { $in: selectedArr } }).select('student_id')
+            : [];
+        const existingSet = new Set(existingDocs.map((d) => String(d.student_id)));
+
+        const toInsert = selectedArr
+          .filter((sid) => !existingSet.has(sid))
+          .map((sid) => ({
+            student_id: new mongoose.Types.ObjectId(sid),
+            period_id: new mongoose.Types.ObjectId(period_id),
+            nama_ekskul,
+            nilai: 'B',
+            keterangan: ekskulPredicateLabel('B'),
+          }));
+
+        if (toInsert.length > 0) {
+          await Extracurricular.insertMany(toInsert);
+        }
+
+        res.json({
+          addedCount: toInsert.length,
+          totalSelected: selectedArr.length,
+          message: `Daftar peserta ${nama_ekskul} berhasil disimpan (${selectedArr.length} peserta dipilih, ${toInsert.length} ditambahkan baru).`,
+        });
+      } catch (err) {
+        res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal menyimpan daftar peserta ekskul.' });
+      }
+    }
+  );
 
   router.post(
     '/ekskul/grades/bulk',

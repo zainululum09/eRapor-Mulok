@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronDown, Download, FileDown, FileSpreadsheet, Percent, Save, Upload } from 'lucide-react';
+import { AlertTriangle, Check, ChevronDown, Download, FileDown, FileSpreadsheet, Percent, Save, Upload, X } from 'lucide-react';
 import { apiRequest, downloadWithAuth, isUnauthorizedError, uploadWithAuth } from '../api';
 import {
   AuthUser,
@@ -25,7 +25,7 @@ import {
   hitungPredikatClient,
 } from '../utils/terbilang';
 import { TablePagination } from './TablePagination';
-import { hideLoading, reportError, reportSuccess, showLoading } from '../utils/notify';
+import { askConfirm, hideLoading, reportError, reportSuccess, showLoading } from '../utils/notify';
 
 interface GradeInputPageProps {
   mode: 'STS' | 'MULOK';
@@ -359,14 +359,55 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
     }));
   };
 
-  const parseRoundedGradeInput = (raw: string | undefined): number | null => {
+  const parseRawGradeNum = (raw: string | undefined): number | null => {
     if (raw === undefined) return null;
     const cleaned = String(raw).replace(',', '.').trim();
     if (!cleaned) return null;
     const num = Number(cleaned);
-    if (!Number.isFinite(num)) return null;
+    return Number.isFinite(num) ? num : null;
+  };
+
+  const parseRoundedGradeInput = (raw: string | undefined): number | null => {
+    const num = parseRawGradeNum(raw);
+    if (num === null) return null;
     return clampAndRoundUpGradeClient(num);
   };
+
+  const [importRangeWarnings, setImportRangeWarnings] = useState<
+    Array<{ className: string; studentName: string; subName?: string; rawValue: number; type: 'above_100' | 'below_10' }>
+  >([]);
+
+  const outOfRangeEntries = useMemo(() => {
+    const list: Array<{ studentName: string; subName?: string; rawValue: number; type: 'above_100' | 'below_10' }> = [];
+    if (hasWeightedSts && activeSubject) {
+      for (const st of students) {
+        const perSub = subRows[st._id] || {};
+        for (const sm of activeSubMapel) {
+          const num = parseRawGradeNum(perSub[String(sm._id)]);
+          if (num !== null && (num > 100 || num < 10)) {
+            list.push({
+              studentName: st.nama,
+              subName: sm.nama_sub,
+              rawValue: num,
+              type: num > 100 ? 'above_100' : 'below_10',
+            });
+          }
+        }
+      }
+    } else if (effectiveFormat === 'angka') {
+      for (const st of students) {
+        const num = parseRawGradeNum(rows[st._id]?.nilai_angka);
+        if (num !== null && (num > 100 || num < 10)) {
+          list.push({
+            studentName: st.nama,
+            rawValue: num,
+            type: num > 100 ? 'above_100' : 'below_10',
+          });
+        }
+      }
+    }
+    return list;
+  }, [hasWeightedSts, activeSubject, students, subRows, activeSubMapel, effectiveFormat, rows]);
 
   const computeWeightedStsScore = (studentId: string): number | null => {
     if (activeSubMapel.length === 0) return null;
@@ -431,6 +472,23 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
     if (hasWeightedSts && canEditWeights && !isWeightValid) {
       onNotify(`Total bobot persentase sub-mapel harus tepat 100% sebelum menyimpan (saat ini ${totalWeight}%).`, true);
       return;
+    }
+    if (outOfRangeEntries.length > 0) {
+      const sample = outOfRangeEntries
+        .slice(0, 6)
+        .map((w) => `${w.studentName}${w.subName ? ` (${w.subName})` : ''}: ${w.rawValue}`)
+        .join(', ');
+      const extra = outOfRangeEntries.length > 6 ? ` dan ${outOfRangeEntries.length - 6} lainnya` : '';
+      const hasAbove100 = outOfRangeEntries.some((w) => w.type === 'above_100');
+      const confirmed = await askConfirm({
+        title: 'Peringatan Nilai di Luar Rentang 10–100',
+        message: `Ditemukan ${outOfRangeEntries.length} nilai di bawah 10 atau di atas 100 (${sample}${extra}).${
+          hasAbove100 ? ' Nilai di atas 100 akan otomatis dibatasi menjadi 100 saat disimpan.' : ''
+        } Tetap lanjutkan menyimpan?`,
+        okLabel: 'Ya, Tetap Simpan',
+        danger: hasAbove100,
+      });
+      if (!confirmed) return;
     }
     setSaving(true);
     showLoading('Menyimpan semua nilai...');
@@ -632,11 +690,20 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
     setImportingExcel(true);
     showLoading('Mengimpor nilai dari Excel...');
     try {
-      const res = await uploadWithAuth<{ message: string }>('/api/grades/excel-import', file, {
+      const res = await uploadWithAuth<{
+        message: string;
+        warnings?: Array<{ className: string; studentName: string; subName?: string; rawValue: number; type: 'above_100' | 'below_10' }>;
+      }>('/api/grades/excel-import', file, {
         period_id: selectedPeriodId,
         subject_id: selectedSubjectId,
       });
-      reportSuccess('Import Excel Selesai', res.message);
+      const warnings = Array.isArray(res.warnings) ? res.warnings : [];
+      setImportRangeWarnings(warnings);
+      if (warnings.length > 0) {
+        onNotify(`Import selesai dengan ${warnings.length} peringatan nilai < 10 atau > 100. Periksa kotak peringatan di bawah.`, true);
+      } else {
+        reportSuccess('Import Excel Selesai', res.message);
+      }
       reloadCurrentGrades();
     } catch (err) {
       reportError('Gagal Import Excel', err instanceof Error ? err.message : 'Gagal mengimpor file Excel nilai.');
@@ -839,15 +906,6 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
               className="hidden"
               onChange={handleImportExcel}
             />
-            <button
-              type="button"
-              onClick={handleSave}
-              disabled={isWaliBlocked || saving || students.length === 0 || !selectedSubjectId || (canEditWeights && !isWeightValid)}
-              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-[#0c4a36] hover:bg-[#065f46] disabled:bg-slate-300 text-white text-xs font-semibold rounded-lg transition-colors whitespace-nowrap"
-            >
-              {savedFlag ? <Check className="w-4 h-4" /> : <Save className="w-4 h-4" />}
-              {saving ? 'Menyimpan...' : savedFlag ? 'Tersimpan' : 'Simpan Semua Nilai'}
-            </button>
           </div>
         </div>
 
@@ -959,6 +1017,60 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
         </div>
       )}
 
+      {/* Peringatan Nilai di Luar Rentang 10–100 (Input Manual / Import Excel) */}
+      {(outOfRangeEntries.length > 0 || importRangeWarnings.length > 0) && (
+        <div className="bg-amber-50 border border-amber-300 rounded-xl p-4 space-y-2 text-xs text-amber-950">
+          {outOfRangeEntries.length > 0 && (
+            <div className="flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+              <div>
+                <div className="font-bold text-rose-800">
+                  Ditemukan {outOfRangeEntries.length} nilai input manual di bawah 10 atau di atas 100.
+                </div>
+                <div className="text-amber-900 mt-0.5">
+                  Contoh:{' '}
+                  {outOfRangeEntries
+                    .slice(0, 8)
+                    .map((w) => `${w.studentName}${w.subName ? ` (${w.subName})` : ''}: ${w.rawValue}`)
+                    .join(' · ')}
+                  {outOfRangeEntries.length > 8 ? ` · +${outOfRangeEntries.length - 8} lainnya` : ''}
+                </div>
+              </div>
+            </div>
+          )}
+          {importRangeWarnings.length > 0 && (
+            <div className="flex items-start justify-between gap-3 pt-1 border-t border-amber-200/80">
+              <div className="flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                <div>
+                  <div className="font-bold text-amber-900">
+                    Peringatan Import Excel: {importRangeWarnings.length} nilai ditemukan di luar rentang 10–100.
+                  </div>
+                  <div className="mt-0.5 text-amber-900/90">
+                    {importRangeWarnings
+                      .slice(0, 12)
+                      .map(
+                        (w) =>
+                          `${w.className} - ${w.studentName}${w.subName ? ` (${w.subName})` : ''}: ${w.rawValue}`
+                      )
+                      .join(' · ')}
+                    {importRangeWarnings.length > 12 ? ` · +${importRangeWarnings.length - 12} lainnya` : ''}
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setImportRangeWarnings([])}
+                className="p-1 text-amber-700 hover:bg-amber-100 rounded"
+                aria-label="Tutup peringatan import"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Data Grid */}
       <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
         {loading ? (
@@ -973,12 +1085,12 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
           </div>
         ) : hasWeightedSts && activeSubject ? (
           <>
-            <div className="overflow-x-auto">
+            <div className="data-table-shell table-scroll">
               <table className="w-full text-sm">
                 <thead>
-                  <tr className="bg-gradient-to-r from-[#0c4a36] to-[#065f46] text-white text-xs font-semibold text-left">
+                  <tr className="bg-gradient-to-r from-[#0c4a36] to-[#065f46] text-white text-xs font-semibold">
                     <th className="px-4 py-3 w-12 text-center">No</th>
-                    <th className="px-4 py-3 min-w-[200px]">Nama Murid &amp; NISN</th>
+                    <th className="px-4 py-3 min-w-[200px] text-center">Nama Murid &amp; NISN</th>
                     {activeSubMapel.map((sm) => (
                       <th key={String(sm._id)} className="px-3 py-3 w-36 text-center">
                         <div>{sm.nama_sub}</div>
@@ -988,8 +1100,8 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
                       </th>
                     ))}
                     <th className="px-4 py-3 w-28 text-center">Nilai Akhir</th>
-                    <th className="px-4 py-3 w-44">Terbilang (Otomatis)</th>
-                    <th className="px-4 py-3 min-w-[200px]">Capaian Kurikulum Merdeka</th>
+                    <th className="px-4 py-3 w-44 text-center">Terbilang (Otomatis)</th>
+                    <th className="px-4 py-3 min-w-[200px] text-center">Capaian Kurikulum Merdeka</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200/80">
@@ -1013,25 +1125,37 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
                         {activeSubMapel.map((sm) => {
                           const sid = String(sm._id);
                           const val = subRows[st._id]?.[sid] ?? '';
-                          const subBelow = val !== '' && Number(val) < (sm.kkm ?? effectiveKkm);
+                          const rawSubNum = parseRawGradeNum(val);
+                          const subOutOfRange = rawSubNum !== null && (rawSubNum > 100 || rawSubNum < 10);
+                          const subBelow = val !== '' && !subOutOfRange && Number(val) < (sm.kkm ?? effectiveKkm);
                           return (
                             <td key={sid} className="px-3 py-2.5 text-center">
                               <input
                                 type="number"
-                                min={0}
-                                max={100}
                                 step="any"
                                 value={val}
                                 onChange={(e) => updateSubCell(st._id, sid, e.target.value)}
                                 onBlur={(e) => {
+                                  const raw = parseRawGradeNum(e.target.value);
+                                  if (raw !== null && (raw > 100 || raw < 10)) return;
                                   const rounded = parseRoundedGradeInput(e.target.value);
                                   updateSubCell(st._id, sid, rounded !== null ? String(rounded) : '');
                                 }}
                                 placeholder="0-100"
-                                className={`w-24 px-2.5 py-1.5 text-sm text-center font-mono-tabular border rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-sky-500 ${
-                                  subBelow ? 'border-amber-400 bg-amber-50/50 text-amber-900' : 'border-slate-300'
+                                title={subOutOfRange ? 'Peringatan: nilai harus antara 10 sampai 100' : undefined}
+                                className={`w-24 px-2.5 py-1.5 text-sm text-center font-mono-tabular border rounded-md bg-white focus:outline-none focus:ring-2 ${
+                                  subOutOfRange
+                                    ? 'border-rose-500 bg-rose-50 text-rose-900 font-bold focus:ring-rose-400'
+                                    : subBelow
+                                    ? 'border-amber-400 bg-amber-50/50 text-amber-900 focus:ring-sky-500'
+                                    : 'border-slate-300 focus:ring-sky-500'
                                 }`}
                               />
+                              {subOutOfRange && (
+                                <div className="text-[10px] font-semibold text-rose-600 mt-0.5">
+                                  {rawSubNum! > 100 ? '> 100' : '< 10'}
+                                </div>
+                              )}
                             </td>
                           );
                         })}
@@ -1063,25 +1187,25 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
           </>
         ) : (
           <>
-            <div className="overflow-x-auto">
+            <div className="data-table-shell table-scroll">
               <table className="w-full text-sm">
                 <thead>
-                  <tr className="bg-gradient-to-r from-[#0c4a36] to-[#065f46] text-white text-xs font-semibold text-left">
+                  <tr className="bg-gradient-to-r from-[#0c4a36] to-[#065f46] text-white text-xs font-semibold">
                     <th className="px-4 py-3 w-12 text-center">No</th>
-                    <th className="px-4 py-3 min-w-[210px]">Nama Murid &amp; NISN</th>
-                    <th className="px-4 py-3 w-36">
-                      {effectiveFormat === 'angka' ? 'Nilai (0-100)' : effectiveFormat === 'level' ? 'Level Bacaan' : 'Nilai Huruf'}
+                    <th className="px-4 py-3 min-w-[210px] text-center">Nama Murid &amp; NISN</th>
+                    <th className="px-4 py-3 w-36 text-center">
+                      {effectiveFormat === 'angka' ? 'Nilai (10-100)' : effectiveFormat === 'level' ? 'Level Bacaan' : 'Nilai Huruf'}
                     </th>
                     {mode === 'STS' ? (
                       <>
-                        <th className="px-4 py-3 w-48">Terbilang (Otomatis)</th>
-                        <th className="px-4 py-3 min-w-[240px]">Capaian Kurikulum Merdeka (Otomatis)</th>
+                        <th className="px-4 py-3 w-48 text-center">Terbilang (Otomatis)</th>
+                        <th className="px-4 py-3 min-w-[240px] text-center">Capaian Kurikulum Merdeka (Otomatis)</th>
                       </>
                     ) : (
                       <>
                         <th className="px-4 py-3 w-24 text-center">KKM</th>
-                        <th className="px-4 py-3 w-44">Predikat (Otomatis)</th>
-                        <th className="px-4 py-3 min-w-[220px]">Catatan / Deskripsi</th>
+                        <th className="px-4 py-3 w-44 text-center">Predikat (Otomatis)</th>
+                        <th className="px-4 py-3 min-w-[220px] text-center">Catatan / Deskripsi</th>
                       </>
                     )}
                   </tr>
@@ -1121,25 +1245,41 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
                             NISN {st.nisn || '-'} · {st.jk === 'P' ? 'Perempuan' : 'Laki-laki'}
                           </div>
                         </td>
-                        <td className="px-4 py-2.5">
-                          {effectiveFormat === 'angka' ? (
-                            <input
-                              type="number"
-                              min={0}
-                              max={100}
-                              step="any"
-                              value={cell.nilai_angka}
-                              onChange={(e) => updateCell(st._id, 'nilai_angka', e.target.value)}
-                              onBlur={(e) => {
-                                const rounded = parseRoundedGradeInput(e.target.value);
-                                updateCell(st._id, 'nilai_angka', rounded !== null ? String(rounded) : '');
-                              }}
-                              placeholder="0-100"
-                              className={`w-28 px-3 py-1.5 text-sm font-mono-tabular border rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-sky-500 ${
-                                isBelowKkm ? 'border-amber-400 bg-amber-50/50 text-amber-900' : 'border-slate-300'
-                              }`}
-                            />
-                          ) : effectiveFormat === 'level' ? (
+                        <td className="px-4 py-2.5 text-center">
+                          {effectiveFormat === 'angka' ? (() => {
+                            const rawNum = parseRawGradeNum(cell.nilai_angka);
+                            const isOutOfRange = rawNum !== null && (rawNum > 100 || rawNum < 10);
+                            return (
+                              <div className="inline-flex flex-col items-center">
+                                <input
+                                  type="number"
+                                  step="any"
+                                  value={cell.nilai_angka}
+                                  onChange={(e) => updateCell(st._id, 'nilai_angka', e.target.value)}
+                                  onBlur={(e) => {
+                                    const raw = parseRawGradeNum(e.target.value);
+                                    if (raw !== null && (raw > 100 || raw < 10)) return;
+                                    const rounded = parseRoundedGradeInput(e.target.value);
+                                    updateCell(st._id, 'nilai_angka', rounded !== null ? String(rounded) : '');
+                                  }}
+                                  placeholder="10-100"
+                                  title={isOutOfRange ? 'Peringatan: nilai harus antara 10 sampai 100' : undefined}
+                                  className={`w-28 px-3 py-1.5 text-sm text-center font-mono-tabular border rounded-md bg-white focus:outline-none focus:ring-2 ${
+                                    isOutOfRange
+                                      ? 'border-rose-500 bg-rose-50 text-rose-900 font-bold focus:ring-rose-400'
+                                      : isBelowKkm
+                                      ? 'border-amber-400 bg-amber-50/50 text-amber-900 focus:ring-sky-500'
+                                      : 'border-slate-300 focus:ring-sky-500'
+                                  }`}
+                                />
+                                {isOutOfRange && (
+                                  <span className="text-[10px] font-semibold text-rose-600 mt-0.5">
+                                    {rawNum! > 100 ? 'Melebihi 100!' : 'Di bawah 10!'}
+                                  </span>
+                                )}
+                              </div>
+                            );
+                          })() : effectiveFormat === 'level' ? (
                             <select
                               value={cell.nilai_huruf}
                               onChange={(e) => updateCell(st._id, 'nilai_huruf', e.target.value)}
@@ -1211,6 +1351,31 @@ export const GradeInputPage: React.FC<GradeInputPageProps> = ({ mode, user, onNo
               itemLabel="murid"
             />
           </>
+        )}
+
+        {!loading && students.length > 0 && selectedSubjectId && (
+          <div className="px-5 py-3.5 border-t border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-3">
+            <div className="text-xs text-slate-600 flex flex-wrap items-center gap-2">
+              <span>
+                Total <strong className="font-mono-tabular">{students.length}</strong> murid pada kelas ini.
+              </span>
+              {outOfRangeEntries.length > 0 && (
+                <span className="inline-flex items-center gap-1 text-rose-700 font-semibold">
+                  <AlertTriangle className="w-3.5 h-3.5" />
+                  {outOfRangeEntries.length} nilai di luar 10–100
+                </span>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={handleSave}
+              disabled={isWaliBlocked || saving || students.length === 0 || !selectedSubjectId || (canEditWeights && !isWeightValid)}
+              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-[#0c4a36] hover:bg-[#065f46] disabled:bg-slate-300 text-white text-xs font-semibold rounded-lg transition-colors whitespace-nowrap"
+            >
+              {savedFlag ? <Check className="w-4 h-4" /> : <Save className="w-4 h-4" />}
+              {saving ? 'Menyimpan...' : savedFlag ? 'Tersimpan' : 'Simpan Semua Nilai'}
+            </button>
+          </div>
         )}
       </div>
     </div>

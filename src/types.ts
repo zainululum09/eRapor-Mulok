@@ -187,6 +187,8 @@ export interface SchoolSetting {
   pdf_col_terbilang_pct?: number;
   pdf_col_capaian_pct?: number;
   pdf_show_submapel?: boolean;
+  pdf_show_submapel_sts?: boolean;
+  pdf_show_submapel_mulok?: boolean;
   pdf_paper_size?: 'A4' | 'F4' | 'Letter' | 'Legal';
   pdf_kepsek_ttd_position?: 'dibawah' | 'sejajar';
   capaian_ranges?: CapaianRange[];

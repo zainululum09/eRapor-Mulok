@@ -97,30 +97,21 @@ export const EkskulTab: React.FC<{ c: HomeroomController }> = ({ c }) => {
                     className="hidden"
                     onChange={handleImportEkskulExcel}
                   />
-                  <button
-                    type="button"
-                    onClick={saveEkskulsBulk}
-                    disabled={saving || students.length === 0}
-                    className="inline-flex items-center gap-2 px-4 py-2 bg-[#0c4a36] hover:bg-[#065f46] disabled:bg-slate-300 text-white text-xs font-semibold rounded-lg whitespace-nowrap"
-                  >
-                    <Save className="w-4 h-4" />
-                    {saving ? 'Menyimpan...' : 'Simpan Nilai Ekskul'}
-                  </button>
                 </div>
               )}
             </div>
 
-            <div className="overflow-x-auto">
+            <div className="data-table-shell table-scroll">
               <table className="w-full text-xs sm:text-sm">
                 <thead>
-                  <tr className="bg-gradient-to-r from-[#0c4a36] to-[#065f46] text-white text-xs font-semibold text-left">
+                  <tr className="bg-gradient-to-r from-[#0c4a36] to-[#065f46] text-white text-xs font-semibold">
                     <th className="px-3 py-3 w-12 text-center">No</th>
-                    <th className="px-4 py-3 min-w-[180px]">Nama Murid</th>
-                    <th className="px-2.5 py-3 min-w-[155px]">Ekskul 1</th>
+                    <th className="px-4 py-3 min-w-[180px] text-center">Nama Murid</th>
+                    <th className="px-2.5 py-3 min-w-[155px] text-center">Ekskul 1</th>
                     <th className="px-2 py-3 w-20 text-center">Nilai</th>
-                    <th className="px-2.5 py-3 min-w-[155px]">Ekskul 2</th>
+                    <th className="px-2.5 py-3 min-w-[155px] text-center">Ekskul 2</th>
                     <th className="px-2 py-3 w-20 text-center">Nilai</th>
-                    <th className="px-2.5 py-3 min-w-[155px]">Ekskul 3</th>
+                    <th className="px-2.5 py-3 min-w-[155px] text-center">Ekskul 3</th>
                     <th className="px-2 py-3 w-20 text-center">Nilai</th>
                   </tr>
                 </thead>
@@ -215,6 +206,22 @@ export const EkskulTab: React.FC<{ c: HomeroomController }> = ({ c }) => {
               onPageSizeChange={setPageSize}
               itemLabel="murid"
             />
+            {canEditEkskul && (
+              <div className="px-5 py-3.5 border-t border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-3">
+                <span className="text-xs text-slate-600">
+                  Total <strong className="font-mono-tabular">{students.length}</strong> murid pada rombel ini.
+                </span>
+                <button
+                  type="button"
+                  onClick={saveEkskulsBulk}
+                  disabled={saving || students.length === 0}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#0c4a36] hover:bg-[#065f46] disabled:bg-slate-300 text-white text-xs font-semibold rounded-lg whitespace-nowrap"
+                >
+                  <Save className="w-4 h-4" />
+                  {saving ? 'Menyimpan...' : 'Simpan Nilai Ekskul'}
+                </button>
+              </div>
+            )}
           </div>
         </div>
   );

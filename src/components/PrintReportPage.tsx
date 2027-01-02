@@ -64,12 +64,14 @@ export const PrintReportPage: React.FC<PrintReportPageProps> = ({ user, onNotify
   const [printSettings, setPrintSettings] = useState<{
     paperSize: 'A4' | 'F4' | 'Letter' | 'Legal';
     margins: { top: number; right: number; bottom: number; left: number };
-    showSubmapel: boolean;
+    showSubmapelSts: boolean;
+    showSubmapelMulok: boolean;
     kepsekPos: 'dibawah' | 'sejajar';
   }>({
     paperSize: 'A4',
     margins: { top: 8, right: 8, bottom: 8, left: 8 },
-    showSubmapel: true,
+    showSubmapelSts: true,
+    showSubmapelMulok: true,
     kepsekPos: 'dibawah',
   });
 
@@ -101,7 +103,14 @@ export const PrintReportPage: React.FC<PrintReportPageProps> = ({ user, onNotify
           bottom: s.pdf_margin_bottom ?? 8,
           left: s.pdf_margin_left ?? 8,
         },
-        showSubmapel: s.pdf_show_submapel !== false,
+        showSubmapelSts:
+          typeof s.pdf_show_submapel_sts === 'boolean'
+            ? s.pdf_show_submapel_sts
+            : s.pdf_show_submapel !== false,
+        showSubmapelMulok:
+          typeof s.pdf_show_submapel_mulok === 'boolean'
+            ? s.pdf_show_submapel_mulok
+            : s.pdf_show_submapel !== false,
         kepsekPos: s.pdf_kepsek_ttd_position === 'sejajar' ? 'sejajar' : 'dibawah',
       });
     }).catch((err) => {
@@ -260,6 +269,8 @@ export const PrintReportPage: React.FC<PrintReportPageProps> = ({ user, onNotify
         paper?: PaperMeta;
         margins?: { top: number; right: number; bottom: number; left: number };
         showSubmapel?: boolean;
+        showSubmapelSts?: boolean;
+        showSubmapelMulok?: boolean;
         kepsekTtdPosition?: 'dibawah' | 'sejajar';
       }>('/api/pdf/preview', {
         method: 'POST',
@@ -270,6 +281,12 @@ export const PrintReportPage: React.FC<PrintReportPageProps> = ({ user, onNotify
           template_type: templateType,
         }),
       });
+      const activeShowSubmapel =
+        res.showSubmapel !== undefined
+          ? res.showSubmapel
+          : templateType === 'MULOK'
+            ? printSettings.showSubmapelMulok
+            : printSettings.showSubmapelSts;
       setPreviewHtml(res.html);
       setPreviewMeta({
         paper: res.paper || {
@@ -279,7 +296,7 @@ export const PrintReportPage: React.FC<PrintReportPageProps> = ({ user, onNotify
           label: PAPER_LABELS[printSettings.paperSize],
         },
         margins: res.margins || printSettings.margins,
-        showSubmapel: res.showSubmapel !== undefined ? res.showSubmapel : printSettings.showSubmapel,
+        showSubmapel: activeShowSubmapel,
         kepsekTtdPosition: res.kepsekTtdPosition || printSettings.kepsekPos,
         filename: res.filename,
         targetLabel: student ? `${student.nama}` : currentClass ? `Kelas ${currentClass.nama_kelas}` : 'Seluruh Kelas',
@@ -288,7 +305,10 @@ export const PrintReportPage: React.FC<PrintReportPageProps> = ({ user, onNotify
         setPrintSettings({
           paperSize: res.paper.key,
           margins: res.margins,
-          showSubmapel: res.showSubmapel !== undefined ? res.showSubmapel : printSettings.showSubmapel,
+          showSubmapelSts:
+            res.showSubmapelSts !== undefined ? res.showSubmapelSts : printSettings.showSubmapelSts,
+          showSubmapelMulok:
+            res.showSubmapelMulok !== undefined ? res.showSubmapelMulok : printSettings.showSubmapelMulok,
           kepsekPos: res.kepsekTtdPosition || printSettings.kepsekPos,
         });
       }
@@ -414,9 +434,16 @@ export const PrintReportPage: React.FC<PrintReportPageProps> = ({ user, onNotify
           </span>
           <span aria-hidden="true" className="text-slate-300">·</span>
           <span>
-            Submapel:{' '}
-            <strong className={printSettings.showSubmapel ? 'text-emerald-700' : 'text-slate-700'}>
-              {printSettings.showSubmapel ? 'Tampil' : 'Disembunyikan'}
+            Submapel STS:{' '}
+            <strong className={printSettings.showSubmapelSts ? 'text-emerald-700' : 'text-slate-700'}>
+              {printSettings.showSubmapelSts ? 'Tampil' : 'Disembunyikan'}
+            </strong>
+          </span>
+          <span aria-hidden="true" className="text-slate-300">·</span>
+          <span>
+            Submapel Mulok:{' '}
+            <strong className={printSettings.showSubmapelMulok ? 'text-emerald-700' : 'text-slate-700'}>
+              {printSettings.showSubmapelMulok ? 'Tampil' : 'Disembunyikan'}
             </strong>
           </span>
           <span aria-hidden="true" className="text-slate-300">·</span>

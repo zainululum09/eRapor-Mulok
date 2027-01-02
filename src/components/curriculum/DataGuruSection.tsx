@@ -109,10 +109,7 @@ export const DataGuruSection: React.FC<{ onNotify: (m: string, e?: boolean) => v
     setModalOpen(true);
   };
 
-  const openEditModal = () => {
-    if (selectedIds.length !== 1) return;
-    const u = users.find((item) => item._id === selectedIds[0]);
-    if (!u) return;
+  const openEditModal = (u: UserRecord) => {
     setEditingId(u._id);
     setNamaGuru(u.nama_lengkap || '');
     setGelarGuru(u.gelar || '');
@@ -190,7 +187,7 @@ export const DataGuruSection: React.FC<{ onNotify: (m: string, e?: boolean) => v
         <div className="px-5 py-4 border-b border-slate-200">
           <h2 className="text-base font-bold text-slate-900">Daftar Guru &amp; Gelar Sarjana</h2>
           <p className="text-xs text-slate-500 mt-0.5">
-            Gelar, NIP, dan NUPTK guru tampil pada pengesahan rapor. Centang tepat 1 baris lalu klik <strong>Edit</strong> untuk memperbarui data guru melalui modal.
+            Gelar, NIP, dan NUPTK guru tampil pada pengesahan rapor. Klik tombol <strong>Edit</strong> pada baris guru untuk memperbarui data.
           </p>
         </div>
 
@@ -204,16 +201,6 @@ export const DataGuruSection: React.FC<{ onNotify: (m: string, e?: boolean) => v
             >
               <UserPlus className="w-3.5 h-3.5" />
               Tambah Guru
-            </button>
-            <button
-              type="button"
-              disabled={selectedIds.length !== 1}
-              onClick={openEditModal}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#059669] hover:bg-[#047857] disabled:bg-slate-200 disabled:text-slate-400 text-white text-xs font-semibold rounded-lg whitespace-nowrap"
-              title="Centang tepat 1 guru untuk mengedit"
-            >
-              <Edit3 className="w-3.5 h-3.5" />
-              Edit
             </button>
             <button
               type="button"
@@ -241,10 +228,10 @@ export const DataGuruSection: React.FC<{ onNotify: (m: string, e?: boolean) => v
           />
         </div>
 
-        <div className="overflow-x-auto">
+        <div className="data-table-shell table-scroll">
           <table className="w-full text-sm">
             <thead>
-              <tr className="bg-gradient-to-r from-[#0c4a36] to-[#065f46] text-white text-xs font-semibold text-left">
+              <tr className="bg-gradient-to-r from-[#0c4a36] to-[#065f46] text-white text-xs font-semibold">
                 <th className="px-3 py-3 w-11 text-center">
                   <input
                     type="checkbox"
@@ -254,17 +241,18 @@ export const DataGuruSection: React.FC<{ onNotify: (m: string, e?: boolean) => v
                     className="rounded border-white/60 bg-white/90 text-[#0c4a36]"
                   />
                 </th>
-                <th className="px-4 py-3">Nama Lengkap</th>
-                <th className="px-4 py-3">Username</th>
-                <th className="px-4 py-3 w-44">NIP</th>
-                <th className="px-4 py-3 w-44">NUPTK</th>
-                <th className="px-4 py-3 w-44">Gelar Sarjana</th>
+                <th className="px-4 py-3 text-center">Nama Lengkap</th>
+                <th className="px-4 py-3 text-center">Username</th>
+                <th className="px-4 py-3 w-44 text-center">NIP</th>
+                <th className="px-4 py-3 w-44 text-center">NUPTK</th>
+                <th className="px-4 py-3 w-36 text-center">Gelar Sarjana</th>
+                <th className="px-3 py-3 w-24 text-center">Aksi</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200/80">
               {pagedTeachers.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-4 py-8 text-center text-slate-500">
+                  <td colSpan={7} className="px-4 py-8 text-center text-slate-500">
                     Tidak ada data guru aktif yang sesuai.
                   </td>
                 </tr>
@@ -297,6 +285,16 @@ export const DataGuruSection: React.FC<{ onNotify: (m: string, e?: boolean) => v
                       <td className="px-4 py-2.5 font-mono-tabular text-xs text-slate-700">{u.nip || '-'}</td>
                       <td className="px-4 py-2.5 font-mono-tabular text-xs text-slate-700">{u.nuptk || '-'}</td>
                       <td className="px-4 py-2.5 text-xs text-slate-700">{u.gelar || '-'}</td>
+                      <td className="px-3 py-2 text-center">
+                        <button
+                          type="button"
+                          onClick={() => openEditModal(u)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-[#059669] hover:bg-[#047857] text-white text-xs font-semibold rounded-md whitespace-nowrap transition-colors"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                          Edit
+                        </button>
+                      </td>
                     </tr>
                   );
                 })

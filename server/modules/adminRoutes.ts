@@ -69,6 +69,12 @@ export function registerAdminRoutes(router: Router): void {
       if (typeof obj.pdf_show_submapel !== 'boolean') {
         obj.pdf_show_submapel = true;
       }
+      if (typeof obj.pdf_show_submapel_sts !== 'boolean') {
+        obj.pdf_show_submapel_sts = obj.pdf_show_submapel;
+      }
+      if (typeof obj.pdf_show_submapel_mulok !== 'boolean') {
+        obj.pdf_show_submapel_mulok = obj.pdf_show_submapel;
+      }
       if (!['A4', 'F4', 'Letter', 'Legal'].includes(String(obj.pdf_paper_size))) {
         obj.pdf_paper_size = 'A4';
       }
@@ -270,6 +276,18 @@ export function registerAdminRoutes(router: Router): void {
           }
           if (typeof body.pdf_show_submapel === 'boolean') {
             settings.pdf_show_submapel = body.pdf_show_submapel;
+            if (typeof body.pdf_show_submapel_sts !== 'boolean') {
+              settings.pdf_show_submapel_sts = body.pdf_show_submapel;
+            }
+            if (typeof body.pdf_show_submapel_mulok !== 'boolean') {
+              settings.pdf_show_submapel_mulok = body.pdf_show_submapel;
+            }
+          }
+          if (typeof body.pdf_show_submapel_sts === 'boolean') {
+            settings.pdf_show_submapel_sts = body.pdf_show_submapel_sts;
+          }
+          if (typeof body.pdf_show_submapel_mulok === 'boolean') {
+            settings.pdf_show_submapel_mulok = body.pdf_show_submapel_mulok;
           }
           if (
             typeof body.pdf_paper_size === 'string' &&

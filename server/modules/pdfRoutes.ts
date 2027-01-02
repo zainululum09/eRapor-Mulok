@@ -30,20 +30,30 @@ export function registerPdfRoutes(router: Router): void {
         res.status(403).json({ error: 'Anda tidak memiliki izin mencetak rapor untuk kelas ini.' });
         return;
       }
-      const { html, filename, resolvedPaper, resolvedMargins, resolvedShowSubmapel, resolvedKepsekPos } =
-        await buildReportHtml({
-          periodId: period_id,
-          classId: kelas_id,
-          studentId: student_id || undefined,
-          templateType: template_type,
-          forPreview: true,
-        });
+      const {
+        html,
+        filename,
+        resolvedPaper,
+        resolvedMargins,
+        resolvedShowSubmapel,
+        resolvedShowSubmapelSts,
+        resolvedShowSubmapelMulok,
+        resolvedKepsekPos,
+      } = await buildReportHtml({
+        periodId: period_id,
+        classId: kelas_id,
+        studentId: student_id || undefined,
+        templateType: template_type,
+        forPreview: true,
+      });
       res.json({
         html,
         filename,
         paper: resolvedPaper,
         margins: resolvedMargins,
         showSubmapel: resolvedShowSubmapel,
+        showSubmapelSts: resolvedShowSubmapelSts,
+        showSubmapelMulok: resolvedShowSubmapelMulok,
         kepsekTtdPosition: resolvedKepsekPos,
       });
     } catch (err) {

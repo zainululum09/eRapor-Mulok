@@ -118,10 +118,7 @@ export const MataPelajaranSection: React.FC<{ onNotify: (m: string, e?: boolean)
     setModalOpen(true);
   };
 
-  const openEditModal = () => {
-    if (selectedIds.length !== 1) return;
-    const s = subjects.find((item) => item._id === selectedIds[0]);
-    if (!s) return;
+  const openEditModal = (s: SubjectRecord) => {
     setEditingSubjId(s._id);
     setNamaMapel(s.nama_mapel);
     setKodeMapel(s.kode_mapel || '');
@@ -220,7 +217,7 @@ export const MataPelajaranSection: React.FC<{ onNotify: (m: string, e?: boolean)
         <div className="px-5 py-4 border-b border-slate-200">
           <h2 className="text-base font-bold text-slate-900">Daftar Mata Pelajaran Aktif</h2>
           <p className="text-xs text-slate-500 mt-0.5">
-            Kelola mata pelajaran reguler, Muatan Lokal (Mulok), serta sub-mapel menggunakan modal. Centang 1 baris untuk mengedit.
+            Kelola mata pelajaran reguler, Muatan Lokal (Mulok), serta sub-mapel menggunakan modal. Klik tombol <strong>Edit</strong> pada baris mapel untuk mengubah data.
           </p>
         </div>
 
@@ -234,16 +231,6 @@ export const MataPelajaranSection: React.FC<{ onNotify: (m: string, e?: boolean)
             >
               <Plus className="w-3.5 h-3.5" />
               Tambah Mata Pelajaran
-            </button>
-            <button
-              type="button"
-              disabled={selectedIds.length !== 1}
-              onClick={openEditModal}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#059669] hover:bg-[#047857] disabled:bg-slate-200 disabled:text-slate-400 text-white text-xs font-semibold rounded-lg whitespace-nowrap"
-              title="Centang tepat 1 mata pelajaran untuk mengedit"
-            >
-              <Edit3 className="w-3.5 h-3.5" />
-              Edit
             </button>
             <button
               type="button"
@@ -271,10 +258,10 @@ export const MataPelajaranSection: React.FC<{ onNotify: (m: string, e?: boolean)
           />
         </div>
 
-        <div className="overflow-x-auto">
+        <div className="data-table-shell table-scroll">
           <table className="w-full text-sm">
             <thead>
-              <tr className="bg-gradient-to-r from-[#0c4a36] to-[#065f46] text-white text-xs font-semibold text-left">
+              <tr className="bg-gradient-to-r from-[#0c4a36] to-[#065f46] text-white text-xs font-semibold">
                 <th className="px-3 py-3 w-11 text-center">
                   <input
                     type="checkbox"
@@ -284,17 +271,18 @@ export const MataPelajaranSection: React.FC<{ onNotify: (m: string, e?: boolean)
                     className="rounded border-white/60 bg-white/90 text-[#0c4a36]"
                   />
                 </th>
-                <th className="px-4 py-3">Mata Pelajaran</th>
-                <th className="px-4 py-3 w-36">Kelompok</th>
-                <th className="px-4 py-3 w-28">Format</th>
-                <th className="px-4 py-3 w-24 text-center">KKM</th>
-                <th className="px-4 py-3">Sub-Mapel</th>
+                <th className="px-4 py-3 text-center">Mata Pelajaran</th>
+                <th className="px-4 py-3 w-36 text-center">Kelompok</th>
+                <th className="px-4 py-3 w-24 text-center">Format</th>
+                <th className="px-4 py-3 w-20 text-center">KKM</th>
+                <th className="px-4 py-3 text-center">Sub-Mapel</th>
+                <th className="px-3 py-3 w-24 text-center">Aksi</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200/80">
               {pagedSubjects.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-4 py-8 text-center text-slate-500">
+                  <td colSpan={7} className="px-4 py-8 text-center text-slate-500">
                     Tidak ada mata pelajaran yang sesuai.
                   </td>
                 </tr>
@@ -358,6 +346,16 @@ export const MataPelajaranSection: React.FC<{ onNotify: (m: string, e?: boolean)
                             </>
                           );
                         })()}
+                      </td>
+                      <td className="px-3 py-2 text-center">
+                        <button
+                          type="button"
+                          onClick={() => openEditModal(s)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-[#059669] hover:bg-[#047857] text-white text-xs font-semibold rounded-md whitespace-nowrap transition-colors"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                          Edit
+                        </button>
                       </td>
                     </tr>
                   );

@@ -300,7 +300,12 @@ export default function App() {
       !isKoordinatorEkskul
     ) {
       setActivePage(isPembinaEkskul ? 'ekskul-nilai' : 'beranda');
-    } else if (isAsasActive && activePage === 'ekskul-nilai' && !isKoordinatorEkskul && !isPembinaEkskul) {
+    } else if (
+      isAsasActive &&
+      (activePage === 'ekskul-peserta' || activePage === 'ekskul-nilai') &&
+      !isKoordinatorEkskul &&
+      !isPembinaEkskul
+    ) {
       setActivePage('beranda');
     } else if (isAsasActive && activePage === 'nilai-sts') {
       setActivePage('beranda');
@@ -385,8 +390,15 @@ export default function App() {
       { id: 'ekskul-daftar', label: 'Daftar Ekskul', section: 'Ekstrakurikuler', icon: Award, visible: isKoordinatorEkskul },
       { id: 'ekskul-deskripsi', label: 'Deskripsi Nilai Ekskul', section: 'Ekstrakurikuler', icon: Sparkles, visible: isKoordinatorEkskul },
       {
+        id: 'ekskul-peserta',
+        label: 'Peserta Ekskul',
+        section: 'Ekstrakurikuler',
+        icon: Users,
+        visible: isKoordinatorEkskul || isPembinaEkskul,
+      },
+      {
         id: 'ekskul-nilai',
-        label: 'Peserta & Nilai Ekskul',
+        label: 'Input Nilai Ekskul',
         section: 'Ekstrakurikuler',
         icon: ListChecks,
         visible: isKoordinatorEkskul || isPembinaEkskul,
@@ -399,7 +411,7 @@ export default function App() {
       { id: 'mapel', label: 'Mata Pelajaran', section: 'Data Induk & Akademik', icon: BookOpen, visible: isKurikulum },
       { id: 'pembelajaran', label: 'Data Pembelajaran', section: 'Data Induk & Akademik', icon: ClipboardCheck, visible: isKurikulum },
       { id: 'mapping', label: 'Data Mapping Rapor', section: 'Data Induk & Akademik', icon: Layers, visible: isKurikulum },
-      { id: 'predikat-kolom', label: 'Predikat & Kolom Rapor', section: 'Data Induk & Akademik', icon: SlidersHorizontal, visible: isKurikulum },
+      { id: 'predikat-kolom', label: 'Predikat & Daftar Nilai', section: 'Data Induk & Akademik', icon: SlidersHorizontal, visible: isKurikulum },
       { id: 'tanggal', label: 'Tanggal Rapor', section: 'Data Induk & Akademik', icon: Calendar, visible: isKurikulum },
       { id: 'pengaturan-cetak', label: 'Pengaturan Cetak', section: 'Data Induk & Akademik', icon: Printer, visible: isKurikulum },
 
@@ -508,6 +520,7 @@ export default function App() {
       case 'ekskul-dashboard':
       case 'ekskul-daftar':
       case 'ekskul-deskripsi':
+      case 'ekskul-peserta':
       case 'ekskul-nilai':
         return (
           <EkskulPages
@@ -517,6 +530,7 @@ export default function App() {
                 | 'ekskul-dashboard'
                 | 'ekskul-daftar'
                 | 'ekskul-deskripsi'
+                | 'ekskul-peserta'
                 | 'ekskul-nilai'
             }
             onNotify={notify}
@@ -579,6 +593,7 @@ export default function App() {
     'ekskul-dashboard',
     'ekskul-daftar',
     'ekskul-deskripsi',
+    'ekskul-peserta',
     'ekskul-nilai',
     'guru',
     'siswa',
@@ -776,7 +791,7 @@ export default function App() {
 
       {/* Main Content */}
       <div className="flex-1 min-w-0 flex flex-col">
-        <header className="bg-white border-b-2 border-[#0c4a36]/15 px-4 sm:px-6 py-3.5 flex items-center justify-between gap-4 sticky top-0 z-30 shadow-2xs">
+        <header className="bg-white border-b-2 border-[#0c4a36]/15 px-3 sm:px-4 lg:px-5 py-3 flex items-center justify-between gap-4 sticky top-0 z-30 shadow-2xs">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
@@ -814,7 +829,7 @@ export default function App() {
           </div>
         </header>
 
-        <main className={`flex-1 p-4 sm:p-6 w-full mx-auto transition-[max-width] duration-200 ${sidebarOpen ? 'max-w-[1440px]' : 'max-w-full'}`}>
+        <main className="flex-1 p-3 sm:p-4 lg:px-4 w-full max-w-full mx-auto">
           <ErrorBoundary key={activePage}>
             <Routes>
               {ROUTE_IDS.map((id) => (

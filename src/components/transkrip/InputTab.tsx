@@ -55,6 +55,14 @@ export const InputTab: React.FC<{ c: TranskripController }> = ({ c }) => {
   const slots = inputGrid?.slots?.length === 6 ? inputGrid.slots : SLOT_HEADERS_FALLBACK;
   const subjects = inputGrid?.subjects || [];
 
+  const outOfRangeCount = Object.values(inputDrafts).reduce((acc, raw) => {
+    const trimmed = String(raw ?? '').trim();
+    if (!trimmed) return acc;
+    const num = Number(trimmed.replace(',', '.'));
+    if (!Number.isFinite(num)) return acc;
+    return num < 10 || num > 100 ? acc + 1 : acc;
+  }, 0);
+
   const handleCellKeyDown = (
     e: React.KeyboardEvent<HTMLInputElement>,
     rowIdx: number,
@@ -110,22 +118,11 @@ export const InputTab: React.FC<{ c: TranskripController }> = ({ c }) => {
               Setiap mata pelajaran memiliki 6 kolom semester (S1–S6: Kelas 7 Ganjil s.d. Kelas 9 Genap). Kolom No, Nama, dan Kelas terkunci (freeze); geser kanan untuk mengisi mata pelajaran lain.
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {inputDirtyKeys.size > 0 && (
-              <span className="px-2.5 py-1 text-xs font-semibold rounded-lg bg-amber-100 border border-amber-300 text-amber-900">
-                {inputDirtyKeys.size} sel diubah
-              </span>
-            )}
-            <button
-              type="button"
-              disabled={savingInputGrid || inputDirtyKeys.size === 0 || !canEditData}
-              onClick={handleSaveInputGrades}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-[#0c4a36] text-white hover:bg-[#083828] disabled:opacity-50"
-            >
-              <Save className="w-3.5 h-3.5" />
-              {savingInputGrid ? 'Menyimpan...' : 'Simpan Semua Nilai'}
-            </button>
-          </div>
+          {inputDirtyKeys.size > 0 && (
+            <span className="px-2.5 py-1 text-xs font-semibold rounded-lg bg-amber-100 border border-amber-300 text-amber-900 shrink-0 self-start">
+              {inputDirtyKeys.size} sel diubah
+            </span>
+          )}
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
@@ -261,7 +258,16 @@ export const InputTab: React.FC<{ c: TranskripController }> = ({ c }) => {
           </div>
         )}
 
-        <div className="overflow-auto max-h-[68vh]">
+        {outOfRangeCount > 0 && (
+          <div className="mx-4 mt-3 px-3.5 py-2 rounded-lg bg-rose-50 border border-rose-300 text-xs text-rose-800 flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 shrink-0" />
+            <span>
+              Peringatan: ditemukan <strong>{outOfRangeCount}</strong> sel nilai di bawah <strong>10</strong> atau di atas <strong>100</strong> (ditandai warna merah).
+            </span>
+          </div>
+        )}
+
+        <div className="mx-4 my-3 border border-slate-300 rounded-lg overflow-auto max-h-[64vh] table-scroll">
           <table className="w-max min-w-full text-xs border-separate border-spacing-0">
             <thead>
               {/* Row 1: Frozen Columns + Grouped Subject Headers */}
@@ -402,29 +408,39 @@ export const InputTab: React.FC<{ c: TranskripController }> = ({ c }) => {
                             ? `${subj.nama_mapel} · ${sl.fullLabel} (${savedMeta.tahun_ajaran}) — Sumber: ${srcText}`
                             : `${subj.nama_mapel} · ${sl.fullLabel}${sl.defaultTa ? ` (${sl.defaultTa})` : ''} — Belum diisi`;
 
+                          const cellVal = inputDrafts[key] ?? '';
+                          const parsedCell = cellVal.trim() ? Number(cellVal.replace(',', '.')) : NaN;
+                          const isOutOfRange = Number.isFinite(parsedCell) && (parsedCell < 10 || parsedCell > 100);
+
                           return (
                             <td
                               key={key}
                               className={`p-0.5 border-b border-slate-200 text-center ${
                                 slotIdx === 5 ? 'border-r-2 border-slate-300' : 'border-r border-slate-100'
-                              } ${isDirty ? 'bg-amber-100/70' : rowBgOpaque}`}
+                              } ${isOutOfRange ? 'bg-rose-100/80' : isDirty ? 'bg-amber-100/70' : rowBgOpaque}`}
                             >
                               <input
                                 type="text"
                                 inputMode="decimal"
                                 data-grid-pos={`${rowIdx}-${subjIdx}-${slotIdx}`}
-                                value={inputDrafts[key] ?? ''}
+                                value={cellVal}
                                 onChange={(e) => handleInputCellChange(st._id, subj._id, sl.slot, e.target.value)}
                                 onKeyDown={(e) => handleCellKeyDown(e, rowIdx, subjIdx, slotIdx)}
-                                title={title}
+                                title={
+                                  isOutOfRange
+                                    ? `${title} — PERINGATAN: Nilai di luar rentang 10–100!`
+                                    : title
+                                }
                                 placeholder="-"
                                 disabled={!canEditData}
-                                className={`w-[44px] h-[28px] px-1 text-center text-[11px] font-mono-tabular rounded border focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:z-10 relative ${
-                                  isDirty
-                                    ? 'border-amber-500 bg-amber-50 font-bold text-amber-950'
+                                className={`w-[44px] h-[28px] px-1 text-center text-[11px] font-mono-tabular rounded border focus:outline-none focus:ring-2 focus:z-10 relative ${
+                                  isOutOfRange
+                                    ? 'border-rose-500 bg-rose-50 font-bold text-rose-900 focus:ring-rose-400'
+                                    : isDirty
+                                    ? 'border-amber-500 bg-amber-50 font-bold text-amber-950 focus:ring-emerald-500'
                                     : savedMeta
-                                    ? 'border-emerald-200 bg-white text-slate-900 font-medium'
-                                    : 'border-slate-200/90 bg-slate-50/70 text-slate-700'
+                                    ? 'border-emerald-200 bg-white text-slate-900 font-medium focus:ring-emerald-500'
+                                    : 'border-slate-200/90 bg-slate-50/70 text-slate-700 focus:ring-emerald-500'
                                 }`}
                               />
                             </td>
@@ -451,16 +467,42 @@ export const InputTab: React.FC<{ c: TranskripController }> = ({ c }) => {
         </div>
 
         {inputGrid && inputFilteredStudents.length > 0 && (
-          <TablePagination
-            currentPage={inputSafePage}
-            totalItems={inputFilteredStudents.length}
-            pageSize={inputPageSize}
-            onPageChange={setInputPage}
-            onPageSizeChange={(sz) => {
-              setInputPageSize(sz);
-              setInputPage(1);
-            }}
-          />
+          <>
+            <TablePagination
+              currentPage={inputSafePage}
+              totalItems={inputFilteredStudents.length}
+              pageSize={inputPageSize}
+              onPageChange={setInputPage}
+              onPageSizeChange={(sz) => {
+                setInputPageSize(sz);
+                setInputPage(1);
+              }}
+            />
+            <div className="px-5 py-3.5 border-t border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-3">
+              <div className="text-xs text-slate-600 flex flex-wrap items-center gap-2">
+                <span>
+                  {inputDirtyKeys.size > 0
+                    ? `${inputDirtyKeys.size} sel siap disimpan.`
+                    : 'Belum ada perubahan pada grid.'}
+                </span>
+                {outOfRangeCount > 0 && (
+                  <span className="inline-flex items-center gap-1 text-rose-700 font-semibold">
+                    <AlertTriangle className="w-3.5 h-3.5" />
+                    {outOfRangeCount} nilai di luar 10–100
+                  </span>
+                )}
+              </div>
+              <button
+                type="button"
+                disabled={savingInputGrid || inputDirtyKeys.size === 0 || !canEditData}
+                onClick={handleSaveInputGrades}
+                className="inline-flex items-center gap-1.5 px-5 py-2.5 text-xs font-semibold rounded-lg bg-[#0c4a36] text-white hover:bg-[#083828] disabled:opacity-50"
+              >
+                <Save className="w-4 h-4" />
+                {savingInputGrid ? 'Menyimpan...' : 'Simpan Semua Nilai'}
+              </button>
+            </div>
+          </>
         )}
       </div>
     </div>

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Download, Edit3, Plus, Save, Sparkles, Trash2, Upload, X } from 'lucide-react';
+import { Download, Save, Upload } from 'lucide-react';
 import { apiRequest, downloadWithAuth, isUnauthorizedError, uploadWithAuth } from '../../api';
 import {
   AuthUser,
@@ -13,9 +13,8 @@ import {
 import { ekskulPredicateLabelClient, hasRoleClient } from '../../utils/terbilang';
 import { TablePagination } from '../TablePagination';
 
-/* 5. INPUT PESERTA & NILAI EKSKUL OLEH PEMBINA / KOORDINATOR (PERIODE AKTIF READ-ONLY) */
+/* 5. INPUT NILAI EKSKUL (HANYA PESERTA TERDAFTAR) */
 interface EkskulGradeRow {
-  ikut: boolean;
   nilai: 'A' | 'B' | 'C' | 'D';
   keterangan: string;
 }
@@ -51,20 +50,21 @@ export const EkskulNilaiSection: React.FC<{ user: AuthUser; onNotify: (m: string
       apiRequest<EkskulMaster[]>(ekskulEndpoint),
       apiRequest<ClassRecord[]>('/api/classes'),
       apiRequest<SchoolSetting>('/api/settings'),
-    ]).then(([pList, eList, cList, s]) => {
-      const active = pList.find((p) => p.is_active) || pList[0] || null;
-      setActivePeriod(active);
-      setEkskulList(eList);
-      setClasses(cList);
-      setInputMode(s.ekskul_input_by || 'walikelas');
-      if (eList.length > 0) setSelectedEkskulId(eList[0]._id);
-      if (cList.length > 0) setSelectedClassId(cList[0]._id);
-    }).catch((err) => {
-      if (!isUnauthorizedError(err)) {
-        onNotify(err instanceof Error ? err.message : 'Gagal memuat data nilai ekstrakurikuler.', true);
-      }
-    });
-  }, [isCoordinator]);
+    ])
+      .then(([pList, eList, cList, s]) => {
+        const active = pList.find((p) => p.is_active) || pList[0] || null;
+        setActivePeriod(active);
+        setEkskulList(eList);
+        setClasses(cList);
+        setInputMode(s.ekskul_input_by || 'walikelas');
+        if (eList.length > 0) setSelectedEkskulId(eList[0]._id);
+      })
+      .catch((err) => {
+        if (!isUnauthorizedError(err)) {
+          onNotify(err instanceof Error ? err.message : 'Gagal memuat data nilai ekstrakurikuler.', true);
+        }
+      });
+  }, [isCoordinator, onNotify]);
 
   const selectedEkskul = useMemo(
     () => ekskulList.find((e) => e._id === selectedEkskulId) || null,
@@ -75,7 +75,7 @@ export const EkskulNilaiSection: React.FC<{ user: AuthUser; onNotify: (m: string
     if (!selectedPeriodId || !selectedEkskul) return;
     setLoading(true);
     apiRequest<{ students: StudentRecord[]; entries: ExtracurricularRecord[] }>(
-      `/api/ekskul/grades?period_id=${encodeURIComponent(selectedPeriodId)}&nama_ekskul=${encodeURIComponent(
+      `/api/ekskul/grades?only_participants=true&period_id=${encodeURIComponent(selectedPeriodId)}&nama_ekskul=${encodeURIComponent(
         selectedEkskul.nama_ekskul
       )}${selectedClassId ? `&kelas_id=${encodeURIComponent(selectedClassId)}` : ''}`
     )
@@ -90,17 +90,10 @@ export const EkskulNilaiSection: React.FC<{ user: AuthUser; onNotify: (m: string
             | 'B'
             | 'C'
             | 'D';
-          nextRows[st._id] = existing
-            ? {
-                ikut: true,
-                nilai: pred,
-                keterangan: existing.keterangan?.trim() || ekskulPredicateLabelClient(pred),
-              }
-            : {
-                ikut: false,
-                nilai: 'B',
-                keterangan: ekskulPredicateLabelClient('B'),
-              };
+          nextRows[st._id] = {
+            nilai: pred,
+            keterangan: existing?.keterangan?.trim() || ekskulPredicateLabelClient(pred),
+          };
         }
         setRows(nextRows);
       })
@@ -112,18 +105,13 @@ export const EkskulNilaiSection: React.FC<{ user: AuthUser; onNotify: (m: string
   }, [selectedPeriodId, selectedEkskul, selectedClassId]);
 
   const handleGradeChange = (studentId: string, nextNilai: 'A' | 'B' | 'C' | 'D') => {
-    setRows((prev) => {
-      const cur = prev[studentId] || { ikut: true, nilai: 'B', keterangan: '' };
-      return {
-        ...prev,
-        [studentId]: {
-          ...cur,
-          ikut: true,
-          nilai: nextNilai,
-          keterangan: ekskulPredicateLabelClient(nextNilai),
-        },
-      };
-    });
+    setRows((prev) => ({
+      ...prev,
+      [studentId]: {
+        nilai: nextNilai,
+        keterangan: ekskulPredicateLabelClient(nextNilai),
+      },
+    }));
   };
 
   const totalPages = Math.max(1, Math.ceil(students.length / pageSize));
@@ -134,14 +122,14 @@ export const EkskulNilaiSection: React.FC<{ user: AuthUser; onNotify: (m: string
   );
 
   const handleSave = async () => {
-    if (!selectedPeriodId || !selectedEkskul) return;
+    if (!selectedPeriodId || !selectedEkskul || students.length === 0) return;
     setSaving(true);
     try {
       const items = students.map((st) => {
-        const r = rows[st._id] || { ikut: false, nilai: 'B', keterangan: '' };
+        const r = rows[st._id] || { nilai: 'B', keterangan: '' };
         return {
           student_id: st._id,
-          ikut: r.ikut,
+          ikut: true,
           nilai: r.nilai,
           keterangan: r.keterangan,
         };
@@ -172,7 +160,7 @@ export const EkskulNilaiSection: React.FC<{ user: AuthUser; onNotify: (m: string
         )}${selectedClassId ? `&kelas_id=${encodeURIComponent(selectedClassId)}` : ''}`,
         `Template_Ekskul_${safeName}.xlsx`
       );
-      onNotify(`Template Excel ekskul ${selectedEkskul.nama_ekskul} (1 sheet) berhasil diunduh.`);
+      onNotify(`Template Excel ekskul ${selectedEkskul.nama_ekskul} berhasil diunduh.`);
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Gagal mengunduh template Excel ekskul.', true);
     }
@@ -200,16 +188,16 @@ export const EkskulNilaiSection: React.FC<{ user: AuthUser; onNotify: (m: string
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       {inputMode === 'walikelas' && (
         <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 text-xs text-amber-800">
           {isCoordinator ? (
             <>
-              Saat ini mode penilai aktif diatur ke <strong>Wali Kelas</strong>. Anda tetap dapat menyiapkan data peserta &amp; nilai ekskul di sini, atau ubah penilai menjadi <strong>Pembina / Koordinator Ekskul</strong> melalui menu Dashboard Ekskul.
+              Saat ini mode penilai aktif diatur ke <strong>Wali Kelas</strong>. Anda tetap dapat menyiapkan nilai ekskul di sini, atau ubah penilai menjadi <strong>Pembina / Koordinator Ekskul</strong> melalui menu Dashboard Ekskul.
             </>
           ) : (
             <>
-              Saat ini mode penilai aktif diatur ke <strong>Wali Kelas</strong>. Anda tetap dapat mendata murid peserta dan nilai untuk ekstrakurikuler yang Anda bina di sini. Hubungi Koordinator Ekskul bila mode penilai perlu diubah.
+              Saat ini mode penilai aktif diatur ke <strong>Wali Kelas</strong>. Anda tetap dapat menginput nilai untuk peserta ekstrakurikuler yang Anda bina di sini.
             </>
           )}
         </div>
@@ -223,11 +211,11 @@ export const EkskulNilaiSection: React.FC<{ user: AuthUser; onNotify: (m: string
         </div>
       )}
 
-      <div className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+      <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 flex flex-col lg:flex-row lg:items-end justify-between gap-4">
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 flex-1">
           <div>
             <label className="block text-xs font-medium text-slate-600 mb-1">Periode Rapor (Aktif)</label>
-            <div className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-slate-50 text-slate-800 font-medium">
+            <div className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-slate-50 text-slate-800 font-medium truncate">
               {activePeriod
                 ? `${activePeriod.tahun_ajaran} · ${activePeriod.semester} (${activePeriod.type})`
                 : 'Memuat...'}
@@ -248,7 +236,7 @@ export const EkskulNilaiSection: React.FC<{ user: AuthUser; onNotify: (m: string
             </select>
           </div>
           <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">Kelas / Rombel</label>
+            <label className="block text-xs font-medium text-slate-600 mb-1">Filter Kelas</label>
             <select
               value={selectedClassId}
               onChange={(e) => setSelectedClassId(e.target.value)}
@@ -267,7 +255,7 @@ export const EkskulNilaiSection: React.FC<{ user: AuthUser; onNotify: (m: string
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
             type="button"
-            disabled={!selectedEkskul || students.length === 0}
+            disabled={!selectedEkskul}
             onClick={handleDownloadTemplate}
             className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 text-white text-xs font-semibold rounded-lg whitespace-nowrap"
           >
@@ -276,7 +264,7 @@ export const EkskulNilaiSection: React.FC<{ user: AuthUser; onNotify: (m: string
           </button>
           <button
             type="button"
-            disabled={importingExcel || !selectedEkskul || students.length === 0}
+            disabled={importingExcel || !selectedEkskul}
             onClick={() => excelInputRef.current?.click()}
             className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 bg-teal-600 hover:bg-teal-700 disabled:bg-slate-300 text-white text-xs font-semibold rounded-lg whitespace-nowrap"
           >
@@ -290,68 +278,55 @@ export const EkskulNilaiSection: React.FC<{ user: AuthUser; onNotify: (m: string
             className="hidden"
             onChange={handleImportExcel}
           />
-          <button
-            type="button"
-            disabled={saving || students.length === 0}
-            onClick={handleSave}
-            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-[#0c4a36] hover:bg-[#065f46] disabled:bg-slate-300 text-white text-xs font-semibold rounded-lg whitespace-nowrap"
-          >
-            <Save className="w-4 h-4" />
-            {saving ? 'Menyimpan...' : 'Simpan Nilai Ekskul'}
-          </button>
         </div>
       </div>
 
       <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
         {loading ? (
-          <div className="p-8 text-center text-sm text-slate-500">Memuat daftar murid...</div>
+          <div className="p-8 text-center text-sm text-slate-500">Memuat peserta ekstrakurikuler...</div>
+        ) : students.length === 0 ? (
+          <div className="p-10 text-center text-sm text-slate-600 space-y-1">
+            <p className="font-semibold text-slate-800">
+              Belum ada peserta terdaftar untuk {selectedEkskul?.nama_ekskul || 'ekskul ini'}{selectedClassId ? ' pada kelas yang dipilih' : ''}.
+            </p>
+            <p className="text-xs text-slate-500">
+              Silakan tambahkan murid peserta terlebih dahulu melalui menu <strong>Peserta Ekskul</strong>.
+            </p>
+          </div>
         ) : (
-          <div className="overflow-x-auto">
+          <div className="data-table-shell table-scroll">
             <table className="w-full text-sm">
               <thead>
-                <tr className="bg-gradient-to-r from-[#0c4a36] to-[#065f46] text-white text-xs font-semibold text-left">
-                  <th className="px-4 py-3 w-16 text-center">Ikut</th>
-                  <th className="px-4 py-3 min-w-[200px]">Nama Murid</th>
-                  <th className="px-4 py-3 w-28">Predikat</th>
-                  <th className="px-4 py-3 min-w-[300px]">Keterangan Predikat (Otomatis)</th>
+                <tr className="bg-gradient-to-r from-[#0c4a36] to-[#065f46] text-white text-xs font-semibold">
+                  <th className="px-3 py-3 w-12 text-center">No</th>
+                  <th className="px-4 py-3 min-w-[200px] text-center">Nama Murid</th>
+                  <th className="px-4 py-3 w-28 text-center">Kelas</th>
+                  <th className="px-4 py-3 w-28 text-center">Predikat</th>
+                  <th className="px-4 py-3 min-w-[280px] text-center">Keterangan Predikat (Maks. 120 Karakter)</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200/80">
-                {pagedStudents.map((st) => {
+                {pagedStudents.map((st, idx) => {
+                  const rowNum = (safePage - 1) * pageSize + idx + 1;
                   const row = rows[st._id] || {
-                    ikut: false,
                     nilai: 'B',
                     keterangan: ekskulPredicateLabelClient('B'),
                   };
                   const kelasNama =
-                    typeof st.kelas_id === 'object' && st.kelas_id !== null ? st.kelas_id.nama_kelas : '';
+                    typeof st.kelas_id === 'object' && st.kelas_id !== null ? st.kelas_id.nama_kelas : '-';
                   return (
                     <tr key={st._id} className="odd:bg-white even:bg-slate-50/80 hover:bg-emerald-50/75 transition-colors">
-                      <td className="px-4 py-3 text-center">
-                        <input
-                          type="checkbox"
-                          checked={row.ikut}
-                          onChange={(e) =>
-                            setRows((prev) => ({
-                              ...prev,
-                              [st._id]: { ...row, ikut: e.target.checked },
-                            }))
-                          }
-                          className="rounded border-slate-300 text-[#0c4a36]"
-                        />
-                      </td>
-                      <td className="px-4 py-3">
-                        <div className="font-medium text-slate-900">{st.nama}</div>
-                        <div className="text-xs text-slate-500 font-mono-tabular">
-                          {kelasNama ? `${kelasNama} · ` : ''}NISN {st.nisn || '-'}
-                        </div>
-                      </td>
+                      <td className="px-3 py-2.5 text-center font-mono-tabular text-slate-500">{rowNum}</td>
                       <td className="px-4 py-2.5">
+                        <div className="font-medium text-slate-900">{st.nama}</div>
+                        <div className="text-xs text-slate-500 font-mono-tabular">NISN {st.nisn || '-'}</div>
+                      </td>
+                      <td className="px-4 py-2.5 text-center text-xs font-medium text-slate-700">{kelasNama}</td>
+                      <td className="px-4 py-2.5 text-center">
                         <select
-                          disabled={!row.ikut}
                           value={row.nilai}
                           onChange={(e) => handleGradeChange(st._id, e.target.value as 'A' | 'B' | 'C' | 'D')}
-                          className="w-24 px-2.5 py-1.5 text-sm border border-slate-300 rounded-md bg-white disabled:bg-slate-100"
+                          className="w-20 px-2.5 py-1.5 text-sm text-center font-semibold border border-slate-300 rounded-md bg-white"
                         >
                           <option value="A">A</option>
                           <option value="B">B</option>
@@ -364,7 +339,6 @@ export const EkskulNilaiSection: React.FC<{ user: AuthUser; onNotify: (m: string
                           <input
                             type="text"
                             maxLength={120}
-                            disabled={!row.ikut}
                             value={row.keterangan}
                             onChange={(e) =>
                               setRows((prev) => ({
@@ -373,7 +347,7 @@ export const EkskulNilaiSection: React.FC<{ user: AuthUser; onNotify: (m: string
                               }))
                             }
                             placeholder={ekskulPredicateLabelClient(row.nilai)}
-                            className="flex-1 px-3 py-1.5 text-xs border border-slate-300 rounded-md bg-white disabled:bg-slate-100"
+                            className="flex-1 px-3 py-1.5 text-xs border border-slate-300 rounded-md bg-white"
                           />
                           <span className="text-[11px] font-mono-tabular text-slate-500 w-12 text-right shrink-0">
                             {row.keterangan.length}/120
@@ -389,17 +363,33 @@ export const EkskulNilaiSection: React.FC<{ user: AuthUser; onNotify: (m: string
         )}
 
         {!loading && students.length > 0 && (
-          <TablePagination
-            totalItems={students.length}
-            currentPage={safePage}
-            pageSize={pageSize}
-            onPageChange={setCurrentPage}
-            onPageSizeChange={setPageSize}
-            itemLabel="murid"
-          />
+          <>
+            <TablePagination
+              totalItems={students.length}
+              currentPage={safePage}
+              pageSize={pageSize}
+              onPageChange={setCurrentPage}
+              onPageSizeChange={setPageSize}
+              itemLabel="peserta"
+            />
+            <div className="px-5 py-3.5 border-t border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-3">
+              <span className="text-xs text-slate-600">
+                Menampilkan <strong className="font-mono-tabular">{students.length}</strong> peserta terdaftar pada{' '}
+                <strong>{selectedEkskul?.nama_ekskul}</strong>.
+              </span>
+              <button
+                type="button"
+                disabled={saving || students.length === 0}
+                onClick={handleSave}
+                className="inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-[#0c4a36] hover:bg-[#065f46] disabled:bg-slate-300 text-white text-xs font-semibold rounded-lg whitespace-nowrap"
+              >
+                <Save className="w-4 h-4" />
+                {saving ? 'Menyimpan...' : 'Simpan Nilai Ekskul'}
+              </button>
+            </div>
+          </>
         )}
       </div>
     </div>
   );
 };
-

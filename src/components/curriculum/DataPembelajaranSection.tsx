@@ -332,14 +332,14 @@ export const DataPembelajaranSection: React.FC<{ onNotify: (m: string, e?: boole
           />
         </div>
 
-        <div className="overflow-x-auto">
+        <div className="data-table-shell table-scroll">
           <table className="w-full text-sm">
             <thead>
-              <tr className="bg-gradient-to-r from-[#0c4a36] to-[#065f46] text-white text-xs font-semibold text-left">
+              <tr className="bg-gradient-to-r from-[#0c4a36] to-[#065f46] text-white text-xs font-semibold">
                 <th className="px-3 py-3 w-12 text-center">No</th>
-                <th className="px-4 py-3 min-w-[220px]">Nama Guru</th>
-                <th className="px-4 py-3 w-40">NIP / NUPTK</th>
-                <th className="px-4 py-3">Mata Pelajaran &amp; Kelas yang Diampu</th>
+                <th className="px-4 py-3 min-w-[220px] text-center">Nama Guru</th>
+                <th className="px-4 py-3 w-40 text-center">NIP / NUPTK</th>
+                <th className="px-4 py-3 text-center">Mata Pelajaran &amp; Kelas yang Diampu</th>
                 <th className="px-4 py-3 w-36 text-center">Aksi</th>
               </tr>
             </thead>

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { FileText, Layers, Maximize2, PenTool, Printer, Save } from 'lucide-react';
+import { Columns3, FileText, Layers, Maximize2, PenTool, Printer, RotateCcw, Save } from 'lucide-react';
 import { apiRequest } from '../../api';
 import { SchoolSetting } from '../../types';
 import { hideLoading, reportError, showLoading } from '../../utils/notify';
@@ -19,7 +19,10 @@ export const PengaturanCetakSection: React.FC<{
 }> = ({ onNotify }) => {
   const [paperSize, setPaperSize] = useState<PaperSizeOption>('A4');
   const [margins, setMargins] = useState({ top: 8, right: 8, bottom: 8, left: 8 });
-  const [showSubmapel, setShowSubmapel] = useState(true);
+  const [showSubmapelSts, setShowSubmapelSts] = useState(true);
+  const [showSubmapelMulok, setShowSubmapelMulok] = useState(true);
+  const [colTerbilangPct, setColTerbilangPct] = useState<number>(31);
+  const [colCapaianPct, setColCapaianPct] = useState<number>(26);
   const [kepsekPos, setKepsekPos] = useState<KepsekPositionOption>('dibawah');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -38,7 +41,19 @@ export const PengaturanCetakSection: React.FC<{
           bottom: s.pdf_margin_bottom ?? 8,
           left: s.pdf_margin_left ?? 8,
         });
-        setShowSubmapel(s.pdf_show_submapel !== false);
+        const legacyShow = s.pdf_show_submapel !== false;
+        setShowSubmapelSts(
+          typeof s.pdf_show_submapel_sts === 'boolean' ? s.pdf_show_submapel_sts : legacyShow
+        );
+        setShowSubmapelMulok(
+          typeof s.pdf_show_submapel_mulok === 'boolean' ? s.pdf_show_submapel_mulok : legacyShow
+        );
+        if (typeof s.pdf_col_terbilang_pct === 'number') {
+          setColTerbilangPct(s.pdf_col_terbilang_pct);
+        }
+        if (typeof s.pdf_col_capaian_pct === 'number') {
+          setColCapaianPct(s.pdf_col_capaian_pct);
+        }
         setKepsekPos(s.pdf_kepsek_ttd_position === 'sejajar' ? 'sejajar' : 'dibawah');
       })
       .catch((err) => {
@@ -54,12 +69,31 @@ export const PengaturanCetakSection: React.FC<{
     };
   }, [onNotify]);
 
+  const colNoPct = 5;
+  const colNilaiPct = 11;
+  const safeTerbilang = Number.isFinite(colTerbilangPct) ? colTerbilangPct : 0;
+  const safeCapaian = Number.isFinite(colCapaianPct) ? colCapaianPct : 0;
+  const colMapelPct = 100 - colNoPct - colNilaiPct - safeTerbilang - safeCapaian;
+  const isColWidthValid =
+    safeTerbilang >= 10 &&
+    safeTerbilang <= 50 &&
+    safeCapaian >= 10 &&
+    safeCapaian <= 50 &&
+    colMapelPct >= 15;
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!isColWidthValid) {
+      onNotify(
+        'Pastikan lebar kolom Terbilang dan Capaian masing-masing 10%–50%, serta total keduanya maksimal 69% agar kolom Mata Pelajaran minimal 15%.',
+        true
+      );
+      return;
+    }
     setSaving(true);
     showLoading('Menyimpan pengaturan cetak seragam...');
     try {
-      await apiRequest('/api/settings', {
+      const updated = await apiRequest<SchoolSetting>('/api/settings', {
         method: 'PUT',
         body: JSON.stringify({
           pdf_paper_size: paperSize,
@@ -67,14 +101,21 @@ export const PengaturanCetakSection: React.FC<{
           pdf_margin_right: margins.right,
           pdf_margin_bottom: margins.bottom,
           pdf_margin_left: margins.left,
-          pdf_show_submapel: showSubmapel,
+          pdf_show_submapel_sts: showSubmapelSts,
+          pdf_show_submapel_mulok: showSubmapelMulok,
+          pdf_col_terbilang_pct: Math.round(safeTerbilang),
+          pdf_col_capaian_pct: Math.round(safeCapaian),
           pdf_kepsek_ttd_position: kepsekPos,
         }),
       });
+      if (typeof updated.pdf_col_terbilang_pct === 'number') setColTerbilangPct(updated.pdf_col_terbilang_pct);
+      if (typeof updated.pdf_col_capaian_pct === 'number') setColCapaianPct(updated.pdf_col_capaian_pct);
       onNotify(
-        `Pengaturan cetak disimpan (${paperSize}, Margin ${margins.top}/${margins.right}/${margins.bottom}/${margins.left} mm, Submapel: ${
-          showSubmapel ? 'Tampil' : 'Tersembunyi'
-        }, TTD Kepsek: ${kepsekPos === 'sejajar' ? 'Sejajar Wali Kelas' : 'Di Bawah'}).`
+        `Pengaturan cetak disimpan (${paperSize}, Margin ${margins.top}/${margins.right}/${margins.bottom}/${margins.left} mm, Kolom ${Math.round(safeTerbilang)}%/${Math.round(safeCapaian)}%, Submapel STS: ${
+          showSubmapelSts ? 'Tampil' : 'Tersembunyi'
+        }, Submapel Mulok: ${showSubmapelMulok ? 'Tampil' : 'Tersembunyi'}, TTD Kepsek: ${
+          kepsekPos === 'sejajar' ? 'Sejajar Wali Kelas' : 'Di Bawah'
+        }).`
       );
     } catch (err) {
       reportError('Gagal Menyimpan', err instanceof Error ? err.message : 'Gagal menyimpan pengaturan cetak.');
@@ -112,7 +153,7 @@ export const PengaturanCetakSection: React.FC<{
         </div>
         <button
           type="submit"
-          disabled={saving}
+          disabled={saving || !isColWidthValid}
           className="inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-[#0c4a36] hover:bg-[#065f46] disabled:bg-emerald-300 text-white text-sm font-semibold rounded-lg whitespace-nowrap shrink-0 transition-colors"
         >
           <Save className="w-4 h-4" />
@@ -201,37 +242,182 @@ export const PengaturanCetakSection: React.FC<{
         </div>
       </div>
 
-      {/* Toggle Submapel */}
+      {/* Toggle Submapel STS & Mulok */}
       <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
         <div className="flex items-center gap-2">
           <Layers className="w-4 h-4 text-[#0c4a36]" />
           <h3 className="text-sm font-bold text-slate-900">Tampilan Submapel pada Rapor</h3>
         </div>
-        <div className="flex items-start sm:items-center gap-4 p-4 rounded-lg border border-emerald-200/90 bg-emerald-50/50">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {/* Toggle STS */}
+          <div className="flex items-start sm:items-center gap-4 p-4 rounded-lg border border-emerald-200/90 bg-emerald-50/50">
+            <button
+              type="button"
+              id="toggle-show-submapel-sts"
+              role="switch"
+              aria-checked={showSubmapelSts}
+              onClick={() => setShowSubmapelSts((prev) => !prev)}
+              className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer mt-0.5 sm:mt-0 ${
+                showSubmapelSts ? 'bg-[#0c4a36]' : 'bg-slate-300'
+              }`}
+            >
+              <span
+                className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${
+                  showSubmapelSts ? 'translate-x-6' : 'translate-x-1'
+                }`}
+              />
+            </button>
+            <label htmlFor="toggle-show-submapel-sts" className="text-sm leading-snug cursor-pointer">
+              <div className="font-semibold text-slate-900">Submapel pada Rapor STS</div>
+              <div className="text-xs text-slate-600 mt-0.5">
+                {showSubmapelSts
+                  ? 'Aktif: submapel ditampilkan di bawah nama mapel utama pada rapor STS.'
+                  : 'Nonaktif: hanya mapel utama dan nilai akhirnya yang dicetak pada rapor STS.'}
+              </div>
+            </label>
+          </div>
+
+          {/* Toggle Mulok */}
+          <div className="flex items-start sm:items-center gap-4 p-4 rounded-lg border border-emerald-200/90 bg-emerald-50/50">
+            <button
+              type="button"
+              id="toggle-show-submapel-mulok"
+              role="switch"
+              aria-checked={showSubmapelMulok}
+              onClick={() => setShowSubmapelMulok((prev) => !prev)}
+              className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer mt-0.5 sm:mt-0 ${
+                showSubmapelMulok ? 'bg-[#0c4a36]' : 'bg-slate-300'
+              }`}
+            >
+              <span
+                className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${
+                  showSubmapelMulok ? 'translate-x-6' : 'translate-x-1'
+                }`}
+              />
+            </button>
+            <label htmlFor="toggle-show-submapel-mulok" className="text-sm leading-snug cursor-pointer">
+              <div className="font-semibold text-slate-900">Submapel pada Rapor Mulok</div>
+              <div className="text-xs text-slate-600 mt-0.5">
+                {showSubmapelMulok
+                  ? 'Aktif: submapel ditampilkan di bawah nama mapel utama pada rapor Mulok.'
+                  : 'Nonaktif: hanya mapel utama dan nilai akhirnya yang dicetak pada rapor Mulok.'}
+              </div>
+            </label>
+          </div>
+        </div>
+      </div>
+
+      {/* Pengaturan Lebar Kolom Tabel Rapor STS (%) */}
+      <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2">
+              <Columns3 className="w-4 h-4 text-[#0c4a36]" />
+              <h3 className="text-sm font-bold text-slate-900">Lebar Kolom Tabel Rapor STS (%)</h3>
+            </div>
+            <p className="text-xs text-slate-500 mt-1">
+              Atur lebar kolom <strong>Terbilang</strong> dan <strong>Capaian Kompetensi</strong> dalam persentase. Lebar kolom <strong>Mata Pelajaran</strong> otomatis menyesuaikan sisa lebar tabel agar total tepat 100%.
+            </p>
+          </div>
           <button
             type="button"
-            id="toggle-show-submapel-kurikulum"
-            role="switch"
-            aria-checked={showSubmapel}
-            onClick={() => setShowSubmapel((prev) => !prev)}
-            className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer mt-0.5 sm:mt-0 ${
-              showSubmapel ? 'bg-[#0c4a36]' : 'bg-slate-300'
-            }`}
+            onClick={() => {
+              setColTerbilangPct(31);
+              setColCapaianPct(26);
+            }}
+            className="inline-flex items-center gap-1.5 px-3 py-2 border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold rounded-lg whitespace-nowrap shrink-0"
           >
-            <span
-              className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${
-                showSubmapel ? 'translate-x-6' : 'translate-x-1'
-              }`}
-            />
+            <RotateCcw className="w-3.5 h-3.5" />
+            Default (31% / 26%)
           </button>
-          <label htmlFor="toggle-show-submapel-kurikulum" className="text-sm leading-snug cursor-pointer">
-            <div className="font-semibold text-slate-900">Buka Submapel pada Cetak Rapor (STS &amp; Mulok)</div>
-            <div className="text-xs text-slate-600 mt-0.5">
-              {showSubmapel
-                ? 'Aktif: submapel akan ikut dicantumkan di bawah nama mapel utama (cetak tebal) pada rapor STS maupun Mulok.'
-                : 'Nonaktif: hanya nama mapel utama (cetak tebal) beserta nilai akhirnya yang dicetak.'}
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+          <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200">
+            <label className="block text-xs font-medium text-slate-500 mb-1">Kolom No (Tetap)</label>
+            <div className="text-lg font-bold font-mono-tabular text-slate-700">{colNoPct}%</div>
+          </div>
+
+          <div className={`p-3.5 rounded-lg border ${colMapelPct >= 15 ? 'bg-emerald-50/60 border-emerald-200' : 'bg-rose-50 border-rose-200'}`}>
+            <label className="block text-xs font-medium text-slate-600 mb-1">Kolom Mata Pelajaran (Otomatis)</label>
+            <div className={`text-lg font-bold font-mono-tabular ${colMapelPct >= 15 ? 'text-emerald-800' : 'text-rose-700'}`}>
+              {colMapelPct}%
             </div>
-          </label>
+            <div className="text-[11px] text-slate-500 mt-0.5">Minimal 15%</div>
+          </div>
+
+          <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200">
+            <label className="block text-xs font-medium text-slate-500 mb-1">Kolom Nilai Akhir (Tetap)</label>
+            <div className="text-lg font-bold font-mono-tabular text-slate-700">{colNilaiPct}%</div>
+          </div>
+
+          <div className="p-3.5 rounded-lg bg-indigo-50/60 border border-indigo-200">
+            <label className="block text-xs font-semibold text-indigo-900 mb-1">Lebar Terbilang (%)</label>
+            <div className="flex items-center gap-1.5">
+              <input
+                type="number"
+                min={10}
+                max={50}
+                value={colTerbilangPct}
+                onChange={(e) => setColTerbilangPct(Number(e.target.value))}
+                className="w-full px-3 py-1.5 text-sm font-bold font-mono-tabular bg-white border border-indigo-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+              <span className="text-sm font-semibold text-indigo-800">%</span>
+            </div>
+            <div className="text-[11px] text-indigo-700 mt-1">Rentang 10% – 50%</div>
+          </div>
+
+          <div className="p-3.5 rounded-lg bg-teal-50/60 border border-teal-200">
+            <label className="block text-xs font-semibold text-teal-900 mb-1">Lebar Capaian Kompetensi (%)</label>
+            <div className="flex items-center gap-1.5">
+              <input
+                type="number"
+                min={10}
+                max={50}
+                value={colCapaianPct}
+                onChange={(e) => setColCapaianPct(Number(e.target.value))}
+                className="w-full px-3 py-1.5 text-sm font-bold font-mono-tabular bg-white border border-teal-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
+              />
+              <span className="text-sm font-semibold text-teal-800">%</span>
+            </div>
+            <div className="text-[11px] text-teal-700 mt-1">Rentang 10% – 50%</div>
+          </div>
+        </div>
+
+        {!isColWidthValid && (
+          <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700">
+            Lebar Terbilang dan Capaian Kompetensi harus berada antara 10%–50% dan total keduanya maksimal 69% agar kolom Mata Pelajaran tetap minimal 15%.
+          </div>
+        )}
+
+        <div>
+          <div className="text-xs font-semibold text-slate-700 mb-2">Pratinjau Proporsi Kolom Rapor STS (Total 100%)</div>
+          <div className="w-full border border-slate-300 rounded-lg overflow-hidden flex text-[11px] font-semibold text-center">
+            <div style={{ width: `${colNoPct}%` }} className="py-2 bg-slate-100 text-slate-700 border-r border-slate-300 truncate px-1">
+              No ({colNoPct}%)
+            </div>
+            <div
+              style={{ width: `${Math.max(5, colMapelPct)}%` }}
+              className="py-2 bg-emerald-100 text-emerald-900 border-r border-slate-300 truncate px-2"
+            >
+              Mata Pelajaran ({colMapelPct}%)
+            </div>
+            <div style={{ width: `${colNilaiPct}%` }} className="py-2 bg-slate-100 text-slate-700 border-r border-slate-300 truncate px-1">
+              Nilai ({colNilaiPct}%)
+            </div>
+            <div
+              style={{ width: `${Math.max(5, safeTerbilang)}%` }}
+              className="py-2 bg-indigo-100 text-indigo-900 border-r border-slate-300 truncate px-2"
+            >
+              Terbilang ({safeTerbilang}%)
+            </div>
+            <div
+              style={{ width: `${Math.max(5, safeCapaian)}%` }}
+              className="py-2 bg-teal-100 text-teal-900 truncate px-2"
+            >
+              Capaian ({safeCapaian}%)
+            </div>
+          </div>
         </div>
       </div>
 
@@ -350,7 +536,7 @@ export const PengaturanCetakSection: React.FC<{
       <div className="flex justify-end">
         <button
           type="submit"
-          disabled={saving}
+          disabled={saving || !isColWidthValid}
           className="inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-[#0c4a36] hover:bg-[#065f46] disabled:bg-emerald-300 text-white text-sm font-semibold rounded-lg whitespace-nowrap transition-colors"
         >
           <Save className="w-4 h-4" />

@@ -125,10 +125,7 @@ export const DataSiswaSection: React.FC<{ onNotify: (m: string, e?: boolean) => 
     setModalOpen(true);
   };
 
-  const openEditModal = () => {
-    if (selectedIds.length !== 1) return;
-    const st = students.find((s) => s._id === selectedIds[0]);
-    if (!st) return;
+  const openEditModal = (st: StudentRecord) => {
     setEditingId(st._id);
     setStNama(st.nama);
     setStNisn(st.nisn || '');
@@ -188,7 +185,7 @@ export const DataSiswaSection: React.FC<{ onNotify: (m: string, e?: boolean) => 
         <div className="px-5 py-4 border-b border-slate-200">
           <h2 className="text-base font-bold text-slate-900">Data Murid</h2>
           <p className="text-xs text-slate-500 mt-0.5">
-            Menampilkan seluruh murid aktif secara berurutan abjad. Centang tepat 1 baris untuk mengedit data murid.
+            Menampilkan seluruh murid aktif secara berurutan abjad. Klik tombol <strong>Edit</strong> pada baris murid untuk mengubah data.
           </p>
         </div>
 
@@ -202,16 +199,6 @@ export const DataSiswaSection: React.FC<{ onNotify: (m: string, e?: boolean) => 
             >
               <Plus className="w-3.5 h-3.5" />
               Tambah Murid
-            </button>
-            <button
-              type="button"
-              disabled={selectedIds.length !== 1}
-              onClick={openEditModal}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#059669] hover:bg-[#047857] disabled:bg-slate-200 disabled:text-slate-400 text-white text-xs font-semibold rounded-lg whitespace-nowrap"
-              title="Centang tepat 1 murid untuk mengedit"
-            >
-              <Edit3 className="w-3.5 h-3.5" />
-              Edit
             </button>
             <button
               type="button"
@@ -259,10 +246,10 @@ export const DataSiswaSection: React.FC<{ onNotify: (m: string, e?: boolean) => 
           </div>
         </div>
 
-        <div className="overflow-x-auto">
+        <div className="data-table-shell table-scroll">
           <table className="w-full text-sm">
             <thead>
-              <tr className="bg-gradient-to-r from-[#0c4a36] to-[#065f46] text-white text-xs font-semibold text-left">
+              <tr className="bg-gradient-to-r from-[#0c4a36] to-[#065f46] text-white text-xs font-semibold">
                 <th className="px-3 py-3 w-11 text-center">
                   <input
                     type="checkbox"
@@ -273,17 +260,18 @@ export const DataSiswaSection: React.FC<{ onNotify: (m: string, e?: boolean) => 
                   />
                 </th>
                 <th className="px-3 py-3 w-12 text-center">No</th>
-                <th className="px-4 py-3">Nama Murid</th>
-                <th className="px-4 py-3 w-36">Kelas</th>
-                <th className="px-4 py-3">NISN</th>
-                <th className="px-4 py-3">NIS</th>
+                <th className="px-4 py-3 text-center">Nama Murid</th>
+                <th className="px-4 py-3 w-32 text-center">Kelas</th>
+                <th className="px-4 py-3 text-center">NISN</th>
+                <th className="px-4 py-3 text-center">NIS</th>
                 <th className="px-4 py-3 text-center w-16">L/P</th>
+                <th className="px-3 py-3 text-center w-24">Aksi</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200/80">
               {pagedStudents.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="px-4 py-8 text-center text-slate-500">
+                  <td colSpan={8} className="px-4 py-8 text-center text-slate-500">
                     Tidak ada data murid yang sesuai.
                   </td>
                 </tr>
@@ -313,6 +301,16 @@ export const DataSiswaSection: React.FC<{ onNotify: (m: string, e?: boolean) => 
                       <td className="px-4 py-2.5 font-mono-tabular text-slate-700">{st.nisn || '-'}</td>
                       <td className="px-4 py-2.5 font-mono-tabular text-slate-700">{st.nis || '-'}</td>
                       <td className="px-4 py-2.5 text-center text-slate-700">{st.jk}</td>
+                      <td className="px-3 py-2 text-center">
+                        <button
+                          type="button"
+                          onClick={() => openEditModal(st)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-[#059669] hover:bg-[#047857] text-white text-xs font-semibold rounded-md whitespace-nowrap transition-colors"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                          Edit
+                        </button>
+                      </td>
                     </tr>
                   );
                 })

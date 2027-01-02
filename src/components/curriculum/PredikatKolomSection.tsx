@@ -37,19 +37,16 @@ import {
 } from '../../utils/terbilang';
 import { TablePagination } from '../TablePagination';
 
-/* 8. PENGATURAN PREDIKAT CAPAIAN KOMPETENSI & LEBAR KOLOM RAPOR STS */
+/* 8. PENGATURAN PREDIKAT CAPAIAN KOMPETENSI & DAFTAR NILAI */
 export const PredikatKolomSection: React.FC<{ onNotify: (m: string, e?: boolean) => void }> = ({ onNotify }) => {
   const [ranges, setRanges] = useState<CapaianRange[]>(DEFAULT_CAPAIAN_RANGES_CLIENT.map((r) => ({ ...r })));
   const [selectedRangeIndices, setSelectedRangeIndices] = useState<number[]>([]);
-  const [colTerbilangPct, setColTerbilangPct] = useState<number>(31);
-  const [colCapaianPct, setColCapaianPct] = useState<number>(26);
   const [hurufOptions, setHurufOptions] = useState<string[]>([...DEFAULT_HURUF_OPTIONS_CLIENT]);
   const [levelOptions, setLevelOptions] = useState<string[]>([...DEFAULT_LEVEL_OPTIONS_CLIENT]);
   const [newHurufItem, setNewHurufItem] = useState('');
   const [newLevelItem, setNewLevelItem] = useState('');
   const [loading, setLoading] = useState(true);
   const [savingRanges, setSavingRanges] = useState(false);
-  const [savingCols, setSavingCols] = useState(false);
   const [savingOptions, setSavingOptions] = useState(false);
   const [testScore, setTestScore] = useState<string>('82');
 
@@ -58,12 +55,6 @@ export const PredikatKolomSection: React.FC<{ onNotify: (m: string, e?: boolean)
       .then((s) => {
         if (Array.isArray(s.capaian_ranges) && s.capaian_ranges.length > 0) {
           setRanges([...s.capaian_ranges].sort((a, b) => Number(b.min) - Number(a.min)));
-        }
-        if (typeof s.pdf_col_terbilang_pct === 'number') {
-          setColTerbilangPct(s.pdf_col_terbilang_pct);
-        }
-        if (typeof s.pdf_col_capaian_pct === 'number') {
-          setColCapaianPct(s.pdf_col_capaian_pct);
         }
         if (Array.isArray(s.huruf_options) && s.huruf_options.length > 0) {
           setHurufOptions(s.huruf_options);
@@ -123,46 +114,6 @@ export const PredikatKolomSection: React.FC<{ onNotify: (m: string, e?: boolean)
     }
     setRanges(remaining);
     setSelectedRangeIndices([]);
-  };
-
-  const colNoPct = 5;
-  const colNilaiPct = 11;
-  const safeTerbilang = Number.isFinite(colTerbilangPct) ? colTerbilangPct : 0;
-  const safeCapaian = Number.isFinite(colCapaianPct) ? colCapaianPct : 0;
-  const colMapelPct = 100 - colNoPct - colNilaiPct - safeTerbilang - safeCapaian;
-  const isColWidthValid =
-    safeTerbilang >= 10 &&
-    safeTerbilang <= 50 &&
-    safeCapaian >= 10 &&
-    safeCapaian <= 50 &&
-    colMapelPct >= 15;
-
-  const handleSaveColumnWidths = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!isColWidthValid) {
-      onNotify(
-        'Pastikan Terbilang dan Capaian masing-masing 10%–50%, serta total keduanya maksimal 69% agar kolom Mata Pelajaran minimal 15%.',
-        true
-      );
-      return;
-    }
-    setSavingCols(true);
-    try {
-      const updated = await apiRequest<SchoolSetting>('/api/settings', {
-        method: 'PUT',
-        body: JSON.stringify({
-          pdf_col_terbilang_pct: Math.round(safeTerbilang),
-          pdf_col_capaian_pct: Math.round(safeCapaian),
-        }),
-      });
-      if (typeof updated.pdf_col_terbilang_pct === 'number') setColTerbilangPct(updated.pdf_col_terbilang_pct);
-      if (typeof updated.pdf_col_capaian_pct === 'number') setColCapaianPct(updated.pdf_col_capaian_pct);
-      onNotify('Pengaturan persentase lebar kolom rapor STS berhasil disimpan.');
-    } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Gagal menyimpan lebar kolom.', true);
-    } finally {
-      setSavingCols(false);
-    }
   };
 
   const sanitizeOptionList = (items: string[]): string[] => {
@@ -264,7 +215,7 @@ export const PredikatKolomSection: React.FC<{ onNotify: (m: string, e?: boolean)
   if (loading) {
     return (
       <div className="bg-white border border-slate-200 rounded-xl p-8 text-sm text-slate-500">
-        Memuat pengaturan predikat &amp; kolom...
+        Memuat pengaturan predikat &amp; daftar nilai...
       </div>
     );
   }
@@ -425,128 +376,7 @@ export const PredikatKolomSection: React.FC<{ onNotify: (m: string, e?: boolean)
         </div>
       </form>
 
-      {/* KARTU 2: PENGATURAN LEBAR KOLOM TERBILANG & CAPAIAN KOMPETENSI (%) */}
-      <form onSubmit={handleSaveColumnWidths} className="bg-white border border-slate-200 rounded-xl p-6 space-y-5">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <h2 className="text-base font-bold text-slate-900">Pengaturan Lebar Kolom Tabel Rapor STS (%)</h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Atur lebar kolom <strong>Terbilang</strong> dan <strong>Capaian Kompetensi</strong> dalam persentase. Lebar kolom <strong>Mata Pelajaran</strong> otomatis menyesuaikan sisa lebar tabel agar total tepat 100%.
-            </p>
-          </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => {
-                setColTerbilangPct(31);
-                setColCapaianPct(26);
-              }}
-              className="inline-flex items-center gap-1.5 px-3 py-2 border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold rounded-lg whitespace-nowrap"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              Default (31% / 26%)
-            </button>
-            <button
-              type="submit"
-              disabled={savingCols || !isColWidthValid}
-              className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#0c4a36] hover:bg-[#065f46] disabled:bg-emerald-300 text-white text-xs font-semibold rounded-lg whitespace-nowrap"
-            >
-              <Save className="w-3.5 h-3.5" />
-              {savingCols ? 'Menyimpan...' : 'Simpan Lebar Kolom'}
-            </button>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-          <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200">
-            <label className="block text-xs font-medium text-slate-500 mb-1">Kolom No (Tetap)</label>
-            <div className="text-lg font-bold font-mono-tabular text-slate-700">{colNoPct}%</div>
-          </div>
-
-          <div className={`p-3.5 rounded-lg border ${colMapelPct >= 15 ? 'bg-emerald-50/60 border-emerald-200' : 'bg-rose-50 border-rose-200'}`}>
-            <label className="block text-xs font-medium text-slate-600 mb-1">Kolom Mata Pelajaran (Otomatis)</label>
-            <div className={`text-lg font-bold font-mono-tabular ${colMapelPct >= 15 ? 'text-emerald-800' : 'text-rose-700'}`}>
-              {colMapelPct}%
-            </div>
-            <div className="text-[11px] text-slate-500 mt-0.5">Minimal 15%</div>
-          </div>
-
-          <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200">
-            <label className="block text-xs font-medium text-slate-500 mb-1">Kolom Nilai Akhir (Tetap)</label>
-            <div className="text-lg font-bold font-mono-tabular text-slate-700">{colNilaiPct}%</div>
-          </div>
-
-          <div className="p-3.5 rounded-lg bg-indigo-50/60 border border-indigo-200">
-            <label className="block text-xs font-semibold text-indigo-900 mb-1">Lebar Terbilang (%)</label>
-            <div className="flex items-center gap-1.5">
-              <input
-                type="number"
-                min={10}
-                max={50}
-                value={colTerbilangPct}
-                onChange={(e) => setColTerbilangPct(Number(e.target.value))}
-                className="w-full px-3 py-1.5 text-sm font-bold font-mono-tabular bg-white border border-indigo-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
-              />
-              <span className="text-sm font-semibold text-indigo-800">%</span>
-            </div>
-            <div className="text-[11px] text-indigo-700 mt-1">Rentang 10% – 50%</div>
-          </div>
-
-          <div className="p-3.5 rounded-lg bg-teal-50/60 border border-teal-200">
-            <label className="block text-xs font-semibold text-teal-900 mb-1">Lebar Capaian Kompetensi (%)</label>
-            <div className="flex items-center gap-1.5">
-              <input
-                type="number"
-                min={10}
-                max={50}
-                value={colCapaianPct}
-                onChange={(e) => setColCapaianPct(Number(e.target.value))}
-                className="w-full px-3 py-1.5 text-sm font-bold font-mono-tabular bg-white border border-teal-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
-              />
-              <span className="text-sm font-semibold text-teal-800">%</span>
-            </div>
-            <div className="text-[11px] text-teal-700 mt-1">Rentang 10% – 50%</div>
-          </div>
-        </div>
-
-        {!isColWidthValid && (
-          <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700">
-            Lebar Terbilang dan Capaian Kompetensi harus berada antara 10%–50% dan total keduanya maksimal 69% agar kolom Mata Pelajaran tetap minimal 15%.
-          </div>
-        )}
-
-        <div>
-          <div className="text-xs font-semibold text-slate-700 mb-2">Pratinjau Proporsi Kolom Rapor STS (Total 100%)</div>
-          <div className="w-full border border-slate-300 rounded-lg overflow-hidden flex text-[11px] font-semibold text-center">
-            <div style={{ width: `${colNoPct}%` }} className="py-2 bg-slate-100 text-slate-700 border-r border-slate-300 truncate px-1">
-              No ({colNoPct}%)
-            </div>
-            <div
-              style={{ width: `${Math.max(5, colMapelPct)}%` }}
-              className="py-2 bg-emerald-100 text-emerald-900 border-r border-slate-300 truncate px-2"
-            >
-              Mata Pelajaran ({colMapelPct}%)
-            </div>
-            <div style={{ width: `${colNilaiPct}%` }} className="py-2 bg-slate-100 text-slate-700 border-r border-slate-300 truncate px-1">
-              Nilai ({colNilaiPct}%)
-            </div>
-            <div
-              style={{ width: `${Math.max(5, safeTerbilang)}%` }}
-              className="py-2 bg-indigo-100 text-indigo-900 border-r border-slate-300 truncate px-2"
-            >
-              Terbilang ({safeTerbilang}%)
-            </div>
-            <div
-              style={{ width: `${Math.max(5, safeCapaian)}%` }}
-              className="py-2 bg-teal-100 text-teal-900 truncate px-2"
-            >
-              Capaian ({safeCapaian}%)
-            </div>
-          </div>
-        </div>
-      </form>
-
-      {/* KARTU 3: DAFTAR NILAI HURUF & NILAI LEVEL */}
+      {/* KARTU 2: DAFTAR NILAI HURUF & NILAI LEVEL */}
       <form onSubmit={handleSaveGradeOptions} className="bg-white border border-slate-200 rounded-xl p-6 space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>

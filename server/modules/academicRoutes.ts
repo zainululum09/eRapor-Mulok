@@ -12,13 +12,14 @@ import {
   ClassModel,
   type ISubSubject,
   Period,
+  ReportMapping,
   Student,
   Subject,
   TeacherSubject,
   User,
 } from '../models.js';
 import { sanitizeTingkatList } from '../utils.js';
-import { sanitizePlainValue } from './helpers.js';
+import { applyReportMappingForTingkat, sanitizePlainValue } from './helpers.js';
 
 export function registerAcademicRoutes(router: Router): void {
   // --- PERIODS ---
@@ -313,20 +314,137 @@ export function registerAcademicRoutes(router: Router): void {
     res.status(201).json(created);
   });
 
-  router.put('/subjects/mapping/bulk', requireAuth, requireRoles('kurikulum', 'admin'), async (req: Request, res: Response) => {
-    const items = Array.isArray(req.body?.items) ? req.body.items : [];
-    for (const item of items) {
-      if (!item?._id) continue;
-      const update: Record<string, unknown> = {};
-      if (item.urutan !== undefined) update.urutan = Number(item.urutan);
-      if (typeof item.kelompok === 'string' && ['A', 'B', 'C', 'Mulok', ''].includes(item.kelompok)) {
-        update.kelompok = item.kelompok;
-        update.is_mulok = item.kelompok === 'Mulok';
-      }
-      await Subject.findByIdAndUpdate(item._id, update);
+  router.get('/subjects/mapping', requireAuth, async (req: Request, res: Response) => {
+    try {
+      const classes = await ClassModel.find({ is_active: true }).select('tingkat').lean();
+      const dynamicTingkats = Array.from(
+        new Set(classes.map((c) => Number(c.tingkat)).filter((n) => Number.isInteger(n) && n >= 1 && n <= 12))
+      ).sort((a, b) => a - b);
+      const availableTingkats = dynamicTingkats.length > 0 ? dynamicTingkats : [7, 8, 9];
+
+      const requestedTingkat = Number(req.query.tingkat);
+      const tingkat =
+        Number.isInteger(requestedTingkat) && requestedTingkat >= 1 && requestedTingkat <= 12
+          ? requestedTingkat
+          : availableTingkats[0];
+
+      const baseSubjects = await Subject.find({ is_active: true }).sort({ urutan: 1, nama_mapel: 1 });
+      const { subjects, hasCustomMapping } = await applyReportMappingForTingkat(baseSubjects, tingkat);
+
+      res.json({
+        tingkat,
+        hasCustomMapping,
+        availableTingkats,
+        subjects,
+      });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal memuat mapping rapor.' });
     }
-    const updated = await Subject.find({ is_active: true }).sort({ urutan: 1, nama_mapel: 1 });
-    res.json(updated);
+  });
+
+  router.put('/subjects/mapping/bulk', requireAuth, requireRoles('kurikulum', 'admin'), async (req: Request, res: Response) => {
+    try {
+      const items = Array.isArray(req.body?.items) ? req.body.items : [];
+      const rawTingkat = req.body?.tingkat;
+      const hasTingkat = rawTingkat !== undefined && rawTingkat !== null && rawTingkat !== '';
+
+      if (hasTingkat) {
+        const tingkat = Number(rawTingkat);
+        if (!Number.isInteger(tingkat) || tingkat < 1 || tingkat > 12) {
+          res.status(400).json({ error: 'Tingkat kelas tidak valid (1–12).' });
+          return;
+        }
+        const cleanItems = items
+          .filter((item: { _id?: unknown }) => item?._id && mongoose.isValidObjectId(String(item._id)))
+          .map((item: { _id: unknown; urutan?: unknown; kelompok?: unknown }, idx: number) => {
+            const rawKelompok = typeof item.kelompok === 'string' ? item.kelompok : '';
+            const kelompok = ['A', 'B', 'C', 'Mulok', ''].includes(rawKelompok) ? rawKelompok : '';
+            const urutanNum = Number(item.urutan);
+            return {
+              subject_id: new mongoose.Types.ObjectId(String(item._id)),
+              urutan: Number.isFinite(urutanNum) && urutanNum >= 1 ? Math.round(urutanNum) : idx + 1,
+              kelompok,
+            };
+          });
+
+        await ReportMapping.findOneAndUpdate(
+          { tingkat },
+          { tingkat, items: cleanItems },
+          { upsert: true, new: true }
+        );
+
+        const baseSubjects = await Subject.find({ is_active: true }).sort({ urutan: 1, nama_mapel: 1 });
+        const { subjects, hasCustomMapping } = await applyReportMappingForTingkat(baseSubjects, tingkat);
+        res.json({ tingkat, hasCustomMapping, subjects, message: `Mapping rapor Tingkat ${tingkat} berhasil disimpan.` });
+        return;
+      }
+
+      for (const item of items) {
+        if (!item?._id || !mongoose.isValidObjectId(String(item._id))) continue;
+        const update: Record<string, unknown> = {};
+        if (item.urutan !== undefined) update.urutan = Number(item.urutan);
+        if (typeof item.kelompok === 'string' && ['A', 'B', 'C', 'Mulok', ''].includes(item.kelompok)) {
+          update.kelompok = item.kelompok;
+          update.is_mulok = item.kelompok === 'Mulok';
+        }
+        await Subject.findByIdAndUpdate(item._id, update);
+      }
+      const updated = await Subject.find({ is_active: true }).sort({ urutan: 1, nama_mapel: 1 });
+      res.json(updated);
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal menyimpan mapping rapor.' });
+    }
+  });
+
+  router.post('/subjects/mapping/copy', requireAuth, requireRoles('kurikulum', 'admin'), async (req: Request, res: Response) => {
+    try {
+      const fromTingkat = Number(req.body?.fromTingkat);
+      const toTingkat = Number(req.body?.toTingkat);
+      if (
+        !Number.isInteger(fromTingkat) ||
+        !Number.isInteger(toTingkat) ||
+        fromTingkat < 1 ||
+        fromTingkat > 12 ||
+        toTingkat < 1 ||
+        toTingkat > 12
+      ) {
+        res.status(400).json({ error: 'Tingkat asal dan tingkat tujuan harus angka bulat 1–12.' });
+        return;
+      }
+      if (fromTingkat === toTingkat) {
+        res.status(400).json({ error: 'Tingkat asal dan tingkat tujuan tidak boleh sama.' });
+        return;
+      }
+
+      const baseSubjects = await Subject.find({ is_active: true }).sort({ urutan: 1, nama_mapel: 1 });
+      const { subjects: sourceSubjects } = await applyReportMappingForTingkat(baseSubjects, fromTingkat);
+
+      const copiedItems = sourceSubjects.map((s, idx) => {
+        const rawKelompok = typeof s.kelompok === 'string' ? s.kelompok : '';
+        const kelompok = ['A', 'B', 'C', 'Mulok', ''].includes(rawKelompok) ? rawKelompok : '';
+        return {
+          subject_id: new mongoose.Types.ObjectId(String(s._id)),
+          urutan: Number.isFinite(Number(s.urutan)) && Number(s.urutan) >= 1 ? Math.round(Number(s.urutan)) : idx + 1,
+          kelompok,
+        };
+      });
+
+      await ReportMapping.findOneAndUpdate(
+        { tingkat: toTingkat },
+        { tingkat: toTingkat, items: copiedItems },
+        { upsert: true, new: true }
+      );
+
+      const { subjects, hasCustomMapping } = await applyReportMappingForTingkat(baseSubjects, toTingkat);
+      res.json({
+        tingkat: toTingkat,
+        hasCustomMapping,
+        subjects,
+        message: `Mapping rapor berhasil disalin dari Tingkat ${fromTingkat} ke Tingkat ${toTingkat}.`,
+      });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal menyalin mapping rapor.' });
+    }
   });
 
   router.put('/subjects/:id', requireAuth, requireRoles('kurikulum', 'admin'), async (req: Request, res: Response) => {

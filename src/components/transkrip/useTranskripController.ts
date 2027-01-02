@@ -439,6 +439,7 @@ export function useTranskripController({ user, activeTab, onNotify, onNavigate }
       slot: number;
       nilai: number | null;
     }> = [];
+    const belowTenItems: string[] = [];
     for (const key of Array.from(inputDirtyKeys)) {
       const [student_id, transkrip_subject_id, slotStr] = key.split('__');
       const slot = Number(slotStr);
@@ -451,10 +452,26 @@ export function useTranskripController({ user, activeTab, onNotify, onNavigate }
       if (!Number.isFinite(num) || num < 0 || num > 100) {
         const stName = inputGrid.students.find((s) => s._id === student_id)?.nama || 'Murid';
         const subName = inputGrid.subjects.find((s) => s._id === transkrip_subject_id)?.nama_mapel || 'Mapel';
-        onNotify(`Nilai tidak valid pada ${stName} (${subName} S${slot}): "${raw}". Gunakan angka 0–100.`, true);
+        onNotify(`Nilai tidak valid pada ${stName} (${subName} S${slot}): "${raw}". Gunakan angka 10–100 (maks. 100).`, true);
         return;
       }
+      if (num < 10) {
+        const stName = inputGrid.students.find((s) => s._id === student_id)?.nama || 'Murid';
+        const subName = inputGrid.subjects.find((s) => s._id === transkrip_subject_id)?.nama_mapel || 'Mapel';
+        belowTenItems.push(`${stName} (${subName} S${slot}): ${num}`);
+      }
       entries.push({ student_id, transkrip_subject_id, slot, nilai: Math.round(num * 100) / 100 });
+    }
+
+    if (belowTenItems.length > 0) {
+      const sample = belowTenItems.slice(0, 5).join(', ');
+      const extra = belowTenItems.length > 5 ? ` dan ${belowTenItems.length - 5} lainnya` : '';
+      const confirmed = await askConfirm({
+        title: 'Peringatan Nilai di Bawah 10',
+        message: `Ditemukan ${belowTenItems.length} nilai di bawah 10 (${sample}${extra}). Pastikan bukan salah ketik. Tetap lanjutkan menyimpan?`,
+        okLabel: 'Ya, Tetap Simpan',
+      });
+      if (!confirmed) return;
     }
 
     setSavingInputGrid(true);

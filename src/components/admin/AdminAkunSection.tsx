@@ -224,10 +224,7 @@ export const AdminAkunSection: React.FC<{ onNotify: (m: string, e?: boolean) => 
     });
   };
 
-  const openEditSelected = () => {
-    if (selectedIds.length !== 1) return;
-    const u = users.find((item) => item._id === selectedIds[0]);
-    if (!u) return;
+  const openEditRow = (u: UserRecord) => {
     setEditingUser({
       _id: u._id,
       nama_lengkap: u.nama_lengkap || '',
@@ -377,16 +374,6 @@ export const AdminAkunSection: React.FC<{ onNotify: (m: string, e?: boolean) => 
             </button>
             <button
               type="button"
-              disabled={selectedIds.length !== 1}
-              onClick={openEditSelected}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-[#059669] hover:bg-[#047857] disabled:bg-slate-200 disabled:text-slate-400 text-white rounded-lg whitespace-nowrap transition-colors"
-              title="Pilih tepat 1 data untuk mengedit"
-            >
-              <Edit3 className="w-3.5 h-3.5" />
-              Edit
-            </button>
-            <button
-              type="button"
               disabled={selectedIds.length === 0}
               onClick={handleBatchResetPassword}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-amber-500 hover:bg-amber-600 disabled:bg-slate-200 disabled:text-slate-400 text-white rounded-lg whitespace-nowrap transition-colors"
@@ -431,10 +418,10 @@ export const AdminAkunSection: React.FC<{ onNotify: (m: string, e?: boolean) => 
           />
         </div>
 
-        <div className="overflow-x-auto">
+        <div className="data-table-shell table-scroll">
           <table className="w-full text-sm">
             <thead>
-              <tr className="bg-gradient-to-r from-[#0c4a36] to-[#065f46] text-white text-xs font-semibold text-left">
+              <tr className="bg-gradient-to-r from-[#0c4a36] to-[#065f46] text-white text-xs font-semibold">
                 <th className="px-3 py-3 w-11 text-center">
                   <input
                     type="checkbox"
@@ -444,16 +431,17 @@ export const AdminAkunSection: React.FC<{ onNotify: (m: string, e?: boolean) => 
                     className="rounded border-white/60 bg-white/90 text-[#0c4a36]"
                   />
                 </th>
-                <th className="px-4 py-3">Nama Lengkap</th>
-                <th className="px-4 py-3">Peran &amp; Tugas Tambahan</th>
-                <th className="px-4 py-3">Username</th>
-                <th className="px-4 py-3 w-28">Status</th>
+                <th className="px-4 py-3 text-center">Nama Lengkap</th>
+                <th className="px-4 py-3 text-center">Peran &amp; Tugas Tambahan</th>
+                <th className="px-4 py-3 text-center">Username</th>
+                <th className="px-4 py-3 w-28 text-center">Status</th>
+                <th className="px-3 py-3 w-24 text-center">Aksi</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200/80">
               {pagedUsers.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="px-4 py-8 text-center text-slate-500">
+                  <td colSpan={6} className="px-4 py-8 text-center text-slate-500">
                     Tidak ada akun pengguna yang sesuai.
                   </td>
                 </tr>
@@ -496,12 +484,22 @@ export const AdminAkunSection: React.FC<{ onNotify: (m: string, e?: boolean) => 
                         )}
                       </td>
                       <td className="px-4 py-2.5 font-mono-tabular text-xs text-slate-700">{u.username}</td>
-                      <td className="px-4 py-2.5 text-xs font-medium">
+                      <td className="px-4 py-2.5 text-center text-xs font-medium">
                         {u.is_active ? (
                           <span className="text-emerald-700 font-semibold">Aktif</span>
                         ) : (
                           <span className="text-rose-600 font-semibold">Nonaktif</span>
                         )}
+                      </td>
+                      <td className="px-3 py-2 text-center">
+                        <button
+                          type="button"
+                          onClick={() => openEditRow(u)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold bg-[#059669] hover:bg-[#047857] text-white rounded-md whitespace-nowrap transition-colors"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                          Edit
+                        </button>
                       </td>
                     </tr>
                   );

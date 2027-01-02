@@ -107,17 +107,17 @@ export const IjazahTab: React.FC<{ c: TranskripController }> = ({ c }) => {
             </div>
           </div>
 
-          <div className="overflow-x-auto">
-            <table className="w-full text-xs text-left border-collapse">
+          <div className="data-table-shell table-scroll">
+            <table className="w-full text-xs border-collapse">
               <thead className="bg-[#0c4a36] text-white">
                 <tr>
                   <th className="px-3 py-2.5 text-center w-10">No</th>
-                  <th className="px-3 py-2.5">Nama Murid</th>
+                  <th className="px-3 py-2.5 text-center">Nama Murid</th>
                   <th className="px-3 py-2.5 text-center">Kelas</th>
-                  <th className="px-3 py-2.5">NISN</th>
-                  <th className="px-3 py-2.5">Tempat Lahir</th>
-                  <th className="px-3 py-2.5">Tanggal Lahir</th>
-                  <th className="px-3 py-2.5">Nomor Ijazah</th>
+                  <th className="px-3 py-2.5 text-center">NISN</th>
+                  <th className="px-3 py-2.5 text-center">Tempat Lahir</th>
+                  <th className="px-3 py-2.5 text-center">Tanggal Lahir</th>
+                  <th className="px-3 py-2.5 text-center">Nomor Ijazah</th>
                   {canEditData && <th className="px-3 py-2.5 text-center w-24">Simpan</th>}
                 </tr>
               </thead>

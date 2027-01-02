@@ -362,6 +362,8 @@ export interface ISetting extends Document {
   pdf_col_terbilang_pct: number;
   pdf_col_capaian_pct: number;
   pdf_show_submapel: boolean;
+  pdf_show_submapel_sts: boolean;
+  pdf_show_submapel_mulok: boolean;
   pdf_paper_size: 'A4' | 'F4' | 'Letter' | 'Legal';
   pdf_kepsek_ttd_position: 'dibawah' | 'sejajar';
   capaian_ranges: ICapaianRange[];
@@ -410,6 +412,8 @@ const SettingSchema = new Schema<ISetting>(
     pdf_col_terbilang_pct: { type: Number, default: 31 },
     pdf_col_capaian_pct: { type: Number, default: 26 },
     pdf_show_submapel: { type: Boolean, default: true },
+    pdf_show_submapel_sts: { type: Boolean, default: true },
+    pdf_show_submapel_mulok: { type: Boolean, default: true },
     pdf_paper_size: { type: String, enum: ['A4', 'F4', 'Letter', 'Legal'], default: 'A4' },
     pdf_kepsek_ttd_position: { type: String, enum: ['dibawah', 'sejajar'], default: 'dibawah' },
     capaian_ranges: {
@@ -670,6 +674,37 @@ TranskripSemesterGradeSchema.index(
 );
 TranskripSemesterGradeSchema.index({ tahun_ajaran: 1, semester: 1, tingkat: 1 });
 
+export interface IReportMappingItem {
+  subject_id: Types.ObjectId;
+  urutan: number;
+  kelompok: SubjectGroup;
+}
+
+export interface IReportMapping extends Document {
+  tingkat: number;
+  items: IReportMappingItem[];
+}
+
+const ReportMappingSchema = new Schema<IReportMapping>(
+  {
+    tingkat: { type: Number, required: true, unique: true, min: 1, max: 12 },
+    items: {
+      type: [
+        new Schema<IReportMappingItem>(
+          {
+            subject_id: { type: Schema.Types.ObjectId, ref: 'Subject', required: true },
+            urutan: { type: Number, required: true, default: 99 },
+            kelompok: { type: String, enum: ['A', 'B', 'C', 'Mulok', ''], default: '' },
+          },
+          { _id: false }
+        ),
+      ],
+      default: [],
+    },
+  },
+  { timestamps: true }
+);
+
 export const User = mongoose.models.User || mongoose.model<IUser>('User', UserSchema);
 export const Period = mongoose.models.Period || mongoose.model<IPeriod>('Period', PeriodSchema);
 export const ClassModel = mongoose.models.Class || mongoose.model<IClass>('Class', ClassSchema);
@@ -691,6 +726,8 @@ export const TranskripSubject =
 export const TranskripSemesterGrade =
   mongoose.models.TranskripSemesterGrade ||
   mongoose.model<ITranskripSemesterGrade>('TranskripSemesterGrade', TranskripSemesterGradeSchema);
+export const ReportMapping =
+  mongoose.models.ReportMapping || mongoose.model<IReportMapping>('ReportMapping', ReportMappingSchema);
 
 
 

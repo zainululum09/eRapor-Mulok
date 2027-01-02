@@ -74,10 +74,7 @@ export const EkskulDaftarSection: React.FC<{ onNotify: (m: string, e?: boolean) 
     setModalOpen(true);
   };
 
-  const openEditModal = () => {
-    if (selectedIds.length !== 1) return;
-    const ex = list.find((item) => item._id === selectedIds[0]);
-    if (!ex) return;
+  const openEditModal = (ex: EkskulMaster) => {
     const curPembinaId =
       typeof ex.pembina_id === 'object' && ex.pembina_id !== null
         ? ex.pembina_id._id
@@ -164,7 +161,7 @@ export const EkskulDaftarSection: React.FC<{ onNotify: (m: string, e?: boolean) 
         <div className="px-5 py-4 border-b border-slate-200">
           <h2 className="text-base font-bold text-slate-900">Daftar Ekstrakurikuler &amp; Penetapan Pembina</h2>
           <p className="text-xs text-slate-500 mt-0.5">
-            Kelola daftar ekstrakurikuler beserta pembinanya. Centang tepat 1 baris untuk mengedit atau menetapkan pembina.
+            Kelola daftar ekstrakurikuler beserta pembinanya. Klik tombol <strong>Edit</strong> pada baris ekskul untuk mengubah atau menetapkan pembina.
           </p>
         </div>
 
@@ -180,15 +177,6 @@ export const EkskulDaftarSection: React.FC<{ onNotify: (m: string, e?: boolean) 
           </button>
           <button
             type="button"
-            disabled={selectedIds.length !== 1}
-            onClick={openEditModal}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#059669] hover:bg-[#047857] disabled:bg-slate-200 disabled:text-slate-400 text-white text-xs font-semibold rounded-lg whitespace-nowrap"
-          >
-            <Edit3 className="w-3.5 h-3.5" />
-            Edit
-          </button>
-          <button
-            type="button"
             disabled={selectedIds.length === 0}
             onClick={handleDeleteSelected}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-rose-600 hover:bg-rose-700 disabled:bg-slate-200 disabled:text-slate-400 text-white text-xs font-semibold rounded-lg whitespace-nowrap"
@@ -201,10 +189,10 @@ export const EkskulDaftarSection: React.FC<{ onNotify: (m: string, e?: boolean) 
           )}
         </div>
 
-        <div className="overflow-x-auto">
+        <div className="data-table-shell table-scroll">
           <table className="w-full text-sm">
             <thead>
-              <tr className="bg-gradient-to-r from-[#0c4a36] to-[#065f46] text-white text-xs font-semibold text-left">
+              <tr className="bg-gradient-to-r from-[#0c4a36] to-[#065f46] text-white text-xs font-semibold">
                 <th className="px-3 py-3 w-11 text-center">
                   <input
                     type="checkbox"
@@ -214,15 +202,16 @@ export const EkskulDaftarSection: React.FC<{ onNotify: (m: string, e?: boolean) 
                     className="rounded border-white/60 bg-white/90 text-[#0c4a36]"
                   />
                 </th>
-                <th className="px-4 py-3">Nama Ekstrakurikuler</th>
-                <th className="px-4 py-3">Pembina</th>
-                <th className="px-4 py-3">Keterangan</th>
+                <th className="px-4 py-3 text-center">Nama Ekstrakurikuler</th>
+                <th className="px-4 py-3 text-center">Pembina</th>
+                <th className="px-4 py-3 text-center">Keterangan</th>
+                <th className="px-3 py-3 w-24 text-center">Aksi</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200/80">
               {pagedList.length === 0 ? (
                 <tr>
-                  <td colSpan={4} className="px-4 py-8 text-center text-slate-500">
+                  <td colSpan={5} className="px-4 py-8 text-center text-slate-500">
                     Belum ada ekstrakurikuler aktif.
                   </td>
                 </tr>
@@ -257,6 +246,16 @@ export const EkskulDaftarSection: React.FC<{ onNotify: (m: string, e?: boolean) 
                         )}
                       </td>
                       <td className="px-4 py-2.5 text-xs text-slate-600">{ex.deskripsi_umum || '-'}</td>
+                      <td className="px-3 py-2 text-center">
+                        <button
+                          type="button"
+                          onClick={() => openEditModal(ex)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-[#059669] hover:bg-[#047857] text-white text-xs font-semibold rounded-md whitespace-nowrap transition-colors"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                          Edit
+                        </button>
+                      </td>
                     </tr>
                   );
                 })

@@ -83,23 +83,14 @@ export const KehadiranTab: React.FC<{ c: HomeroomController }> = ({ c }) => {
                 className="hidden"
                 onChange={handleImportAttendanceExcel}
               />
-              <button
-                type="button"
-                onClick={saveAttendance}
-                disabled={saving}
-                className="inline-flex items-center gap-2 px-4 py-2 bg-[#0c4a36] hover:bg-[#065f46] text-white text-xs font-semibold rounded-lg whitespace-nowrap"
-              >
-                <Save className="w-4 h-4" />
-                {saving ? 'Menyimpan...' : 'Simpan Kehadiran'}
-              </button>
             </div>
           </div>
-          <div className="overflow-x-auto">
+          <div className="data-table-shell table-scroll">
             <table className="w-full text-sm">
               <thead>
-                <tr className="bg-gradient-to-r from-[#0c4a36] to-[#065f46] text-white text-xs font-semibold text-left">
+                <tr className="bg-gradient-to-r from-[#0c4a36] to-[#065f46] text-white text-xs font-semibold">
                   <th className="px-4 py-3 w-12 text-center">No</th>
-                  <th className="px-4 py-3">Nama Murid</th>
+                  <th className="px-4 py-3 text-center">Nama Murid</th>
                   <th className="px-4 py-3 w-36 text-center">Sakit (hari)</th>
                   <th className="px-4 py-3 w-36 text-center">Izin (hari)</th>
                   <th className="px-4 py-3 w-44 text-center">Tanpa Keterangan (hari)</th>
@@ -143,6 +134,20 @@ export const KehadiranTab: React.FC<{ c: HomeroomController }> = ({ c }) => {
             onPageSizeChange={setPageSize}
             itemLabel="murid"
           />
+          <div className="px-5 py-3.5 border-t border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-3">
+            <span className="text-xs text-slate-600">
+              Total <strong className="font-mono-tabular">{students.length}</strong> murid pada rombel ini.
+            </span>
+            <button
+              type="button"
+              onClick={saveAttendance}
+              disabled={saving || students.length === 0}
+              className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#0c4a36] hover:bg-[#065f46] disabled:bg-slate-300 text-white text-xs font-semibold rounded-lg whitespace-nowrap"
+            >
+              <Save className="w-4 h-4" />
+              {saving ? 'Menyimpan...' : 'Simpan Kehadiran'}
+            </button>
+          </div>
         </div>
   );
 };

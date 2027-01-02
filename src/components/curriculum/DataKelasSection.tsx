@@ -118,10 +118,7 @@ export const DataKelasSection: React.FC<{ onNotify: (m: string, e?: boolean) => 
     setModalOpen(true);
   };
 
-  const openEditModal = () => {
-    if (selectedIds.length !== 1) return;
-    const cls = classes.find((c) => c._id === selectedIds[0]);
-    if (!cls) return;
+  const openEditModal = (cls: ClassRecord) => {
     setEditingId(cls._id);
     setClassName(cls.nama_kelas);
     setClassTingkat(cls.tingkat);
@@ -288,7 +285,7 @@ export const DataKelasSection: React.FC<{ onNotify: (m: string, e?: boolean) => 
       <div className="px-6 py-4 border-b border-slate-200">
         <h2 className="text-base font-bold text-slate-900">Data Kelas &amp; Penetapan Wali Kelas</h2>
         <p className="text-xs text-slate-500 mt-0.5">
-          Centang 1 baris lalu klik <strong>Edit</strong> untuk menetapkan Wali Kelas. Klik <strong>Lihat Anggota</strong> untuk mengelola murid per rombel tanpa menghapus data murid dari database.
+          Klik tombol <strong>Edit</strong> pada baris kelas untuk menetapkan Wali Kelas. Klik <strong>Lihat Anggota</strong> untuk mengelola murid per rombel tanpa menghapus data murid dari database.
         </p>
       </div>
 
@@ -302,15 +299,6 @@ export const DataKelasSection: React.FC<{ onNotify: (m: string, e?: boolean) => 
           >
             <Plus className="w-3.5 h-3.5" />
             Tambah Kelas
-          </button>
-          <button
-            type="button"
-            disabled={selectedIds.length !== 1}
-            onClick={openEditModal}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#059669] hover:bg-[#047857] disabled:bg-slate-200 disabled:text-slate-400 text-white text-xs font-semibold rounded-lg whitespace-nowrap"
-          >
-            <Edit3 className="w-3.5 h-3.5" />
-            Edit
           </button>
           <button
             type="button"
@@ -338,10 +326,10 @@ export const DataKelasSection: React.FC<{ onNotify: (m: string, e?: boolean) => 
         />
       </div>
 
-      <div className="overflow-x-auto">
+      <div className="data-table-shell table-scroll">
         <table className="w-full text-sm">
           <thead>
-            <tr className="bg-gradient-to-r from-[#0c4a36] to-[#065f46] text-white text-xs font-semibold text-left">
+            <tr className="bg-gradient-to-r from-[#0c4a36] to-[#065f46] text-white text-xs font-semibold">
               <th className="px-3 py-3 w-11 text-center">
                 <input
                   type="checkbox"
@@ -351,11 +339,11 @@ export const DataKelasSection: React.FC<{ onNotify: (m: string, e?: boolean) => 
                   className="rounded border-white/60 bg-white/90 text-[#0c4a36]"
                 />
               </th>
-              <th className="px-4 py-3">Nama Kelas</th>
+              <th className="px-4 py-3 text-center">Nama Kelas</th>
               <th className="px-4 py-3 w-24 text-center">Tingkat</th>
               <th className="px-4 py-3 w-28 text-center">Jumlah Murid</th>
-              <th className="px-4 py-3 min-w-[220px]">Wali Kelas</th>
-              <th className="px-4 py-3 w-44 text-center">Anggota Kelas</th>
+              <th className="px-4 py-3 min-w-[200px] text-center">Wali Kelas</th>
+              <th className="px-4 py-3 w-52 text-center">Aksi</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-200/80">
@@ -394,15 +382,25 @@ export const DataKelasSection: React.FC<{ onNotify: (m: string, e?: boolean) => 
                         <span className="text-slate-400 italic">Belum Ditentukan</span>
                       )}
                     </td>
-                    <td className="px-4 py-2.5 text-center">
-                      <button
-                        type="button"
-                        onClick={() => openMembersModal(cls)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#059669] hover:bg-[#047857] text-white text-xs font-semibold rounded-md whitespace-nowrap transition-colors"
-                      >
-                        <Users className="w-3.5 h-3.5" />
-                        Lihat Anggota
-                      </button>
+                    <td className="px-3 py-2 text-center">
+                      <div className="inline-flex items-center justify-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => openEditModal(cls)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-[#0c4a36] hover:bg-[#065f46] text-white text-xs font-semibold rounded-md whitespace-nowrap transition-colors"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openMembersModal(cls)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-[#059669] hover:bg-[#047857] text-white text-xs font-semibold rounded-md whitespace-nowrap transition-colors"
+                        >
+                          <Users className="w-3.5 h-3.5" />
+                          Anggota
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 );

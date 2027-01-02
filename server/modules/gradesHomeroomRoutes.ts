@@ -53,7 +53,7 @@ import {
   hitungPredikat,
   trimTextMax,
 } from '../utils.js';
-import { canManageHomeroomClass, ensureActiveAsasPeriod, ensureDefaultTranskripSubjects } from './helpers.js';
+import { applyReportMappingForTingkat, canManageHomeroomClass, ensureActiveAsasPeriod, ensureDefaultTranskripSubjects } from './helpers.js';
 import { attendanceBulkSchema, notesBulkSchema, validateBody } from '../middleware/validate.js';
 import { uploadExcel, validateExcelUpload } from './uploads.js';
 
@@ -276,12 +276,15 @@ export function registerGradesHomeroomRoutes(router: Router): void {
       return;
     }
 
-    const students = await Student.find({ kelas_id, is_active: true }).sort({ nama: 1 });
+    const [kelasDoc, students] = await Promise.all([
+      ClassModel.findById(kelas_id).select('tingkat').lean(),
+      Student.find({ kelas_id, is_active: true }).sort({ nama: 1 }),
+    ]);
     const studentIds = students.map((s) => s._id);
 
-    const [subjects, grades, attendances, extracurriculars, notes, subSubjectWeights, classAssignments] =
+    const [baseSubjects, grades, attendances, extracurriculars, notes, subSubjectWeights, classAssignments] =
       await Promise.all([
-        Subject.find({ is_active: true }).sort({ kelompok: 1, urutan: 1, nama_mapel: 1 }),
+        Subject.find({ is_active: true }).sort({ urutan: 1, nama_mapel: 1 }),
         Grade.find({ period_id, student_id: { $in: studentIds } }),
         Attendance.find({ period_id, student_id: { $in: studentIds } }),
         Extracurricular.find({ period_id, student_id: { $in: studentIds } }),
@@ -290,6 +293,7 @@ export function registerGradesHomeroomRoutes(router: Router): void {
         TeacherSubject.find({ kelas_id }).select('mapel_id'),
       ]);
 
+    const { subjects } = await applyReportMappingForTingkat(baseSubjects, kelasDoc?.tingkat);
     const assignedSubjectIds = classAssignments.map((a) => String(a.mapel_id));
 
     res.json({
@@ -1163,6 +1167,13 @@ Aturan WAJIB:
         let importedCount = 0;
         const classesProcessed: string[] = [];
         const skippedSheets: string[] = [];
+        const rangeWarnings: Array<{
+          className: string;
+          studentName: string;
+          subName?: string;
+          rawValue: number;
+          type: 'above_100' | 'below_10';
+        }> = [];
 
         for (const sheetName of wb.SheetNames) {
           const normSheet = normalizeSheetCompare(sheetName);
@@ -1207,6 +1218,15 @@ Aturan WAJIB:
                 if (fmt === 'angka') {
                   const parsed = Number(String(rawVal).replace(',', '.').trim());
                   if (!Number.isFinite(parsed)) continue;
+                  if (parsed > 100 || parsed < 10) {
+                    rangeWarnings.push({
+                      className: matchedClass.nama_kelas,
+                      studentName: student.nama,
+                      subName: sub.nama_sub,
+                      rawValue: parsed,
+                      type: parsed > 100 ? 'above_100' : 'below_10',
+                    });
+                  }
                   nilaiAngka = clampAndRoundUpGrade(parsed);
                   terbilang = angkaKeTerbilang(nilaiAngka);
                 } else {
@@ -1250,6 +1270,14 @@ Aturan WAJIB:
               if (subject.format_nilai === 'angka') {
                 const parsed = Number(String(rawVal).replace(',', '.').trim());
                 if (!Number.isFinite(parsed)) continue;
+                if (parsed > 100 || parsed < 10) {
+                  rangeWarnings.push({
+                    className: matchedClass.nama_kelas,
+                    studentName: student.nama,
+                    rawValue: parsed,
+                    type: parsed > 100 ? 'above_100' : 'below_10',
+                  });
+                }
                 nilaiAngka = clampAndRoundUpGrade(parsed);
                 terbilang = angkaKeTerbilang(nilaiAngka);
               } else {
@@ -1287,13 +1315,19 @@ Aturan WAJIB:
           return;
         }
 
+        const warnMsg =
+          rangeWarnings.length > 0
+            ? ` Peringatan: ditemukan ${rangeWarnings.length} nilai di luar rentang 10–100 (periksa kembali data Excel).`
+            : '';
+
         res.json({
           importedCount,
           classesProcessed,
           skippedSheets,
+          warnings: rangeWarnings,
           message: `Berhasil mengimpor ${importedCount} entri nilai pada ${classesProcessed.join(', ')}.${
-            skippedSheets.length > 0 ? ` Sheet dilewati: ${skippedSheets.join('; ')}` : ''
-          }`,
+            skippedSheets.length > 0 ? ` Sheet dilewati: ${skippedSheets.join('; ')}.` : ''
+          }${warnMsg}`,
         });
       } catch (err) {
         res.status(500).json({ error: err instanceof Error ? err.message : 'Gagal mengimpor Excel nilai.' });
